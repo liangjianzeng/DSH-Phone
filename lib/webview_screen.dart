@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'artifact_recognizer.dart';
 import 'artifact_viewer_screen.dart';
+import 'auth_retry_guard.dart';
 import 'config.dart';
 import 'device_panel.dart';
 import 'download_manager.dart';
@@ -89,9 +90,18 @@ class _WebViewScreenState extends State<WebViewScreen>
   /// 顶栏刷新按钮的反馈节流：连点时不要刷屏 SnackBar。
   DateTime? _lastRefreshFeedback;
 
-  /// 鉴权失败后的"自动带 Token 重试一次"计数：直接弹"Token 已失效"是误报式
-  /// 打扰——服务端刚重启、cookie 未续上都可能瞬时 401。
-  int _authRetryCount = 0;
+  /// 鉴权自愈的全部止损预算（Token 自动重试 / 端口搬运 / 连续失败总量）。
+  ///
+  /// 直接弹"Token 已失效"是误报式打扰——服务端刚重启、cookie 未续上都可能瞬时 401，
+  /// 所以每条自愈路都要给一次机会；但**预算只能在正文验证干净时重新发放**，
+  /// 否则 401 失败页会自己给自己发票，退化成无退避的疯狂刷页
+  /// （2026-12-03 K90 真机 ≈20 次/秒，见 [AuthRetryGuard] 与 [_onPageLoadStop]）。
+  final AuthRetryGuard _auth = AuthRetryGuard();
+
+  /// 「本次加载是否已按 401 处理过」之外的一道账：cookie jar 里到底有没有
+  /// DSH 登录 cookie。决定鉴权卡怎么把"Token 失效"与"Cookie 也过期了"说清楚——
+  /// 两者都失效时唯一出路就是重填 Token，含糊不得。
+  bool? _jarHasDshAuthCookie;
 
   /// **上次成功加载主文档时实际生效的本地端口**（= 那枚 DSH 登录 cookie 有效的端口）。
   ///
@@ -107,8 +117,8 @@ class _WebViewScreenState extends State<WebViewScreen>
   /// 触发**（Chromium 把错误页当正常文档渲染），不能拿它当"鉴权成功"的证据。
   bool _mainFrameHttpError = false;
 
-  /// 已为哪个端口漂移尝试过"搬回原端口"，避免在两个端口之间来回搬。
-  int? _portRestoreTriedFor;
+  /// 已为哪些端口漂移尝试过"搬回原端口"由 [_auth] 统一记账（单格记忆拦不住两个
+  /// 端口来回搬，见 [AuthRetryGuard.canRestorePort]）。
 
   /// 当前这张鉴权错误卡的原因是不是"端口漂移 + Cookie 随端口一起作废"。
   /// 决定标题与要不要把「重启应用」摆成主行动——那种情况杀进程才是真解，
@@ -1050,7 +1060,9 @@ class _WebViewScreenState extends State<WebViewScreen>
   /// `_reconnectCount = 0; _connect();`，而 `_connect()` 里"await 返回即成功"
   /// 的判断会在并发调用时点亮假绿灯并把计数清零，把整个退避节奏打乱）。
   void _manualConnect() {
-    _authRetryCount = 0;
+    // 用户主动发起 = 新的一轮鉴权链：发放全部预算（与"失败页自己给自己发票"不同，
+    // 这是人按的，理当重新给一次自愈机会）。
+    _auth.reset();
     final fut = TunnelService.instance
         .connect(_config, profileIndex: _activeIndex);
     // 记名：这条隧道归本页面所有（dispose 时据此决定是否该断开）。
@@ -1127,7 +1139,7 @@ class _WebViewScreenState extends State<WebViewScreen>
     final modeName = _modeLabel(newMode);
     if (_tunnel.healthy) {
       _snack('已切换到 $modeName 模式');
-      _authRetryCount = 0;
+      _auth.reset();
       await _loadTargetUrl();
     } else {
       _snack('已切换到 $modeName 模式，连接中…');
@@ -1354,7 +1366,7 @@ class _WebViewScreenState extends State<WebViewScreen>
       // 其它改动（token / 模式 / 端口）：新旧地址可能完全相同，也要强制重新加载
       // 一次，否则常驻的 WebView 会停在旧会话上。
       _pageNeedsReload = true;
-      _authRetryCount = 0;
+      _auth.reset();
       await TunnelService.instance.disconnect();
     }
     await _load();
@@ -2260,10 +2272,29 @@ class _WebViewScreenState extends State<WebViewScreen>
   //    弹全屏错误页 + 连试 3 次，用户看到的"无法加载远程界面"大多是这么来的。
   //  - 健康 → 才是真正的页面问题：有限次自动重试，仍失败才给一张轻量错误卡。
 
+  /// 主文档加载的代数。**只在 WebView 真正的 `onLoadStart` 回调里递增**：
+  /// `_retryLoad` 等处也会手动补一次 [_onPageLoadStart]（保证遮罩一定亮起来），
+  /// 若在那里递增，同一次导航就会被打两次、把随后 `onLoadStop` 的结论判成过期。
+  ///
+  /// 用途：`onLoadStop` 要 await 一次 JS 读正文，期间可能已经有新一轮加载起来了
+  /// （自愈重试 / 用户刷新 / 端口搬运），异步回来的结论必须认领到**自己那一次**加载上，
+  /// 否则会把上一轮的鉴权结论记到新加载的账上。
+  int _loadSeq = 0;
+
+  /// WebView `onLoadStart` 回调入口。
+  void _onWebViewLoadStart() {
+    _loadSeq++;
+    _onPageLoadStart();
+  }
+
   void _onPageLoadStart() {
     _loadTimeoutTimer?.cancel();
     if (!mounted) return;
     _mainFrameHttpError = false;
+    _jarHasDshAuthCookie = null;
+    // 只解锁"同一次加载只按 401 处理一次"，**不动任何自愈预算**：预算若在这里清零，
+    // 401 失败页就等于自己给自己发重试券（2026-12-03 K90 真机 ≈20 次/秒的成因）。
+    _auth.onLoadStart();
     setState(() {
       _pageLoading = true;
       _authError = false;
@@ -2292,32 +2323,87 @@ class _WebViewScreenState extends State<WebViewScreen>
     setState(() => _loadProgress = progress);
   }
 
-  void _onPageLoadStop({String? url}) {
+  /// 主文档加载收尾：**先认正文，再记鉴权账**——顺序就是这一层的要害。
+  ///
+  /// 401 的鉴权失败页在 Chromium 眼里同样是"正常文档落地"，`onLoadStop` 照触发；
+  /// 而 `onReceivedHttpError` 对主文档**未必回调**（命中缓存、错误页复用、部分 ROM 的
+  /// WebView 实现都会漏掉它）。旧实现在这里先记账、后异步认正文，等于把失败页当
+  /// "鉴权链走通"：`_lastAuthorizedPort` 记成漂过去的端口、自愈预算每轮重新发放
+  /// →「带 Token 重试」的闸门恒为 0 → loadUrl→秒回缓存错误页→onLoadStop→认正文→再重试，
+  /// 一圈 50ms、≈20 次/秒，而且 [_retryLoad] 在同一帧里把刚要显示的鉴权卡清空，
+  /// 用户永远看不到"Token 已失效，请重填"（2026-12-03 K90 真机实录）。
+  ///
+  /// 现在：**鉴权结论出来之前，一个预算字段都不许动**。
+  Future<void> _onPageLoadStop({
+    required InAppWebViewController controller,
+    String? url,
+  }) async {
     _loadTimeoutTimer?.cancel();
+    final seq = _loadSeq;
+    final bool reportedByCallback = _mainFrameHttpError;
+    // 回调没报，就认正文——正文是唯一不会说谎的证据。
+    final bool authPage = !reportedByCallback &&
+        await _readMainFrameAuthFailure(controller, url: url);
+    if (!mounted || seq != _loadSeq) return; // 已被新一轮加载取代：结论作废
+    // 读正文期间 onReceivedHttpError 可能才姗姗到，一并采信。
+    final bool mainFrameFailed = reportedByCallback || _mainFrameHttpError;
+    _mainFrameHttpError = false;
     _pageRetryCount = 0;
     _pageNeedsReload = false;
-    // **只有主文档干净落地才算鉴权链走通**：401 的鉴权失败页同样会触发 onLoadStop
-    // （Chromium 把它当普通文档渲染），照单全收会把"漂过去的端口"记成成功端口，
-    // 下一次自愈就搬错地方。
-    if (!_mainFrameHttpError) {
-      final uri = Uri.tryParse(url ?? '');
-      if (uri != null &&
-          uri.scheme == 'http' &&
-          (uri.host == '127.0.0.1' || uri.host == 'localhost') &&
-          uri.hasPort) {
-        // 这里**不比对当前生效端口**：端口刚漂过时按新端口比，会把刚加载成功的页面
-        // 判成第三方页，_lastAuthorizedPort 就永远记不上。
-        _lastAuthorizedPort = uri.port;
-        _authRetryCount = 0; // 成功加载 = 鉴权链走通，下次 401 重新给一次自动重试机会
-        _portRestoreTriedFor = null;
-      }
-    }
-    _mainFrameHttpError = false;
-    if (!mounted) return;
     setState(() {
       _pageLoading = false;
       _loadProgress = 100;
     });
+    if (mainFrameFailed) return; // 主文档吃到 HTTP 错误：这次不算"鉴权成功"
+    if (authPage) {
+      // 刚才这次可能被记成了"成功鉴权端口"——撤回来，否则下一次自愈会往这个错的端口上搬
+      // （cookie 恰恰不在那儿）。
+      if (_lastAuthorizedPort == TunnelService.instance.activeLocalPort) {
+        _lastAuthorizedPort = null;
+      }
+      debugPrint('[DSH] 主文档正文是 DSH 鉴权失败文本 → 按 401 处理'
+          '（连续第 ${_auth.consecutiveFailures + 1} 次，'
+          'token 重试 ${_auth.tokenRetries}/${_auth.maxTokenRetries}，'
+          '端口搬运 ${_auth.portRestores}/${_auth.maxPortRestores}）');
+      _onAuthError(401);
+      return;
+    }
+    final uri = Uri.tryParse(url ?? '');
+    if (uri != null &&
+        uri.scheme == 'http' &&
+        (uri.host == '127.0.0.1' || uri.host == 'localhost') &&
+        uri.hasPort) {
+      // 这里**不比对当前生效端口**：端口刚漂过时按新端口比，会把刚加载成功的页面
+      // 判成第三方页，_lastAuthorizedPort 就永远记不上。
+      _lastAuthorizedPort = uri.port;
+    }
+    // **正文干净落地才算鉴权链走通**，此时才重新发放自愈预算。
+    _auth.verifiedCleanLoad();
+  }
+
+  /// 读主文档正文，判断它是不是 DSH 的鉴权失败页（见 [looksLikeDshAuthRequired]）。
+  ///
+  /// 读不到（controller 失效、JS 卡住）一律返回 false：**宁可放过也不误判**——误判会
+  /// 白烧一次自愈预算；真 401 还有 `onReceivedHttpError` 这条主路，以及 [_auth] 的
+  /// 总量闸门兜着。超时是必须的：这个 await 卡在 `onLoadStop` 的收尾上，不能把
+  /// 进度遮罩拖成永久转圈。
+  Future<bool> _readMainFrameAuthFailure(InAppWebViewController controller,
+      {required String? url}) async {
+    if (!_isTunnelOrigin(url)) return false; // 第三方页的正文不归我们管
+    try {
+      final raw = await controller
+          .evaluateJavascript(source: '''
+            (function () {
+              try { return (document.body && document.body.innerText || '').slice(0, 160); }
+              catch (e) { return ''; }
+            })();
+          ''')
+          .timeout(const Duration(milliseconds: 250));
+      final text = raw is String ? raw : raw?.toString();
+      return mounted && looksLikeDshAuthRequired(text);
+    } catch (_) {
+      return false; // controller 已失效 / JS 超时：这次不判，下次加载再判
+    }
   }
 
   int _pageRetryCount = 0;
@@ -2363,13 +2449,20 @@ class _WebViewScreenState extends State<WebViewScreen>
   void _onAuthError(int statusCode) {
     _loadTimeoutTimer?.cancel();
     if (!mounted) return;
+    // 同一次加载只按鉴权失败处理一次：`onReceivedHttpError` 与"认正文"兜底可能对同一次
+    // 401 各报一遍（旧实现就是这条双触发路径），重复处理就是重复自愈 = 加倍刷页。
+    if (!_auth.claimThisLoad()) return;
     final current = TunnelService.instance.activeLocalPort;
     // 0) **先问 cookie jar**。冷启动（新进程）时 `_lastAuthorizedPort` 是空的，光靠内存
     //    账本认不出"该搬回哪个端口"——2026-11-27 真机就是这么又炸了一次：上一个世代还没
     //    退干净、占着配置端口 :3081，新进程借了随机端口 3094，于是主文档 401，而 App 只
     //    好劝用户"重填 Token"（填了也没用）。cookie 是**跨进程、跨重启都还在**的那份证据：
     //    它的名字唯一决定了自己是在哪个端口签发的（浏览器发 cookie 不看端口）。
-    if (!_authPortRecovering && current != null) {
+    //    预算闸门（同一个 from 只搬一次 + 总量上限）挡在异步读 jar 之前，
+    //    免得两个端口来回搬时无限轮转地去跨原生层。
+    if (!_authPortRecovering &&
+        current != null &&
+        _auth.canTryPortRestore(from: current)) {
       _authPortRecovering = true;
       unawaited(_recoverPortByCookie(statusCode, current));
       return;
@@ -2396,11 +2489,15 @@ class _WebViewScreenState extends State<WebViewScreen>
     final expected = _lastAuthorizedPort;
     final target = fromCookie ??
         (expected != null && expected != current ? expected : null);
-    if (target == null || target == current || _portRestoreTriedFor == current) {
+    // 闸门用 [_auth] 的记账而不是单格字段：来回搬的两次 `from` 不同，单格记忆每轮被
+    // 覆写，永远放行（这正是两个端口能一直来回抖的原因）。
+    if (target == null ||
+        target == current ||
+        !_auth.canRestorePort(from: current, to: target)) {
       _authErrorWithoutPortRecovery(statusCode);
       return;
     }
-    _portRestoreTriedFor = current;
+    _auth.didRestorePort(from: current, to: target);
     _snackThrottled(fromCookie != null
         ? '本地端口漂到 $current，正在按已登录的 Cookie 搬回 :$target…'
         : '本地端口漂到 $current，正在搬回 $target 以延用已登录的会话…');
@@ -2417,6 +2514,10 @@ class _WebViewScreenState extends State<WebViewScreen>
     const host = '127.0.0.1';
     final cookies = await CookieManager.instance()
         .getCookies(url: WebUri('http://$host:${configPort ?? current}/'));
+    // 记一笔"jar 里到底有没有 DSH 登录 cookie"：鉴权卡要据此把"Token 失效"和
+    // "连那颗 30 天 Cookie 也没了"分开讲清楚——两者都失效时唯一出路就是重填 Token。
+    _jarHasDshAuthCookie =
+        cookies.any((c) => c.name.startsWith(dshAuthCookiePrefix));
     return findAuthorizedPort(
       cookies.map((c) => c.name),
       host: host,
@@ -2434,13 +2535,30 @@ class _WebViewScreenState extends State<WebViewScreen>
   /// 端口层面无解时的鉴权处理：先带已保存的 Token 自动重试一次，仍然 401 才要用户填。
   void _authErrorWithoutPortRecovery(int statusCode) {
     if (!mounted) return;
-    if (_authRetryCount == 0 && _config.activeModeToken.isNotEmpty) {
-      _authRetryCount = 1;
+    if (_auth.canRetryWithToken(
+        hasSavedToken: _config.activeModeToken.isNotEmpty)) {
+      _auth.didRetryWithToken();
       _authPortDrift = false;
       _snackThrottled('鉴权未通过，正在用已保存的 Token 重试…');
       unawaited(_retryLoad());
       return;
     }
+    // 预算烧完：**明确报错，不再自愈**。这是用户唯一能看到"到底哪儿不行"的时刻——
+    // 旧实现在这里被无限重试抢先（[_retryLoad] 同一帧就把这张卡清掉了），于是 Token
+    // 与 Cookie 双双失效这种"只能重填 Token"的死局，表现出来的却是进度条疯狂闪。
+    // 文案要把 Token 与 Cookie 各自的状态分开讲清：[_jarHasDshAuthCookie] 是刚从
+    // cookie jar 里问出来的实据，不是猜的。
+    final cookieState = switch (_jarHasDshAuthCookie) {
+      false => 'WebView 里连 DSH 的登录 Cookie 都没有（从没签发过，或已过期被清）。',
+      true => 'WebView 里那颗按端口签发的 DSH 登录 Cookie 也已对这个端口失效'
+          '（签名密钥随服务端重启而换，搬端口也救不回来）。',
+      _ => 'WebView 里的 DSH 登录 Cookie 也已失效或不可用。',
+    };
+    debugPrint('[DSH] 鉴权自愈预算用尽 → 停在鉴权卡，等用户重填 Token'
+        '（连续失败 ${_auth.consecutiveFailures} 次，'
+        'token 重试 ${_auth.tokenRetries}/${_auth.maxTokenRetries}，'
+        '端口搬运 ${_auth.portRestores}/${_auth.maxPortRestores}，'
+        'HTTP $statusCode，jarDshCookie=$_jarHasDshAuthCookie）');
     setState(() {
       _pageLoading = false;
       _authError = true;
@@ -2449,7 +2567,9 @@ class _WebViewScreenState extends State<WebViewScreen>
       // 只存在于那次进程运行期间（进程一重启就换）。只说"Token 已失效"等于让用户
       // 自己去猜去哪儿找。
       _pageError = '访问被拒绝（HTTP $statusCode）：远程服务已启用 Token 鉴权，'
-          '当前保存的 Token 已失效（DSH 进程每次启动都会换一个 Token）。\n'
+          '当前保存的 Token 已失效（DSH 进程每次启动都会换一个 Token）。'
+          '$cookieState\n'
+          '两者都已作废，自动重试到此为止——只能重填 Token：'
           '在服务器上运行 `dsh web`，把打印的「dsh web: http://…?token=XXXX」里 '
           'token= 后面那段贴到下方，保存后自动重连。';
     });
@@ -2461,43 +2581,12 @@ class _WebViewScreenState extends State<WebViewScreen>
   /// 换实例就是换签名密钥，端口对上也没用，留着它会让 401 自愈去搬一个毫无意义的端口。
   void _resetAuthBookkeeping() {
     _lastAuthorizedPort = null;
-    _portRestoreTriedFor = null;
     _authPortDrift = false;
     _mainFrameHttpError = false;
-    _authRetryCount = 0;
     _authPortRecovering = false;
-  }
-
-  /// 主文档吃 401 时 `onReceivedHttpError` **未必回调**：主文档命中缓存、Chromium 复用
-  /// 上一次错误页、部分 ROM 的 WebView 实现都会漏掉它。漏掉的后果很难看——页面停在服务端
-  /// 那行生肉文本 `dsh web authentication required; reopen the URL printed by dsh web.`
-  /// 上，而 App 以为"加载成功"，既不弹鉴权卡也不给提示（2026-11-27 真机就是这副样子，
-  /// 用户只能再杀一次进程）。正文是唯一不会说谎的证据：**认正文**。
-  Future<void> _sniffMainFrameAuthFailure(InAppWebViewController controller,
-      {required String? url}) async {
-    if (_mainFrameHttpError) return; // 回调已经报过，别重复处理
-    if (!_isTunnelOrigin(url)) return; // 第三方页的正文不归我们管
-    String? text;
-    try {
-      final raw = await controller.evaluateJavascript(source: '''
-        (function () {
-          try { return (document.body && document.body.innerText || '').slice(0, 160); }
-          catch (e) { return ''; }
-        })();
-      ''');
-      text = raw is String ? raw : raw?.toString();
-    } catch (_) {
-      return; // controller 已失效之类：这次不判，下次加载再判
-    }
-    if (!mounted || !looksLikeDshAuthRequired(text)) return;
-    debugPrint('[DSH] 主文档正文是 DSH 鉴权失败文本（HTTP 错误回调漏了）→ 按 401 处理');
-    _mainFrameHttpError = true;
-    // 刚才那次 onLoadStop 可能已把这个端口记成"成功鉴权端口"——撤回来，否则下一次
-    // 自愈会往这个错的端口上搬（cookie 恰恰不在那儿）。
-    if (_lastAuthorizedPort == TunnelService.instance.activeLocalPort) {
-      _lastAuthorizedPort = null;
-    }
-    _onAuthError(401);
+    _jarHasDshAuthCookie = null;
+    // 换服务端 / 换 Token 是人发起的新账：自愈预算一并重新发放。
+    _auth.reset();
   }
 
   /// 把本地入口搬回上次成功鉴权的端口，让那枚 DSH 登录 cookie 重新被认出来。
@@ -2514,10 +2603,11 @@ class _WebViewScreenState extends State<WebViewScreen>
       await _retryLoad();
       return;
     }
-    // **搬失败不许把这条路锁死**。`_portRestoreTriedFor` 是给"两个端口来回搬"设的闸，
-    // 而只有真的搬成功过才存在来回搬的风险；搬失败（端口当时被别人占着）不该连带禁掉
-    // 以后机会成熟时的重试——用户正是那个会去把占用者关掉、然后点「重试」的人。
-    _portRestoreTriedFor = null;
+    // **搬失败不许把这条路锁死**。端口占用常常是瞬时的（上一世代 isolate 的僵尸监听
+    // 还没退干净），而用户正是那个会去把占用者关掉、然后点「重试」的人。所以只释放
+    // 这个 `from` 的"只搬一次"资格，总量仍由 [_auth] 的 maxPortRestores / 连续失败上限
+    // 兜住——不会因为一次瞬时占用就和我们永别，也不会被它骗着无限来回搬。
+    _auth.restorePortFailed(from: driftedFrom, to: port);
     setState(() {
       _pageLoading = false;
       _authError = true;
@@ -2921,7 +3011,7 @@ class _WebViewScreenState extends State<WebViewScreen>
                 _setupTaskBridge(controller);
                 _setupTerminalBridge(controller);
               },
-              onLoadStart: (controller, url) => _onPageLoadStart(),
+              onLoadStart: (controller, url) => _onWebViewLoadStart(),
               onProgressChanged: (controller, progress) =>
                   _onPageProgress(progress),
               onLoadStop: (controller, url) async {
@@ -2935,12 +3025,11 @@ class _WebViewScreenState extends State<WebViewScreen>
                     loaded = null;
                   }
                 }
-                _onPageLoadStop(url: loaded);
-                // 兜底：主文档的 401 未必触发 onReceivedHttpError（见
-                // [_sniffMainFrameAuthFailure]），漏了就会把鉴权失败页当"加载成功"，
-                // 用户只剩一屏没人管的生肉文本。不阻塞桥注入，异步认正文。
-                unawaited(
-                    _sniffMainFrameAuthFailure(controller, url: loaded));
+                // **必须 await**：这条 await 是刻意的——它把"这次落地是不是 401 鉴权页"
+                // 的结论钉在鉴权记账之前。旧实现这里是"先同步记账、再 unawaited 地异步
+                // 嗅一次正文"，等于让失败页按"加载成功"给自己发重试券 → ≈20 次/秒无限刷页
+                // （见 [_onPageLoadStop] 与 test/auth_retry_guard_test.dart）。
+                await _onPageLoadStop(controller: controller, url: loaded);
                 // 页面就绪后应用持久化的缩放比例
                 _applyZoom();
                 // 桥只服务隧道 loopback origin：被外链/重定向带去的第三方页
