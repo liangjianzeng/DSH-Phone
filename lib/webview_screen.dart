@@ -22,6 +22,7 @@ import 'download_screen.dart';
 import 'dsh_cookie.dart';
 import 'github_screen.dart';
 import 'host_monitor.dart';
+import 'host_monitor_dashboard.dart';
 import 'moon_astronomy.dart';
 import 'moon_location.dart';
 import 'moon_painter.dart';
@@ -2691,7 +2692,8 @@ class _WebViewScreenState extends State<WebViewScreen>
   /// 自定义全屏顶栏：背景延伸到状态栏区域（边缘到边缘），内容用 SafeArea 避让状态图标。
   ///
   /// 启用主机监控且已连接时，趋势曲线叠加在左侧"DSH-Phone"标题区域内
-  /// （左侧最老、右侧最新，纵轴高度即百分比），顶栏整体保持简洁。
+  /// （左侧最老、右侧最新，纵轴高度即百分比），顶栏整体保持简洁；
+  /// 点击该标题区域弹出资源监控仪表盘（最新值详情 + 时间/百分比刻度曲线）。
   Widget _buildTopBar(BuildContext context) {
     final theme = Theme.of(context);
     // 曲线数据来自"默认主机资源监控"实例（独立采集隧道），
@@ -2713,10 +2715,15 @@ class _WebViewScreenState extends State<WebViewScreen>
         child: Row(
           children: [
             const SizedBox(width: 12),
-            // DSH-Phone 标题区域：背景叠加趋势曲线（仅此区域，不铺满整条顶栏）
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-              child: Stack(
+            // DSH-Phone 标题区域：背景叠加趋势曲线（仅此区域，不铺满整条顶栏）。
+            // 监控可用时点击该区域弹出资源监控仪表盘（最新值详情 + 刻度曲线）；
+            // 未开监控/未设监控实例（showTrend=false）时不响应点击。
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: showTrend ? () => showHostMonitorDashboard(context) : null,
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+                child: Stack(
                 children: [
                   if (showTrend)
                     Positioned.fill(
@@ -2742,6 +2749,7 @@ class _WebViewScreenState extends State<WebViewScreen>
                     ),
                   ),
                 ],
+              ),
               ),
             ),
             // 图标簇占满剩余宽度并右对齐（等价于"标题靠左 + 图标靠右"），

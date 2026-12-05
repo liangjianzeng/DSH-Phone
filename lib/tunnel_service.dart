@@ -247,6 +247,9 @@ class HostSample {
     required this.mem,
     required this.gpu,
     this.gpuTemp = -1,
+    this.memUsedGb = -1,
+    this.memTotalGb = -1,
+    required this.at,
   });
 
   /// CPU 使用率（0-100）。
@@ -260,6 +263,17 @@ class HostSample {
 
   /// GPU 温度（℃），-1 表示无 GPU / 无数据。
   final double gpuTemp;
+
+  /// 物理内存已用（GB）＝ MemTotal - MemAvailable，-1 表示采集失败。
+  /// 曲线仍按 [mem] 百分比绘制，仪表盘数值区展示实际 GB。
+  final double memUsedGb;
+
+  /// 物理内存总量（GB），-1 表示采集失败。
+  final double memTotalGb;
+
+  /// 采样时刻（本地时间）：仪表盘横轴时间刻度按真实时刻定位，
+  /// 采集失败跳过的区间不会被误当成"曲线断口=时间均匀"。
+  final DateTime at;
 }
 
 /// 负责建立 SSH 隧道：把手机 `127.0.0.1:<localPort>` 转发到远程
@@ -2552,7 +2566,9 @@ class TunnelService {
     final command = _buildSampleCommand(type);
     final out = await _execOn(client, command);
     if (out == null || out.trim().isEmpty) return null;
-    return _parseSample(out);
+    // 时间戳取解析完成时刻：仪表盘横轴按真实时刻定位曲线点，
+    // 采集链路耗时（命令执行/网络）不会被算进采样间隔。
+    return _parseSample(out, at: DateTime.now());
   }
 
   /// 采集一次当前活动隧道的主机使用率（CPU / 内存 / GPU）。
@@ -2562,7 +2578,8 @@ class TunnelService {
     return _sampleFrom(client, _hostKeyOf(_activeConfig));
   }
 
-  /// 按主机类型构造采集命令：输出 `CPU=xx` / `MEM=xx` / `GPU=xx` / `GPUTEMP=xx`。
+  /// 按主机类型构造采集命令：输出 `CPU=xx` / `MEM=xx` / `GPU=xx` / `GPUTEMP=xx`
+  /// / `MEMUSED=xx` / `MEMTOTAL=xx`（后两者为物理内存 GB 数值，仪表盘详情用）。
   ///
   /// 用原始字符串避免 Dart 对 `$`（awk 列 / PowerShell 变量）的插值转义。
   /// 注意：dartssh2 的 `client.run()` 本身就是经远程 bash 执行命令，
@@ -2572,23 +2589,29 @@ class TunnelService {
   /// Linux 分支对 ARM/精简/容器环境做了健壮化：
   /// - CPU 用 /proc/stat（busybox awk 兼容），无匹配时输出 0；
   /// - MEM 改用 /proc/meminfo（MemTotal - MemAvailable），不依赖 free 命令；
+  /// - MEMUSED/MEMTOTAL 同一次 awk 顺带输出 GB（kB/1048576，保留 1 位小数），
+  ///   awk 失败时输出空 → 解析为 -1，仪表盘显示"无数据"而不是 0 GB；
   /// - GPU 使用率 / 温度各一行，无 nvidia-smi 时留空（解析为 -1）。
   ///
   /// Windows 分支：bash 会展开 `$`，PowerShell 变量的 `$` 必须转义为 `\$`，
   /// 否则变量被 bash 展开为空导致采集失败。
+  /// MEM 百分比沿用原有 Committed Bytes 口径（Get-Counter）；MEMUSED/MEMTOTAL
+  /// 用 Win32_OperatingSystem 物理内存口径（用户选定：GB 数值按物理内存呈现）。
   String _buildSampleCommand(HostType type) {
     if (type == HostType.linux) {
-      return r'''c=$(awk "/^cpu /{i=\$5+\$6+\$7; t=\$2+\$3+\$4+\$5+\$6+\$7+\$8; if(t>0){printf \"%.0f\",(t-i)*100/t}else{printf \"0\"}}" /proc/stat 2>/dev/null); m=$(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} END{if(t>0){printf \"%.0f\",(t-a)*100/t}else{printf \"0\"}}" /proc/meminfo 2>/dev/null); g=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1); gt=$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1); [ -z "$c" ] && c=0; [ -z "$m" ] && m=0; echo "CPU=$c"; echo "MEM=$m"; echo "GPU=$g"; echo "GPUTEMP=$gt"''';
+      return r'''c=$(awk "/^cpu /{i=\$5+\$6+\$7; t=\$2+\$3+\$4+\$5+\$6+\$7+\$8; if(t>0){printf \"%.0f\",(t-i)*100/t}else{printf \"0\"}}" /proc/stat 2>/dev/null); m=$(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} END{if(t>0){printf \"%.0f\",(t-a)*100/t}else{printf \"0\"}}" /proc/meminfo 2>/dev/null); mb=$(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} END{if(t>0){printf \"%.1f %.1f\",(t-a)/1048576,t/1048576}else{printf \" \"}}" /proc/meminfo 2>/dev/null); g=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1); gt=$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1); [ -z "$c" ] && c=0; [ -z "$m" ] && m=0; echo "CPU=$c"; echo "MEM=$m"; echo "GPU=$g"; echo "GPUTEMP=$gt"; echo "MEMUSED=${mb%% *}"; echo "MEMTOTAL=${mb##* }"''';
     }
     // Windows：性能计数器 + nvidia-smi（无 GPU 时 GPU 行留空，解析为 -1）。
     // Get-Counter 首次读取可能返回 null，回退 0 避免解析异常。
-    return r'''powershell -NoProfile -Command "\$c=Get-Counter '\Processor(_Total)% Processor Time' -ErrorAction SilentlyContinue; \$cpu=if(\$c.CounterSamples[0].CookedValue -eq \$null){0}else{[int]\$c.CounterSamples[0].CookedValue}; \$m=Get-Counter '\Memory% Committed Bytes In Use' -ErrorAction SilentlyContinue; \$mem=if(\$m.CounterSamples[0].CookedValue -eq \$null){0}else{[int]\$m.CounterSamples[0].CookedValue}; \$gpu=(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>\$null); \$gt=(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>\$null); Write-Output ('CPU='+\$cpu); Write-Output ('MEM='+\$mem); Write-Output ('GPU='+\$gpu); Write-Output ('GPUTEMP='+\$gt)"''';
+    return r'''powershell -NoProfile -Command "\$c=Get-Counter '\Processor(_Total)% Processor Time' -ErrorAction SilentlyContinue; \$cpu=if(\$c.CounterSamples[0].CookedValue -eq \$null){0}else{[int]\$c.CounterSamples[0].CookedValue}; \$m=Get-Counter '\Memory% Committed Bytes In Use' -ErrorAction SilentlyContinue; \$mem=if(\$m.CounterSamples[0].CookedValue -eq \$null){0}else{[int]\$m.CounterSamples[0].CookedValue}; \$gpu=(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>\$null); \$gt=(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>\$null); \$os=Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; if(\$os){\$mug=[math]::Round((\$os.TotalVisibleMemorySize-\$os.FreePhysicalMemory)/1MB,1); \$mtg=[math]::Round(\$os.TotalVisibleMemorySize/1MB,1)}else{\$mug='';\$mtg=''}; Write-Output ('CPU='+\$cpu); Write-Output ('MEM='+\$mem); Write-Output ('GPU='+\$gpu); Write-Output ('GPUTEMP='+\$gt); Write-Output ('MEMUSED='+\$mug); Write-Output ('MEMTOTAL='+\$mtg)"''';
   }
 
-  /// 解析采集输出（`CPU=xx` / `MEM=xx` / `GPU=xx` / `GPUTEMP=xx`）。
+  /// 解析采集输出（`CPU=xx` / `MEM=xx` / `GPU=xx` / `GPUTEMP=xx`
+  /// / `MEMUSED=xx` / `MEMTOTAL=xx`）。
   /// 数值取首个数字；GPU 多卡逗号分隔时取首个；缺行/空值视为 0 / -1。
-  HostSample? _parseSample(String out) {
+  HostSample? _parseSample(String out, {DateTime? at}) {
     var cpu = 0.0, mem = 0.0, gpu = -1.0, gpuTemp = -1.0;
+    var memUsedGb = -1.0, memTotalGb = -1.0;
     for (final line in out.split('\n')) {
       final t = line.trim();
       if (t.startsWith('CPU=')) {
@@ -2601,6 +2624,12 @@ class TunnelService {
       } else if (t.startsWith('GPUTEMP=')) {
         final s = t.substring(7);
         gpuTemp = s.trim().isEmpty ? -1 : _firstNumber(s);
+      } else if (t.startsWith('MEMUSED=')) {
+        final s = t.substring(8);
+        memUsedGb = s.trim().isEmpty ? -1 : _firstNumber(s);
+      } else if (t.startsWith('MEMTOTAL=')) {
+        final s = t.substring(9);
+        memTotalGb = s.trim().isEmpty ? -1 : _firstNumber(s);
       }
     }
     return HostSample(
@@ -2609,6 +2638,9 @@ class TunnelService {
       gpu: gpu >= 0 ? gpu.clamp(0, 100) : -1,
       // GPU 温度常见 40~90℃，极端值按 0~150 夹取（>100 画在顶栏顶部被裁剪）
       gpuTemp: gpuTemp >= 0 ? gpuTemp.clamp(0, 150) : -1,
+      memUsedGb: memUsedGb >= 0 ? memUsedGb : -1,
+      memTotalGb: memTotalGb >= 0 ? memTotalGb : -1,
+      at: at ?? DateTime.now(),
     );
   }
 

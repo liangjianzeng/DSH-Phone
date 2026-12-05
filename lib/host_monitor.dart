@@ -75,11 +75,35 @@ class HostMonitor extends ChangeNotifier {
   }
 }
 
+/// 监控指标定义：名称 / 取值器 / 颜色。
+/// 顶栏趋势曲线与仪表盘曲线共用同一份定义，保证颜色、序列一致。
+class HostMetric {
+  const HostMetric(this.label, this.selector, this.color);
+
+  /// 图例/详情卡名称。
+  final String label;
+
+  /// 从采样取指标值；返回负数表示无数据（曲线断口、详情显示"—"）。
+  final double Function(HostSample) selector;
+
+  /// 序列颜色。
+  final Color color;
+}
+
+/// 四条序列：GPU 使用率(紫) / CPU(黄) / 内存(蓝) / GPU 温度(中国红)。
+/// 选择器是闭包，无法 const，用顶层 final。
+final List<HostMetric> kHostMetrics = <HostMetric>[
+  HostMetric('GPU 使用率', (s) => s.gpu, Color(0xFFB388FF)),
+  HostMetric('CPU', (s) => s.cpu, Color(0xFFFFD740)),
+  HostMetric('内存', (s) => s.mem, Color(0xFF40C4FF)),
+  HostMetric('GPU 温度', (s) => s.gpuTemp, Color(0xFFE60012)),
+];
+
 /// 在按钮背景绘制最近十分钟 GPU 使用率 / GPU 温度 / CPU / 内存趋势曲线。
 ///
 /// 左侧为最老、右侧为最新；纵轴高度直接映射百分比（0% 底部 → 100% 顶部），
 /// GPU 温度同样映射到 0~100℃ 高度；最新采样点以实心圆点强调。
-/// 无刻度、无网格，仅呈现趋势。
+/// 无刻度、无网格，仅呈现趋势（详细刻度见仪表盘 HostDashboardChartPainter）。
 class HostTrendPainter extends CustomPainter {
   HostTrendPainter({required this.samples});
 
@@ -87,14 +111,6 @@ class HostTrendPainter extends CustomPainter {
 
   /// 满容量点数（与 HostMonitor 环形缓冲一致：10 分钟 / 10s = 60 点）。
   static const int _capacity = 60;
-
-  /// 四条序列与颜色：GPU 使用率(紫) / CPU(黄) / 内存(蓝) / GPU 温度(中国红)。
-  static final _series = <(double Function(HostSample), Color)>[
-    ((s) => s.gpu, Color(0xFFB388FF)), // 紫色：GPU 使用率
-    ((s) => s.cpu, Color(0xFFFFD740)), // 亮黄：CPU
-    ((s) => s.mem, Color(0xFF40C4FF)), // 亮蓝：内存
-    ((s) => s.gpuTemp, Color(0xFFE60012)), // 中国红：GPU 温度
-  ];
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -105,7 +121,9 @@ class HostTrendPainter extends CustomPainter {
     // 旧实现用 width/(n-1) 会把不足的曲线拉伸铺满，与"右侧对齐"注释不符。
     final dx = size.width / math.max(1, _capacity - 1);
 
-    for (final (selector, color) in _series) {
+    for (final metric in kHostMetrics) {
+      final selector = metric.selector;
+      final color = metric.color;
       final stroke = Paint()
         ..color = color
         ..strokeWidth = 1.3
