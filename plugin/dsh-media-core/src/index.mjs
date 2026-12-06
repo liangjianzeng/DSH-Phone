@@ -313,12 +313,35 @@ export async function apply(ctx, config = {}) {
   // /media 命令）；只读 list 面：asset{get} 发 card_shown 曝光统计 ⇒ remote 面同样
   // 不开放 get（与 /media 命令同一纪律）。非 owner peer 由 remoteAccess 过滤
   //（owner 直通＝GUI 用户；无 policy 注册时非 owner 一律拒，fail-closed 默认正确）。
-  class MediaRemoteHost {
+  // ── ③c 面板数据缝：remote['media'] 命名空间（Host 侧 SRC 注册）──
+  // 官方路径：TypertRemoteService 子类（cordis Service 构造器注册 ⇒ 服务目录在册、
+  // gateway collectSrcClaims 可发现）。本插件无构建链 ⇒ 用 createRequire 从 DSH
+  // 运行时 import cordis/typert-protocol（2026-12-06 实证：插件位置无法直接
+  // import，但 DSH 安装目录可解析）。方法体走与四工具同一批 kernel.callHost
+  // （caller='command'＝GUI 人类面语义）；只读 list 面（asset{get} 发曝光统计，
+  // remote 面不开放 get）。非 owner peer 由 remoteAccess 过滤（owner 直通）。
+  let TypertRemoteService = null;
+  try {
+    const { createRequire } = await import('node:module');
+    const require = createRequire('/home/jianzengliang/.npm-global/lib/node_modules/@deepseek-ai/dsh/');
+    const tp = require('@deepseek-ai/dsh-typert-protocol');
+    TypertRemoteService = tp.TypertRemoteService;
+  } catch (e) {
+    log('warn', `TypertRemoteService 不可达 ⇒ remote[media] 数据缝降级为裸 provide：${e?.message || e}`);
+  }
+  class MediaRemoteHostBase {
     constructor(k) { this.kernel = k; }
     async job(args) { return this.kernel.callHost('job', args ?? {}, 'command', null); }
     async asset(args) { return this.kernel.callHost('asset', args ?? {}, 'command', null); }
     async service(args) { return this.kernel.callHost('service', args ?? {}, 'command', null); }
   }
+  // 有 TypertRemoteService ⇒ 继承（cordis Service 构造器注册 + bindTypertRemote）；
+  // 无 ⇒ 退回裸类 + 手动绑定（验收模拟 ctx 等场景，面板数据缝不可用但其余面照常）。
+  const MediaRemoteHost = TypertRemoteService
+    ? class extends TypertRemoteService {
+        constructor(k) { super(ctx, 'mediaRemoteHost', { namespace: 'media' }); this.kernel = k; }
+      }
+    : MediaRemoteHostBase;
   Object.defineProperty(MediaRemoteHost.prototype, '@deepseek-ai/dsh-typert-protocol/remote-methods', {
     configurable: true,
     value: Object.freeze({
@@ -326,16 +349,35 @@ export async function apply(ctx, config = {}) {
       methods: Object.freeze(['job', 'asset', 'service'].map((m) => Object.freeze({ method: m, invocation: Object.freeze({ kind: 'direct' }) }))),
     }),
   });
-  const mediaRemoteHost = new MediaRemoteHost(kernel);
-  mediaRemoteHost.ctx = ctx;
-  mediaRemoteHost.name = 'mediaRemoteHost';
-  mediaRemoteHost.typertRemote = Object.freeze({ service: mediaRemoteHost, serviceKey: 'mediaRemoteHost', namespace: 'media' });
+  let mediaRemoteHost;
+  if (TypertRemoteService) {
+    // TypertRemoteService 构造器需要完整 cordis ctx（reflect.provide、root 等）。
+    // 验收模拟 ctx 没有这些 ⇒ 构造抛错 ⇒ 降级裸类（面板数据缝不可用，其余面照常）。
+    try {
+      mediaRemoteHost = new MediaRemoteHost(kernel);
+    } catch (e) {
+      log('warn', `TypertRemoteService 构造失败（模拟 ctx？）⇒ 降级裸 provide：${e?.message || e}`);
+      mediaRemoteHost = new MediaRemoteHostBase(kernel);
+      mediaRemoteHost.ctx = ctx;
+      mediaRemoteHost.name = 'mediaRemoteHost';
+      mediaRemoteHost.typertRemote = Object.freeze({ service: mediaRemoteHost, serviceKey: 'mediaRemoteHost', namespace: 'media' });
+    }
+  } else {
+    mediaRemoteHost = new MediaRemoteHostBase(kernel);
+    mediaRemoteHost.ctx = ctx;
+    mediaRemoteHost.name = 'mediaRemoteHost';
+    mediaRemoteHost.typertRemote = Object.freeze({ service: mediaRemoteHost, serviceKey: 'mediaRemoteHost', namespace: 'media' });
+  }
   // reflect.provide 缺席（验收模拟 ctx 等）⇒ 响亮跳过：面板数据缝不可用，其余面照常。
-  // 诊断（2026-12-06 面板排障）：注册结果 + 发现扫描 + 自测写 /tmp/media-core-diag.json，
-  // 只读探测、绝不抛错断主流程；排障完可整块摘除。
+  // TypertRemoteService 路径：构造器已注册服务（cordis Service 构造器），不重复 provide。
+  // 裸 provide 路径（无 TypertRemoteService）：手动注册。
   const diag = { ts: new Date().toISOString(), provided: false, provideError: null, discovered: [], selfTest: null, selfTestError: null };
   try {
-    if (ctx.reflect && typeof ctx.reflect.provide === 'function') {
+    if (TypertRemoteService) {
+      // cordis Service 构造器已注册；验证服务可达即可。
+      diag.provided = ctx.get('mediaRemoteHost') === mediaRemoteHost;
+      if (!diag.provided) log('warn', 'TypertRemoteService 构造后 ctx.get 不可达（fiber 未提交？）');
+    } else if (ctx.reflect && typeof ctx.reflect.provide === 'function') {
       ctx.reflect.provide('mediaRemoteHost', mediaRemoteHost, undefined);
       diag.provided = true;
     } else {
