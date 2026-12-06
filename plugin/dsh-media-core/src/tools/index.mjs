@@ -429,7 +429,16 @@ export function createToolSurface(deps = {}) {
     if (action === 'publish') {
       return requireDep(deps.publish, '发布闸门（publish）')({ ...args, actor: meta.caller || args.actor || 'tool' });
     }
-    // delete：四步 + 审批 + `usedBy>0` 拒删，全在 core 的 gc 里（M0-18），这里只把门
+    // delete：四步 + 审批 + `usedBy>0` 拒删，全在 core 的 gc 里（M0-18），这里只把门。
+    // 契约桥接（2026-12-06 修）：注册 schema 声明 assetId(string)+approved(boolean)，
+    // gc 契约是 assetIds[]+approve —— 在此归一后透传（gc 原生形态也照收），两侧契约都不动。
+    // 桥接前 delete 经声明 schema 必炸 BAD_SPEC（gc 读不到 assetIds）＝删除通路死锁。
+    if (action === 'delete') {
+      const assetIds = Array.isArray(args.assetIds) ? args.assetIds
+        : typeof args.assetId === 'string' && args.assetId ? [args.assetId] : [];
+      if (assetIds.length === 0) throw fail('BAD_SPEC', 'delete 需要 assetIds[] 或 assetId(string)');
+      return requireDep(deps.gc, '四步回收（gc）')({ ...args, assetIds, approve: args.approve ?? args.approved ?? false, actor: meta.caller || args.actor || 'tool' });
+    }
     return requireDep(deps.gc, '四步回收（gc）')({ ...args, actor: meta.caller || args.actor || 'tool' });
   }
 
