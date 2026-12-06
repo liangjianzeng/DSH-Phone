@@ -588,7 +588,11 @@ window.__ModuleLoader__.load({
       const t = props && props.t;
       const sections = (props && Array.isArray(props.sections) ? props.sections : []).filter(Boolean);
       const back = props && props.back;
-      const refreshAll = props && typeof props.refresh === 'function' ? props.refresh : null;
+      // 页级刷新＝给每个 MediaTabBody 换 key 强制重挂载 ⇒ 其 useEffect 重跑 doLoad
+      // 重取数。MediaTabBody 的数据是内部 state，页级按钮无法直接改它；remount 是
+      // 唯一干净路径（旧版调 s.refresh() 而 panelInject 根本没有 refresh ⇒ 抛错）。
+      const [nonce, setNonce] = useState(0);
+      const refreshAll = () => setNonce((n) => n + 1);
       return h('div', {
         style: { display: 'flex', flexDirection: 'column', gap: 12, padding: 16, height: '100%', overflow: 'auto', boxSizing: 'border-box', color: 'var(--dsw-alias-label-primary)' },
         'data-media-page': 'studio',
@@ -596,15 +600,16 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
           h('span', { style: { display: 'inline-flex', color: 'currentColor' } }, mediaGlyph(18)),
           h('span', { style: { fontSize: 15, fontWeight: 600, flex: '1 1 auto', minWidth: 0 } }, tk(t, 'panelTitle')),
-          refreshAll ? refreshButton(t, refreshAll) : null,
+          refreshButton(t, refreshAll),
           typeof back === 'function'
             ? h('button', { type: 'button', style: PS.btn, 'data-media-back': true, onClick: () => back() }, tk(t, 'backToChat'))
             : null),
         sections.length === 0
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, alignItems: 'start' } },
-            sections.map((s) => h('div', { key: s.panel, style: { border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-1)', minWidth: 0 } },
-              h(MediaTabBody, { panel: s.panel, data: s.data, refresh: s.refresh, t })))));
+            sections.map((s) => h('div', { key: `${s.panel}:${nonce}`, style: { border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-1)', minWidth: 0 } },
+              // load 必传：MediaTabBody 靠 props.load 取数（旧版漏传 ⇒ 左栏媒体页永不取数）。
+              h(MediaTabBody, { panel: s.panel, data: s.data, load: s.load, refresh: s.refresh, t })))));
     }
 
     // ── 注册面 ────────────────────────────────────────────────────────────
@@ -696,7 +701,21 @@ window.__ModuleLoader__.load({
             throw new Error(reason);
           }
           // 失败上抛（2026-12-06）：外壳接住后把原因渲染进面板，用户无需 F12。
+          // RemoteResult 解包（2026-12-06 面板无数据根因）：命名空间服务方法
+          // （RemoteNamespaceService.job/asset/service）返回 {ok:true, value} 或
+          // {ok:false, error} 包装；面板组件期望裸 payload（payload.jobs/assetIds/
+          // providers…）。旧版把整个包装对象交给面板 ⇒ payload.jobs 是 undefined ⇒
+          // 永远 noData。此处解出 value；ok:false 上抛 error 让外壳渲染原因。
           const out = await mediaRemote[method](args);
+          if (out && out.ok === true) {
+            const v = out.value;
+            return v && typeof v === 'object' ? v : null;
+          }
+          if (out && out.ok === false) {
+            const e = out.error || {};
+            throw new Error(String(e.message || e.code || 'remote 调用失败'));
+          }
+          // 兜底：非包装结构（理论不会到这）原样返回，不编数。
           return out && typeof out === 'object' ? out : null;
         }
 
@@ -787,10 +806,12 @@ window.__ModuleLoader__.load({
           name: MAIN_SLOT, key: LEFT_PANEL_ID, id: `${PLUGIN_ID}:media-page`, locale: LOCALE_NS,
           inject: () => {
             const layoutNow = safeGet(ctx, 'layout');
+            // sections 每项含 {panel, load}（panelInject）；MediaPage 把 load 透传给
+            // MediaTabBody 取数。页级刷新由 MediaPage 内部 remount 触发（换 key 重跑
+            // useEffect），故这里不再提供 refresh（旧版 s.refresh() 调不存在的方法会抛）。
             const secs = TAB_DEFS.map((def) => panelInject(def.id));
             return {
               sections: secs,
-              refresh: () => { for (const s of secs) s.refresh(); },
               back: layoutNow && typeof layoutNow.selectPanel === 'function' ? () => layoutNow.selectPanel(null) : null,
             };
           },
