@@ -409,18 +409,30 @@ window.__ModuleLoader__.load({
       const t = props && props.t;
       const initial = props && props.data != null ? props.data : null;
       const [data, setData] = useState(initial);
+      const [error, setError] = useState(null);
       const loadRef = useRef(null);
       const doLoad = useCallback(() => {
         const load = loadRef.current;
         if (typeof load !== 'function') return;
         Promise.resolve(load())
-          .then((out) => setData(out && typeof out === 'object' ? out : null))
-          .catch(() => { /* 失败保持现值 → 未知，不编数 */ });
+          .then((out) => { setData(out && typeof out === 'object' ? out : null); setError(null); })
+          .catch((e) => {
+            const reason = e && e.message ? String(e.message) : String(e);
+            console.warn(`[media-panel] 页签 ${panel} 取数失败:`, e);
+            setError(reason);
+          });
       }, []);
       useEffect(() => {
         loadRef.current = props && typeof props.load === 'function' ? props.load : null;
         doLoad();
       }, [panel, doLoad]);
+      // 失败可见（2026-12-06）：取数抛错且无数据 ⇒ 面板直接渲染原因文本，
+      // 用户看一眼面板即可转述，无需 F12。成功路径与判据路径不受影响。
+      if (data == null && error) {
+        return h('div', { style: PS.root, 'data-media-error': panel || '' },
+          h('div', { style: PS.title }, tk(t, panel === TAB_QUEUE ? 'queueTitle' : panel === TAB_ASSETS ? 'assetsTitle' : panel === TAB_SERVICES ? 'servicesTitle' : 'modelsTitle')),
+          h('div', { style: PS.empty }, `数据获取失败：${error}`));
+      }
       const refreshFn = props && typeof props.refresh === 'function' ? props.refresh : doLoad;
       const merged = { ...props, data, refresh: refreshFn };
       if (panel === TAB_QUEUE) return h(QueuePanel, merged);
@@ -676,16 +688,13 @@ window.__ModuleLoader__.load({
           if (mediaMounted) await mediaMounted;
           const mediaRemote = getMediaRemote();
           if (!mediaRemote || typeof mediaRemote[method] !== 'function') {
-            console.warn(`[media-panel] fetch ${method}: remote['media'] 不可用（${mediaRemote ? `方法 ${method} 缺席` : '命名空间缺席——挂载未发生或已撤}'}）`);
-            return null;
+            const reason = mediaRemote ? `方法 ${method} 缺席` : 'remote[media] 命名空间缺席——挂载失败或已撤';
+            console.warn(`[media-panel] fetch ${method}: ${reason}`);
+            throw new Error(reason);
           }
-          try {
-            const out = await mediaRemote[method](args);
-            return out && typeof out === 'object' ? out : null;
-          } catch (e) {
-            console.warn(`[media-panel] fetch ${method} 调用失败:`, e);
-            return null;
-          }
+          // 失败上抛（2026-12-06）：外壳接住后把原因渲染进面板，用户无需 F12。
+          const out = await mediaRemote[method](args);
+          return out && typeof out === 'object' ? out : null;
         }
 
         // 每页签一个取数句柄：refresh 回调重拉一次（按钮/挂载时调）。
