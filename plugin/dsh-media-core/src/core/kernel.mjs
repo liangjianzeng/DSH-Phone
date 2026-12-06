@@ -260,6 +260,7 @@ export function createMediaKernel(opts = {}) {
     reportCard: (p) => metricsApi.reportCard(p),
 
     // ── 判据/自检辅助 ────────────────────────────────────────────────────
+    // key 的 path-safe 归一收口在 storage-adapter.mjs 的 wrapTable（真宿主路径），这里保持语义键原样。
     seedModels(list = []) { return seedAll(() => store.modelsTable(), list, (x) => x.sha256 || x.modelSha); },
     seedServices(list = []) { return seedAll(() => store.servicesTable(), list, (x) => x.id); },
     jobSeed(jobId, text) { jobOutput.set(jobId, { bytes: Buffer.from(String(text), 'utf8') }); return jobId; },

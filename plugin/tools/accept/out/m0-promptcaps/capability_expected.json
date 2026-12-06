@@ -1,7 +1,7 @@
 {
   "case": "caps",
   "criteria": "docs/design-implementation.md M0-10：required/absent/optional 与注册表源码一致；\"本来就没有\"与\"悄悄掉了\"混为一谈 → 判红",
-  "generatedAt": "2026-12-06T05:29:37.428Z",
+  "generatedAt": "2026-12-06T06:37:28.865Z",
   "generatedBy": "node tools/accept/m0_promptcaps.mjs --case caps --update-caps",
   "generator": {
     "node": "v25.2.0",
@@ -69,8 +69,8 @@
   "provenance": {
     "files": {
       "dsh-media-core/src/core/kernel.mjs": {
-        "sha256": "7a3535c1fac4a0f4421ad35b59efae2d1e294cfd752486d2ff78c0787d846fb5",
-        "bytes": 32189
+        "sha256": "4d6fa9beaeb83cef843e6d76ebfa163cf8f7e918d058286731744033ef5d85b5",
+        "bytes": 32318
       },
       "dsh-media-core/src/providers/comfyui/provider.mjs": {
         "sha256": "601815e1387e9b0127d962fcdd3ab696f08fbd30d5dec1475f4e4e81346b171d",

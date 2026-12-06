@@ -59,40 +59,55 @@ function wrapGlobal(realGlobal) {
   };
 }
 
-/** 底层 KvTable 归一成统一 async 形状。真（sync 读/迭代器/size 属性）与假（async 读/数组/size 方法）都收。 */
-function wrapTable(realTable, tableName) {
+/**
+ * per-record key 归一：真宿主的 record key 会落成文件名（`<tableDir>/<key>.json`），必须 path-safe
+ * （`/^[a-zA-Z0-9_-]+$/`，dsh-storage-json 的 assertSafeKey，写时当场拒）。插件的语义键里有不合规字符：
+ *   · assetId / 模型 sha：`sha256:<hex>`（冒号）
+ *   · agg 派生键：`a:<provider>/<recipe>/<scene>`（冒号+斜杠）
+ * 这里把不合规字符逐个映射到 `-`，**同一原始键永远映射到同一归一键**（put/get/delete/update 对称），
+ * 所以读回一致；**存的仍是完整对象**（m.id / lineage.modelSha 等值原样保留，对外响应/判据不受影响）。
+ * 仅在真宿主 `facility.open` 路径生效；判据假 store（defineDomain 路径）不校验 key，原样透传 ⇒ 判据零改动。
+ * 碰撞面：本插件的键空间里只有上述两类含不合规字符，且归一后仍可区分（sha 前缀统一、agg 三段以 `/`
+ * 为界）；第三方键（runId/sessionId/服务 id）本就合规，归一是恒等。不静默吞错：归一失败原样抛出。
+ */
+const sanitizeKey = (k) => String(k).replace(/[^a-zA-Z0-9_-]/g, '-');
+
+/** 底层 KvTable 归一成统一 async 形状。真（sync 读/迭代器/size 属性）与假（async 读/数组/size 方法）都收。
+ *  isReal=true（真宿主路径）时读写键都过 sanitizeKey；假路径恒等（判据 key 字面量断言不受扰）。 */
+function wrapTable(realTable, tableName, isReal = false) {
+  const k = isReal ? sanitizeKey : (x) => x;
   return {
     name: tableName,
     async get(key) {
-      const v = await realTable.get(key);
+      const v = await realTable.get(k(key));
       return v === undefined ? null : v;
     },
     async entries() { return [...(await realTable.entries())]; },
-    async keys() { return [...(await realTable.keys())]; },
+    async keys() { return [...(await realTable.keys())].map(k); },
     async size() {
       // 真域 size 是属性（数字）；判据假 store 是 async 方法。两种都收（运行期当前无人调，纯健壮性）。
       const s = realTable.size;
       return typeof s === 'function' ? await s.call(realTable) : s;
     },
-    async put(key, value) { await realTable.put(key, value); return { key, created: true }; },
-    async delete(key) { return realTable.delete(key); },
-    async deleteMany(keys) { return realTable.deleteMany(keys); },
+    async put(key, value) { await realTable.put(k(key), value); return { key, created: true }; },
+    async delete(key) { return realTable.delete(k(key)); },
+    async deleteMany(keys) { return realTable.deleteMany(keys.map(k)); },
     async update(key, patch) {
       // 真 update 只收函数 fn(current)；判据假 store 收对象 patch（也收函数）。统一喂函数：对象 patch→浅合并闭包。
       const fn = typeof patch === 'function' ? patch : (current) => ({ ...(current || {}), ...(patch || {}) });
-      return realTable.update(key, fn);
+      return realTable.update(k(key), fn);
     },
   };
 }
 
 /** 底层 Domain 归一：table(name) 按 resolveName 解析物理/逻辑表名，global 归一成 async。
  *  resolveName：真域路径传"逻辑名→物理名"映射（真 spec 的表按物理名建）；判据假 store 路径传恒等
- *  （假 store 的表按逻辑名建，映射反而找不到表）。 */
-function wrapDomain(realDomain, resolveName) {
+ *  （假 store 的表按逻辑名建，映射反而找不到表）。isReal 同义透传给 wrapTable（key 归一只在真路径生效）。 */
+function wrapDomain(realDomain, resolveName, isReal = false) {
   return {
     name: realDomain.name,
     table(name) {
-      return wrapTable(realDomain.table(resolveName(name)), name);
+      return wrapTable(realDomain.table(resolveName(name)), name, isReal);
     },
     get global() {
       // 真 Domain 的 global 是 getter（无 global 声明时访问即抛）；插件六张域都声明了 global，安全。
@@ -145,7 +160,7 @@ export async function openDomains(ctx, DOMAIN_SPECS, log = () => {}) {
         resolveName = (n) => n;
       }
       opened.push(underlying);
-      out[key] = wrapDomain(underlying, resolveName);
+      out[key] = wrapDomain(underlying, resolveName, useRealOpen);
     }
   } catch (e) {
     // 打开域失败时，关闭已打开的域，避免 "already open" 错误
