@@ -20,6 +20,16 @@
           - spec: '@local/dsh-media-core/providers/music/provider'
             opts:
               baseUrl: 'http://127.0.0.1:8900'   # DGX ACE-Step 原生服务（release_task/query_result/v1/audio）
+              model: 'acestep-v15-turbo'        # 与 config.models 登记名对上 ⇒ loader 自动注入 opts.modelSha
+        # 模型登记（部署面）：persist 闸门④要求 lineage.modelSha 在 media_models 表里（禁拿缓存冒充）。
+        # ACE-Step 服务不暴露权重 sha256（/v1/models 只回名字）⇒ 这里登记**实测值**：
+        # sha256 = sha256sum 权重文件本体（2026-12-06 实测，4787825604 B）。
+        # 来源可追溯：local-disk-sha256sum（/mnt/models-ssd/musicgen-server/vendor/ACE-Step-1.5/checkpoints/acestep-v15-turbo/model.safetensors）。
+        models:
+          - model: 'acestep-v15-turbo'
+            sha256: 'sha256:3f6e0797fad420a39bd33979eb6e840e30989e34a3794e843d23b60ec6e422d7'
+            bytes: 4787825604
+            source: 'local-disk-sha256sum'
         # fleet 台账里被标 observationOnly 的服务：只读，任何破坏性调用一律 EGRESS_DENIED。
         observationOnlyServices: []
         quota:

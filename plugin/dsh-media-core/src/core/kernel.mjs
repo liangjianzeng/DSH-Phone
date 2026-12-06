@@ -13,6 +13,8 @@
 //   · `opts.probeMedia` —— core 实测探针（ffprobe 或自研）。缺席 ⇒ 实测块 null + notes，不给假数。
 'use strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { EXTERNAL_ID_KINDS } from './state.mjs';
 // 机判：词表没落地就让模块起不来，而不是等某条 runtime 路径（attachExternalId 的兜底分支）
 // 才炸出 `EXTERNAL_ID_KINDS is not defined`——这种"藏在分支里的漏 import"最难查（本模块真踩过）。
@@ -191,6 +193,16 @@ export function createMediaKernel(opts = {}) {
         runId: runId || kernel.newRunId(), sessionId: sessionId || 'ses',
         signal: signal || new AbortController().signal,
         tempDir: home.temp,
+        // readTemp：产物只在 tempDir 里流动（provider 不自己 fs.readFile 任意路径）。
+        // 语义与验收替身（accept-impl/tools.mjs:236）一致：tempDir 之外禁读（BAD_SPEC）、
+        // 不存在回 null、在域内回 Buffer。worker 通道的 download 落盘在 tempDir，
+        // provider 经这里取字节交 persist（core 实测的唯一依据）。2026-12-06 活体探针实证缺口。
+        readTemp(p) {
+          if (!p || !fs.existsSync(p)) return null;
+          const rel = path.relative(home.temp, p);
+          if (rel.startsWith('..')) throw err('BAD_SPEC', `tempDir 之外禁读：${p}`, { reasons: ['read_temp_outside'] });
+          return fs.readFileSync(p);
+        },
         log: (level, text) => logLine(level, `[provider] ${text}`),
         http, authRef, clock,
         secrets: { async resolve(ref) { return kernel.egress.authAcquire ? (await kernel.egress.authAcquire(ref)).headerValue : null; } },
@@ -407,6 +419,7 @@ export function createMediaKernel(opts = {}) {
     makeProviderCtx: (o) => kernel.makeProviderCtx(o),
     cancelRun: (o) => queue.cancelRun(o),
     withTimeout: (o) => queue.withTimeout(o),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),   // queued 型轮询间隔（tools 侧缺省 setTimeout，判据可注入快表）
     // 账本先行（§2.5）与 service 起停：工具线要求 core 提供写入口，缺一项它自己 DEPENDENCY_MISSING
     recordRun, putRun: recordRun, markRun, attachExternalId, recordUsage, registerRefPaths,
     getRun: (id) => queue.getRun(id), controlService,
@@ -422,7 +435,7 @@ export function createMediaKernel(opts = {}) {
   kernel.registerRefPaths = registerRefPaths;
   kernel.HOST = toolSurface.hostMethods();
   kernel.hostMethods = toolSurface.hostMethods;
-  kernel.callHost = (name, args, caller) => toolSurface.callHost(name, args, caller);
+  kernel.callHost = (name, args, caller, exec) => toolSurface.callHost(name, args, caller, exec);
   kernel.tickets = toolSurface.tickets;
   kernel.jobSeed = (id, text) => toolSurface.jobSeed(id, text);
   kernel.jobOutputStats = () => toolSurface.jobOutputStats();

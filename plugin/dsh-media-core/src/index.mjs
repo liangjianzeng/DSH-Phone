@@ -119,16 +119,60 @@ export async function apply(ctx, config = {}) {
     logSink: logSink ? { write: (level, text) => logSink[level]?.(`media-core: ${text}`) } : null,
   });
 
+  // ── 合规/授权来源（kernel 契约：`complianceResolver`——确认票＋凭据，agent 无法自签）──
+  // 设计语义（accept-impl/core.mjs 头注）：真宿主里来自 `ctx.credentials` + 卡片确认。
+  // 本部署的"卡片确认"＝ media_generate 的确认票（出网＋第三方费用，用户批准＝生成物可存储/渲染）：
+  //   · granted     —— 票批了才算授权（没批到不了 persist 这步，这里再核一道是 belt-and-braces）
+  //   · scope       —— store/render（生成物落库与渲染）
+  //   · evidenceRef —— 指向票账本（kernel.tickets，票面含 spec/provider/estimate，可追溯）
+  //   · aiLabel     —— 恒 true（AI 生成物必须标注，这不是裁量）
+  //   · license*    —— 'unknown'：许可模型/Usage 未实测不填占位（枚举合法值，honest 不编）
+  // 票没批/账本没接 ⇒ 响亮 throw（fail-closed，不替用户签授权、不静默出空 compliance）。
+  const complianceResolver = ({ run } = {}) => {
+    // 票批没批以账本为准：consume() 只对批过的票设置 consumedAt（拒批的票走不到这）。
+    // 没有票 id / 票没被消费 ⇒ 授权没发生 ⇒ 响亮拒（fail-closed，不替用户签授权）。
+    // 票 id 由工具线放在 run 块里（tools/index.mjs assemble 调用的 run.ticketId）。
+    const ticketId = run?.ticketId ?? null;
+    const rec = ticketId ? kernel.tickets?.peek?.(ticketId) : null;
+    if (!rec || rec.consumedAt == null) {
+      throw new Error(`CONSENT_MISSING: complianceResolver 拿不到已消费的确认票（ticketId=${ticketId ?? '无'}）⇒ 授权未发生，拒绝出合规块`);
+    }
+    return {
+      aiLabel: true, watermark: false,
+      licenseModel: 'unknown', licenseUsage: 'unknown', music: [],   // 未实测许可＝unknown（枚举合法值，honest 不填占位）
+      consent: {
+        granted: true, scope: ['store', 'render'],
+        evidenceRef: `ticket:${rec.id}`,
+        grantedAt: rec.consumedAt, revokedAt: null,
+      },
+      visibility: 'private', ttlMs: null, purgedAt: null,
+    };
+  };
+
   // ── 内核（闸门/状态机/租约/配额/准入的真身都在 src/core/**）───────────
   const kernel = createMediaKernel({
     home, domains, log,
     ledgers: ledgers.asCoreStore(),                      // 契约只吃 `asCoreStore()` 的产物（壳自足才算契约，缺成员由 createStore 直接判红）
     providers: [],                                     // 下面按白名单异步加载（不静态 import 未落地的包）
+    complianceResolver,
     approval: ctx.approval ? {
       requests: [],
       decide: async (ticket) => {
-        const r = await ctx.approval.request({ actions: ticket.actions, meta: ticket.meta, reason: ticket.reason ?? null });
-        return r === true || r?.approved === true || r?.decision === 'allow';
+        // 宿主契约（cordis_inspect 实测）：ApprovalRequest = {agent, toolName, callId?, reason?, signal?}，
+        // request() 首行读 req.agent.session——缺 agent 直接 TypeError（2026-12-06 live 实证）。
+        // agent 由工具执行边界穿线进来（execute(args, exec) → callHost → meta → detail）。
+        // 没有 agent（卡片按钮/非工具调用）⇒ 宿主无处审计、无 UI 可路由 ⇒ fail-closed 拒，不硬调。
+        if (!ticket.agent) return false;
+        const outcome = await ctx.approval.request({
+          agent: ticket.agent,
+          toolName: ticket.tool ?? 'media-core',
+          ...(ticket.callId ? { callId: ticket.callId } : {}),
+          ...(ticket.reason ? { reason: ticket.reason } : {}),
+          ...(ticket.signal ? { signal: ticket.signal } : {}),
+        });
+        // 宿主词表：'allowed-once' 是唯一授权；rejected/cancelled/unavailable 一律拒。
+        // 旧版只认 true/approved/decision:'allow'，会把 'allowed-once' 误判成拒绝（用户点了确认仍 EGRESS_DENIED）。
+        return outcome === 'allowed-once';
       },
     } : null,
     config: {
@@ -166,7 +210,7 @@ export async function apply(ctx, config = {}) {
     ctx.effect(() => ctx.tools.register({
       ...def,
       isConcurrencySafe: def.isConcurrencySafe === true,
-      execute: async (args) => kernel.callHost(def.hostMethod, args ?? {}, 'tool'),
+      execute: async (args, exec) => kernel.callHost(def.hostMethod, args ?? {}, 'tool', exec),
     }), `media:tools.register(${def.name})`);
   }
   ctx.effect(() => ctx.tools.guard((exec) => {
@@ -237,6 +281,26 @@ export async function apply(ctx, config = {}) {
   // assertRegistryBooted('providers-loaded') 的 throw 经 await 传进 apply ⇒ cordis 记启动失败
   // （此前 IIFE 的 .catch 把那个 throw 吞成 warn，"拒绝启动"只是嘴硬）。
   const loadProviders = (async () => {
+    // 模型登记（部署面 config.models）：persist 闸门④要求 lineage.modelSha 在 media_models 表里
+    // （"禁拿缓存冒充"）。ACE-Step/ComfyUI 服务都不暴露权重 sha256 ⇒ 只能部署侧登记真实值。
+    // 行形状 {model, sha256:'sha256:<64hex>', bytes?, source?}；sha256 不合规就响亮拒该条
+    // （绝不拿占位词/夹具指纹冒充）。provider 白名单条目的 opts.modelSha 同步注入
+    // （cloud-provider 的取值次序第一优先 opts；music provider 同形支持）。
+    const modelsCfg = Array.isArray(config.models) ? config.models : [];
+    const SHA_RE = /^sha256:[0-9a-f]{64}$/;
+    const badModels = [];
+    const shaByName = new Map();   // model 名 → sha256（单一真值源：config.models）
+    for (const m of modelsCfg) {
+      const sha = String(m?.sha256 ?? '');
+      if (!m?.model || !SHA_RE.test(sha)) { badModels.push(m?.model ?? '(无名)'); continue; }
+      shaByName.set(String(m.model), sha);
+      try {
+        await kernel.seedModels([{ model: String(m.model), sha256: sha, bytes: Number.isFinite(Number(m.bytes)) ? Number(m.bytes) : null, source: m.source ? String(m.source) : 'config' }]);
+      } catch (e) {
+        log('warn', `模型登记 ${m.model} 失败：${e?.message || e}（persist④ 会对不上，响亮拒）`);
+      }
+    }
+    if (badModels.length) log('warn', `config.models 有 ${badModels.length} 条形状不合（缺 model 或 sha256 非 sha256:<64hex>）：${badModels.join(', ')}——未登记，generate 会 MODEL_MISSING 拒落`);
     for (const entry of config.providers || []) {
       const spec = typeof entry === 'string' ? entry : (entry?.spec ?? entry?.module ?? null);
       const opts = typeof entry === 'string' ? {} : (entry?.opts ?? {});
@@ -244,6 +308,9 @@ export async function apply(ctx, config = {}) {
         log('warn', `provider 白名单条目缺 spec/module：${JSON.stringify(entry)}（跳过，绝不换后端顶上）`);
         continue;
       }
+      // 条目 opts.model 与 config.models 登记名对上、且 opts 没显式给 modelSha ⇒ 自动注入
+      //（真值只维护在 config.models 一处；对不上/没登记 ⇒ 不注入，provider 如实 unobserved）。
+      if (opts.model && shaByName.has(String(opts.model)) && !opts.modelSha) opts.modelSha = shaByName.get(String(opts.model));
       try {
         const mod = await import(spec);
         const factory = mod.createProvider ?? mod.createCloudProvider ?? mod.default;
@@ -264,17 +331,17 @@ export async function apply(ctx, config = {}) {
   assertRegistryBooted('apply');
 
   // ── boot reconcile（未知态 → orphan_suspect，保留 externalId/endpoint/refPaths）──
-  ctx.effect(() => {
-    let cancelled = false;
-    const t = setTimeout(() => {
-      if (cancelled) return;
-      kernel.reconcileRuns({}).then((r) => {
-        log('info', `boot reconcile：reconciled=${r.reconciled} orphan_suspect=${r.orphan_suspect.length} 租约回收=${r.leasesReclaimed.length} 丢字段=${r.lostFields.length}`);
-        if (r.lostFields.length) log('warn', `reconcile 丢字段（必须为空）：${r.lostFields.join(', ')}`);
-      }).catch((e) => log('warn', `reconcile 失败：${e?.message || e}`));
-    }, 0);
-    return () => { cancelled = true; clearTimeout(t); };
-  }, 'media:boot-reconcile');
+  // 必须在 apply 返回**之前**完成：reconcile 只处理上一生命周期遗留的 run。放 setTimeout(0)
+  // 会与 apply 后首批调用同窗（2026-12-06 探针实证：新写入的 queued run 被 reconcile 标成
+  // orphan_suspect——restartCount bump、failure=null——随后 mark('submitted') 状态机断言炸）。
+  // apply 内 await（表读毫秒级）封死该窗口；失败 fail-soft 只记日志，绝不拦启动。
+  try {
+    const r = await kernel.reconcileRuns({});
+    log('info', `boot reconcile：reconciled=${r.reconciled} orphan_suspect=${r.orphan_suspect.length} 租约回收=${r.leasesReclaimed.length} 丢字段=${r.lostFields.length}`);
+    if (r.lostFields.length) log('warn', `reconcile 丢字段（必须为空）：${r.lostFields.join(', ')}`);
+  } catch (e) {
+    log('warn', `reconcile 失败：${e?.message || e}`);
+  }
 
   // ── M2-02 / §2.6a：refPaths TTL 清扫器 —— boot 扫一轮；配了 sweepIntervalMs 才常驻 ──
   // fail-closed：删除出口（refDelete）未注入 ⇒ sweep 抛 DEPENDENCY_MISSING，这里只记日志

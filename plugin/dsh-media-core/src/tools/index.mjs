@@ -32,6 +32,9 @@ const SERVICE_ACTIONS = ['list', 'status', 'start', 'stop', 'models'];
  * @param {(o:object)=>Promise<any>} deps.cancelRun       取消编排（含超时兜底）
  * @param {()=>number} deps.clock
  * @param {(l:string,t:string)=>void} deps.log
+ * @param {(ms:number)=>Promise<void>} [deps.sleep] 轮询间隔的等待（缺省 setTimeout；判据注入快表）
+ * @param {number} [deps.pollIntervalMs] queued 型轮询间隔（缺省 5000）
+ * @param {number} [deps.pollMaxMs] queued 型轮询上限（缺省 600000；超限 PEER_CONTRACT 不猜成功）
  */
 export function createToolSurface(deps = {}) {
   const definitions = toolDefinitions();
@@ -96,6 +99,7 @@ export function createToolSurface(deps = {}) {
     counters.ticketIssued++;
     const approved = await requestApproval(deps, actions, {
       tool: 'media_generate', spec, ticketId: ticket.id, estimate, provider: providerName, idemKey,
+      reason: ticket.reason, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null,
     });
     counters.approval++;
     tickets.consume(ticket.id, { sessionId, spec, provider: providerName });
@@ -187,6 +191,27 @@ export function createToolSurface(deps = {}) {
 
     const handle = { runId, jobId, externalId: submit?.externalId, inline: submit?.handle?.inline };
     await mark('running');
+    // queued 型（dispatch:'queued' 且 provider 有 poll 面）⇒ 先轮询到终态再取件：
+    // submit 只拿到 task_id，音频/图像不在应答里；直接 artifacts 会在任务还在跑时
+    // 撞 PEER_CONTRACT（query_result 没有音频引用）。2026-12-06 活体探针实证。
+    // inline/直取型与无 poll 面的 provider 行为不变（照旧直接 artifacts）。
+    if (dispatch === 'queued' && typeof provider.poll === 'function' && submit?.externalId) {
+      const pollMs = Number.isFinite(deps.pollIntervalMs) && deps.pollIntervalMs > 0 ? deps.pollIntervalMs : 5000;
+      const pollMaxMs = Number.isFinite(deps.pollMaxMs) && deps.pollMaxMs > 0 ? deps.pollMaxMs : 600_000;
+      const sleep = typeof deps.sleep === 'function' ? deps.sleep : (ms) => new Promise((r) => setTimeout(r, ms));
+      const t0 = clock();
+      let last = null;
+      for (;;) {
+        last = await provider.poll(submit.externalId, ctx);
+        if (last?.state === 'succeeded' || last?.state === 'failed') break;
+        if (clock() - t0 > pollMaxMs) throw fail('PEER_CONTRACT', `${providerName} 轮询超 ${pollMaxMs}ms 仍无终态（末次 state=${last?.state ?? '未知'}）⇒ 不猜成功、不出卡`, { retryable: true });
+        await sleep(pollMs);
+      }
+      await emit({ kind: 'poll', ts: clock(), runId, provider: providerName, sessionId, state: last.state, percent: last.percent ?? null, actor: meta.caller || 'tool' });
+      if (last.state === 'failed') {
+        throw fail('PEER_CONTRACT', `${providerName} 任务终态 failed：${last.note || last.snapshot?.error || '对端未给原因'}（run=${runId}）`, { peer: true });
+      }
+    }
     const artifacts = await requireDep(provider.artifacts?.bind(provider), 'provider.artifacts')(handle, ctx);
     if (!Array.isArray(artifacts) || !artifacts.length) throw fail('BAD_SPEC', `${providerName}.artifacts 没交回产物 → 不产占位、不"记成成功"`);
 
@@ -194,7 +219,7 @@ export function createToolSurface(deps = {}) {
     const persist = requireDep(deps.persistArtifact, '落库闸门（persistArtifact）');
     const assetIds = [];
     for (const bits of artifacts) {
-      const manifest = assemble({ spec, bits, run: { runId, jobId, sessionId, toolCallId: meta.toolCallId || runId }, usage: submit?.usage });
+      const manifest = assemble({ spec, bits, run: { runId, jobId, sessionId, toolCallId: meta.toolCallId || runId, ticketId: ticket.id }, usage: submit?.usage });
       const r = await persist({ bytes: bits.bytes, bytesPath: bits.bytesPath, manifest, models: args.__models || deps.models, runId });
       if (!r?.assetId) throw fail('BAD_SPEC', 'persistArtifact 没回 assetId → 记账断链，拒');
       assetIds.push(r.assetId);
@@ -419,7 +444,7 @@ export function createToolSurface(deps = {}) {
       }
       const ticket = tickets.issue({ sessionId: meta.sessionId ?? null, spec: { action, service: args.service ?? null }, provider: args.service || args.provider, estimate: { wallMs: 30_000 }, actions: ['起服务'], reason: `media_service ${action}` });
       counters.ticketIssued++;
-      await requestApproval(deps, ['起服务'], { tool: 'media_service', action, service: args.service ?? null, ticketId: ticket.id });
+      await requestApproval(deps, ['起服务'], { tool: 'media_service', action, service: args.service ?? null, ticketId: ticket.id, reason: ticket.reason, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null });
       counters.approval++;
       tickets.consume(ticket.id, { sessionId: meta.sessionId ?? null, spec: { action, service: args.service ?? null }, provider: args.service || args.provider });
       counters.ticketConsumed++;
@@ -453,11 +478,17 @@ export function createToolSurface(deps = {}) {
 
   const hostMethods = () => Object.freeze({ generate, job, asset, service });
 
-  function callHost(name, args = {}, caller = 'tool') {
+  function callHost(name, args = {}, caller = 'tool', exec = null) {
     if (!['tool', 'card'].includes(caller)) throw fail('BAD_SPEC', `未知调用方 ${caller}（只认 tool|card —— 同一批 Host 方法，不许有第三条路）`);
     const fn = hostMethods()[name];
     if (!fn) throw fail('BAD_SPEC', `未知 Host 方法 ${name}（只认 generate|job|asset|service，与四工具双射）`);
-    return fn(args, { caller, sessionId: args?.sessionId ?? null, toolCallId: args?.toolCallId ?? null });
+    // exec＝宿主工具执行上下文（cordis tool.execute 第二参）：带 agent/callId/signal。
+    // 确认票适配器要用 agent 走宿主 approval（req.agent.session 缺了直接 TypeError），
+    // callId/signal 进票面审计。卡片按钮等非工具调用没有 exec ⇒ 三字段为 null，适配器 fail-closed。
+    return fn(args, {
+      caller, sessionId: args?.sessionId ?? null, toolCallId: args?.toolCallId ?? null,
+      agent: exec?.agent ?? null, callId: exec?.callId ?? null, signal: exec?.signal ?? null,
+    });
   }
 
   return {

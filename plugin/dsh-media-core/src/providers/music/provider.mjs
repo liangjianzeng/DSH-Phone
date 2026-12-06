@@ -144,6 +144,12 @@ export function createMusicProvider(opts = {}) {
   if (!baseUrl) throw perr('BAD_SPEC', 'createMusicProvider 需要 baseUrl（DGX ACE-Step 原生服务，形如 http://127.0.0.1:8900）');
   if (!/^https?:\/\//.test(baseUrl)) throw perr('BAD_SPEC', `baseUrl 形状不合（${baseUrl}）：要带 scheme，别把 host:port 当 URL 交进来`);
   const model = opts.model || 'acestep-v15-turbo';
+  // 权重内容 sha256 的真值只能部署侧注入（ACE-Step 服务不暴露权重 sha，/v1/models 只回名字）。
+  // 形状校验 `sha256:<64hex>`：不合规则如实 null（宁缺勿填，cloud-provider 同口径），
+  // 并在 evidenceBits.modelShaSource 记来源可追溯。persist 闸门④靠 media_models 表对账。
+  const modelShaRaw = typeof opts.modelSha === 'string' ? opts.modelSha.trim() : '';
+  const modelSha = /^sha256:[0-9a-f]{64}$/.test(modelShaRaw) ? modelShaRaw : null;
+  const modelShaSource = modelSha ? 'opts' : (modelShaRaw ? 'malformed' : 'unobserved');
   const maxAudioBytes = Number(opts.maxAudioBytes ?? 64 * 1024 * 1024);
   const trace = { submits: 0, polls: 0, artifacts: 0, probes: 0, evals: 0, refDenied: 0, refAccepted: 0, unloadDenied: 0, unloadSent: 0, lastBody: null };
   const transcode = transcodeState(opts);
@@ -411,8 +417,8 @@ export function createMusicProvider(opts = {}) {
           dims: null, // 音频无宽高 ⇒ null（不编）
           duration: Number.isFinite(Number(metas.duration)) ? Number(metas.duration) : null, // 对端自报值；core 探针复算对账，这里只透传
         },
-        lineage: { provider: PROVIDER_NAME, service: SERVICE, recipe: 'music-acestep-native', recipeSha16: null, model, modelSha: null, seed: null, params: {}, providerVersion: provider.version },
-        evidenceBits: { host: 'acestep-native', externalId: String(externalId), providerVersion: provider.version, modelId: model, requestId: String(externalId), echoTrace: handle?.evidenceBits?.echoTrace ?? null, audioPathSource: ref.kind },
+        lineage: { provider: PROVIDER_NAME, service: SERVICE, recipe: 'music-acestep-native', recipeSha16: null, model, modelSha, seed: null, params: {}, providerVersion: provider.version },
+        evidenceBits: { host: 'acestep-native', externalId: String(externalId), providerVersion: provider.version, modelId: model, modelShaSource, requestId: String(externalId), echoTrace: handle?.evidenceBits?.echoTrace ?? null, audioPathSource: ref.kind },
       }];
     },
 
