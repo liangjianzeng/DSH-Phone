@@ -135,6 +135,7 @@ const SUITES = {
     { script: 'm1_ui.mjs', args: ['--case', 'unknown-never-zero'], note: 'M1-11 未知≠0：判据渲染契约（缺字段→未知；显式 0/false 是合法值原样）+ 实数据 svc-sparse 六缺字段全未知 + mystery 三缺字段全未知 + M1-11 实现渲染面注册' },
     { script: 'm1_ui.mjs', args: ['--case', 'unmount-clean'], note: 'M1-11 卸载无残留：四页签×2+Settings 三页+dock 占用存在 → disposer 全跑完后右栏/Settings/dock/M0-19 面（toolview/评审卡/locale/inject 声明）同步清空' },
     { script: 'm1_ui.mjs', args: ['--case', 'replay-safe'], note: 'M1-11 会话重放：四路 list 重复下发 3 轮零抛错且逐轮相等（UI 数据层幂等）+ 页签体对同一返回重复渲染不抛 + 重放不给缺字段行补 0/空串' },
+    { script: 'm1_ui.mjs', args: ['--case', 'data-seam'], note: 'M1-11 数据缝全链路（2026-12-06 客户端修复）：remote.$mount 描述符 + ctx.inject([remote.media]) 官方取数路径 + fetchList 经命名空间服务取 Host 真返回。旧版 reflect.get 永远拿不到命名空间服务 ⇒ 面板永远空，本 case 补上验收盲区' },
   ],
 
   // M2 · 音乐线（lead 2026-12-05 裁决：走 DGX ACE-Step 原生 API，不走已离线的 GeekPro :8190 壳）
@@ -147,6 +148,19 @@ const SUITES = {
     { script: 'm2_music.mjs', args: ['--case', 'eval-signal'], note: 'M2-03 音频自评→reroll：provider.evaluate() 对好产物测时长+verdict=pass / 期望时长对账超差⇒duration_off+reroll / 没传 ffmpeg⇒响度静音诚实 unverified / 节拍恒 unverified / 空 input⇒BAD_SPEC / url 经 download 面取件（确定性：不依赖系统 ffmpeg）' },
     { script: 'm2_music.mjs', args: ['--case', 'audio-range'], note: 'M2-04 Range/206：测 src/web-range.mjs computeRange（index.mjs 路由真正调用的纯函数，非副本）——bytes=0-4/开区间/全量越界夹尾/单字节的 206+切片+Content-Range 精确；无 Range 头、supportsRange=false、畸形头一律 null（整取 200，宁可不给拖动也不假装 206）' },
     { script: 'm0_core.mjs', args: ['--case', 'skill'], note: 'M2-05 dsh-skill-media-studio 四份剧本经真 apply→list→get 可主动加载且候选 0 正文（不计常驻提示词）+ skill 名进 capability_expected.json 三态对账并与盘上目录双向对账 + storyboard 缺位判红（M3-01 机制）' },
+  ],
+
+  // M3 · 视频线（Day 1 判据骨架，2026-12-06 lane-a 注册；实现槽 provider-video 由 Lane B 施工中）。
+  // 骨架期行为（设计内）：与实现无关的断言（词表机检 / fixture 合法性 / 门径反证 / 取证溯源）真判，
+  // provider 依赖面逐条 skipped(no-video-provider) ⇒ 非 strict 下 exit 0、--strict 下 skipped 计红。
+  // Lane B 落地（accept-impl/video.mjs + CONTRACT/CANDIDATES 登记）后同一批条目自动翻真断言，注册表不用动。
+  M3: [
+    { script: 'm3_video.mjs', args: ['--case', 'contract'], note: 'G2 契约门禁（Day 2–3，lead 2026-12-06 追加）：RECIPE_DRIFT ∈ FAILURE_CODES 词表机检 + videoRecipeFor 解析 h3/ltx 且 sha16 两次取值确定 + comfyCommit 与 attest 一致 + customNodeVersions 如实记 {}（不记 null）+ 未声明 providerParams 键 ⇒ BAD_SPEC（normalizeSpec 唯一闸，m2 同口径）+ 三重锁 RECIPE_DRIFT（requireLockHold 包 assertRecipeLock：锁位一致成立/图字节漂移⇒图漂移/观测 commit 漂移⇒节点版本漂移，nextAction 区分不另立码）+ /object_info 在线只读校验（:8188 可达才判，不可达诚实 skipped(needs-comfyui-endpoint)）+【lead 2026-12-06 翻转】compile 纯翻译零出网（假 http 计数器==0）+ compile 产物结构（submittedSha16==recipe.sha16 模板锁不漂/graphStructureSha16 在）+ 浮点保真（attest 的 1.0/24.0 不被压成 1/24，真改档 30 不套模板值）+ LTX prompt 落 text 键（bindingTarget 解析 nodeId.inputKey 回归锁）' },
+    { script: 'm3_video.mjs', args: ['--case', 'shots'], note: 'M3-01b 分镜父子链：chainRoot/parentRunId ∈ RUN_FIELDS + COMPOSE_NO_FFMPEG ∈ FAILURE_CODES 词表机检 + 编排面真断言（lead 2026-12-06 翻转）：shotChainTasks 星形链拓扑（shot i>0 的 parentRunId=chainRoot=首镜，与 plan"ref2v+首镜锚帧"一致）+ shotReroll 单镜重跑（attempt++/保星形位置/rerollOf 指回原 run，不重跑全片）+ shotCount 越界 BAD_SPEC + runs_ledger 实际代码零 workflowEngine（剥注释防假阳性）+ compileShots 三分镜纯翻译零出网（provider 面，impl=real）' },
+    { script: 'm3_video.mjs', args: ['--case', 'frames'], note: 'M3-02 抽帧自评环：fixture ftyp 魔数+ffprobe 可解码+时长 1s 真判（Day 1 副任务交付物本身要有判据对着）+ ceil(durationMs/interval)==真抽帧输出数（本机 ffmpeg 6.1.1 实测）+【lead 2026-12-06 翻转】provider extractFrames 真抽帧（ffprobe 实测时长 + 多 interval 等式机检 want==got + 唯一子目录隔离防残留 + 帧文件落盘存在）+ 没配 ffmpeg ⇒ verifyState=unverified+0 帧（与 M2-03 同纪律，绝不拿占位帧冒充）；saveImages→image block 回灌评审卡需 Day 12 UI 基础设施，留诚实 skipped' },
+    { script: 'm3_video.mjs', args: ['--case', 'no-ffmpeg'], note: 'M3-03 缺 ffmpeg 闸门：COMPOSE_NO_FFMPEG ∈ FAILURE_CODES 词表机检 + 门径语义（假 ctx 探测恒 null ⇒ 503 + 产物数 0 + 放水门反证，验的是门不是 provider 出网面，同 m2 contract 本机假服务先例）+【lead 2026-12-06 翻转】provider 真入口 composeProbe 三态（未配路径⇒COMPOSE_NO_FFMPEG+0 产物不假设 PATH / 配真路径⇒真编一段 testsrc 才算"在"B4 纪律 / 配假路径⇒spawn 失败归因 COMPOSE_NO_FFMPEG；门径探测 artifacts==0 testsrc→null muxer 不落盘）' },
+    { script: 'm3_video.mjs', args: ['--case', 'pixel-cap-snap'], note: 'M3-04 像素吸附：Day 0 attest Q1/Q3 source=measured 且 wallMs 正数（G0 口径机检）+ 激活峰值 unobserved 如实不写 0 + Q1–Q5 数字面无 inferred 混标（§6.1）；吸附表与保真重跑待 Lane B，诚实 skipped' },
+    { script: 'm3_video.mjs', args: ['--case', 'compose'], note: 'Day 10 成片管线（新增 case 一并注册）：Q5 原生音轨取证机检（BGM 路线取舍依据）+ compose/抽帧共用 COMPOSE_NO_FFMPEG 门径复用 +【lead 2026-12-06 翻转】provider composeVideos 真拼接（concat demuxer -c copy）+ ffprobe 实测片长 ±5% 机检（3 段 fixture 真拼 3023ms vs 期望 3000ms 偏差 0.8%）+ 缺件诚实失败零成片（§3.10 不拿占位冒充）+ 没配 ffmpeg⇒COMPOSE_NO_FFMPEG；音轨对齐/srt 字幕/PUBLISH_BLOCKED 合规闸门需 core/skill 侧（Day 10 余下 + Day 12），留诚实 skipped' },
   ],
 };
 
