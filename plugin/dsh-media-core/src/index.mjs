@@ -329,14 +329,23 @@ export async function apply(ctx, config = {}) {
   } catch (e) {
     log('warn', `TypertRemoteService 不可达 ⇒ remote[media] 数据缝降级为裸 provide：${e?.message || e}`);
   }
-  class MediaRemoteHostBase {
-    constructor(k) { this.kernel = k; }
+  // 方法体放在共享基类上，让 TypertRemoteService 路径与裸类路径都继承到。
+  // 修复（2026-12-07 用户截图实证）：旧版把 job/asset/service 只写在裸类
+  // MediaRemoteHostBase 上，TypertRemoteService 可达时 MediaRemoteHost extends
+  // TypertRemoteService（裸 cordis Service，无方法）⇒ gateway 沿原型链找不到
+  // 方法 ⇒ "Remote marker has no prototype method"（四个数据面板全报此错）。
+  class MediaRemoteMethods {
     async job(args) { return this.kernel.callHost('job', args ?? {}, 'command', null); }
     async asset(args) { return this.kernel.callHost('asset', args ?? {}, 'command', null); }
     async service(args) { return this.kernel.callHost('service', args ?? {}, 'command', null); }
   }
-  // 有 TypertRemoteService ⇒ 继承（cordis Service 构造器注册 + bindTypertRemote）；
-  // 无 ⇒ 退回裸类 + 手动绑定（验收模拟 ctx 等场景，面板数据缝不可用但其余面照常）。
+  // 裸类路径（TypertRemoteService 不可达 / 验收模拟 ctx）：方法 + kernel 字段。
+  class MediaRemoteHostBase extends MediaRemoteMethods {
+    constructor(k) { super(); this.kernel = k; }
+  }
+  // 有 TypertRemoteService ⇒ 继承（cordis Service 构造器注册 + bindTypertRemote），
+  // 同时继承 MediaRemoteMethods 拿到 job/asset/service（gateway source-mode 发现
+  // 要求方法在原型链上）。无 ⇒ 退回裸类 + 手动绑定（验收模拟 ctx 等场景）。
   const MediaRemoteHost = TypertRemoteService
     ? class extends TypertRemoteService {
         constructor(k) { super(ctx, 'mediaRemoteHost', { namespace: 'media' }); this.kernel = k; }

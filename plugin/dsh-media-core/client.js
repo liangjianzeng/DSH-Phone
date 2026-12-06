@@ -876,6 +876,40 @@ window.__ModuleLoader__.load({
           return { ...base, send: (text) => conversation.send(text) };
         }
 
+        // P1（2026-12-07）：主区域创作页签的 send 句柄——主区域是 root-scoped 无
+        // sessionId，故从 sessions.list 解析最近活跃会话（非 blank、updatedAt 最大），
+        // 用该 sessionId 走与右栏页签同一条 conversation.send 通道。无活跃会话 ⇒
+        // send=null，表单显示"无活跃会话"。
+        function panelInjectCreate() {
+          const base = { panel: TAB_CREATE, load: makeLoader(TAB_CREATE) };
+          const sessions = safeGet(ctx, 'sessions');
+          if (!sessions || typeof sessions.scope !== 'function' || !sessions.list) {
+            return { ...base, send: null };
+          }
+          // 从 sessions.list 快照解析最近活跃会话。
+          let activeId = null;
+          try {
+            const snap = sessions.list.getSnapshot();
+            const items = snap && Array.isArray(snap.items) ? snap.items : [];
+            // 过滤 blank（空会话），按 updatedAt 降序取最近活跃的。
+            const candidates = items.filter((s) => !s.blank && s.sessionId);
+            if (candidates.length > 0) {
+              candidates.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+              activeId = candidates[0].sessionId;
+            }
+          } catch { /* 快照不可用 ⇒ send=null */ }
+          if (!activeId) return { ...base, send: null };
+          // 用 activeId 走与右栏页签同一条 conversation.send 通道。
+          const actx = sessions.scope(activeId);
+          if (!actx) return { ...base, send: null };
+          let conversation = null;
+          try { conversation = actx.get('conversation'); } catch { conversation = null; }
+          if (!conversation || typeof conversation.send !== 'function') {
+            return { ...base, send: null };
+          }
+          return { ...base, send: (text) => conversation.send(text) };
+        }
+
         // ④ 右栏页签：tab type 定义（ctx.sidebarRightTabs.register）+
         //    body/title 槽位注册（key＝定义 id，与 m11-criteria 钉死的
         //    assets/queue/services/models 一致；P0 增 create）。
@@ -936,11 +970,14 @@ window.__ModuleLoader__.load({
           label: () => DICT.zh.panelTitle,
         }, (props) => h(MediaNavIcon, props))), 'media-client:left-nav');
 
-        // 主区域媒体页：四分区（资产/队列/服务/模型）复用右栏页签的同一批纯渲染
-        // 组件（MediaTabBody→QueuePanel 等），数据经 panelInject 闭包走与右栏页签
+        // 主区域媒体页：五分区（创作/资产/队列/服务/模型）复用右栏页签的同一批纯渲染
+        // 组件（MediaTabBody→CreatePanel/QueuePanel 等），数据经 panelInject 闭包走与右栏页签
         // 同一条 Host 通道（不另起数据源）；头部刷新按钮重拉四路，"返回会话"走
         // layout.selectPanel(null)。layout 在 inject 工厂里现取（槽位渲染期，
         // 宿主必已就绪）；缺席（Node 判据环境）时按钮不渲染、不抛错。
+        // P1（2026-12-07 用户截图实证）：创作页签加入主区域——用户主要在移动端主区域
+        // 使用，右栏 session-scoped 页签不可见。主区域是 root-scoped 无 sessionId，
+        // 故从 sessions.list 解析最近活跃会话，喂 send 句柄。
         ctx.effect(() => ctx.slots.inject(MAIN_SLOT, () => ctx.slots.register({
           name: MAIN_SLOT, key: LEFT_PANEL_ID, id: `${PLUGIN_ID}:media-page`, locale: LOCALE_NS,
           inject: () => {
@@ -948,9 +985,11 @@ window.__ModuleLoader__.load({
             // sections 每项含 {panel, load}（panelInject）；MediaPage 把 load 透传给
             // MediaTabBody 取数。页级刷新由 MediaPage 内部 remount 触发（换 key 重跑
             // useEffect），故这里不再提供 refresh（旧版 s.refresh() 调不存在的方法会抛）。
-            // P0（2026-12-06）：创作页签只在右栏（session-scoped，有 sessionId 才能
-            // send）；主区域是 root-scoped 无 sessionId，故排除 create，只留四数据页签。
-            const secs = TAB_DEFS.filter((def) => def.id !== TAB_CREATE).map((def) => panelInject(def.id));
+            // 创作页签：主区域无 sessionId，从 sessions.list 解析最近活跃会话。
+            const secs = TAB_DEFS.map((def) => {
+              if (def.id === TAB_CREATE) return panelInjectCreate();
+              return panelInject(def.id);
+            });
             return {
               sections: secs,
               back: layoutNow && typeof layoutNow.selectPanel === 'function' ? () => layoutNow.selectPanel(null) : null,
