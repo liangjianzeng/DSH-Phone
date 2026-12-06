@@ -331,11 +331,51 @@ export async function apply(ctx, config = {}) {
   mediaRemoteHost.name = 'mediaRemoteHost';
   mediaRemoteHost.typertRemote = Object.freeze({ service: mediaRemoteHost, serviceKey: 'mediaRemoteHost', namespace: 'media' });
   // reflect.provide 缺席（验收模拟 ctx 等）⇒ 响亮跳过：面板数据缝不可用，其余面照常。
-  if (ctx.reflect && typeof ctx.reflect.provide === 'function') {
-    ctx.reflect.provide('mediaRemoteHost', mediaRemoteHost, undefined);
-  } else {
-    log('warn', 'ctx.reflect.provide 缺席 ⇒ remote[media] 数据缝未注册（明说跳过，不假注册）');
+  // 诊断（2026-12-06 面板排障）：注册结果 + 发现扫描 + 自测写 /tmp/media-core-diag.json，
+  // 只读探测、绝不抛错断主流程；排障完可整块摘除。
+  const diag = { ts: new Date().toISOString(), provided: false, provideError: null, discovered: [], selfTest: null, selfTestError: null };
+  try {
+    if (ctx.reflect && typeof ctx.reflect.provide === 'function') {
+      ctx.reflect.provide('mediaRemoteHost', mediaRemoteHost, undefined);
+      diag.provided = true;
+    } else {
+      log('warn', 'ctx.reflect.provide 缺席 ⇒ remote[media] 数据缝未注册（明说跳过，不假注册）');
+    }
+  } catch (e) {
+    diag.provideError = String(e?.stack || e);
+    log('warn', `mediaRemoteHost 注册失败：${diag.provideError}`);
   }
+  // 发现扫描（与 gateway collectSrcClaims 同构）：扫 ctx.reflect.props，找 typertRemote
+  // 绑定＋原型描述符的服务——验证 mediaRemoteHost 在 gateway 视角可见、端点可被认领。
+  try {
+    for (const [serviceKey, definition] of Object.entries(ctx.reflect.props ?? {})) {
+      if (definition?.type !== 'service') continue;
+      let receiver;
+      try { receiver = ctx.get(serviceKey); } catch { continue; }
+      if (!receiver || typeof receiver !== 'object') continue;
+      const binding = receiver.typertRemote;
+      if (!binding || typeof binding.namespace !== 'string') continue;
+      let proto = Object.getPrototypeOf(receiver);
+      while (proto && proto !== Object.prototype) {
+        const d = Object.getOwnPropertyDescriptor(proto, '@deepseek-ai/dsh-typert-protocol/remote-methods');
+        if (d?.value) {
+          for (const m of d.value.methods ?? []) diag.discovered.push(`${binding.namespace}/${m.exportName ?? m.method}@${serviceKey}`);
+          break;
+        }
+        proto = Object.getPrototypeOf(proto);
+      }
+    }
+  } catch (e) {
+    diag.discovered.push(`SCAN_ERROR: ${String(e)}`);
+  }
+  // 自测：直接调 remote 方法体（kernel 通道），验证存储/账本可达。
+  try {
+    const out = await mediaRemoteHost.job({ action: 'list' });
+    diag.selfTest = { ok: out?.ok === true, jobs: Array.isArray(out?.jobs) ? out.jobs.length : null };
+  } catch (e) {
+    diag.selfTestError = String(e?.message || e);
+  }
+  try { fs.writeFileSync('/tmp/media-core-diag.json', JSON.stringify(diag, null, 1)); } catch { /* 诊断绝不影响主流程 */ }
 
   // ── ④ 系统提示词慢变段（能力协商结果；注册表空必须明说空）─────────────
   ctx.systemPrompt.section({

@@ -609,6 +609,7 @@ window.__ModuleLoader__.load({
         const tabs = safeGet(ctx, 'sidebarRightTabs');
         if (!tabs) return;
         const remote = safeGet(ctx, 'remote');
+        if (!remote) console.warn('[media-panel] ctx.remote 缺席（inject 门控本应挡住这种情况）');
 
         // 面板数据缝挂载（与 Host 侧 index.mjs ③c 的 SRC 注册同源）：客户端用
         // ctx.remote.$mount 挂 'media' 命名空间的描述符组。strict identity codec：
@@ -631,7 +632,9 @@ window.__ModuleLoader__.load({
               parameters: [{ name: 'args', wire: 'args', source: 'json', codec: strictJson() }],
               result: strictJson(),
             })),
-          })).catch(() => { mediaMounted = null; });
+          })).then(() => {
+            console.info('[media-panel] remote[media] 挂载完成');
+          }).catch((e) => { mediaMounted = null; console.warn('[media-panel] $mount 失败:', e); });
         }
         const getMediaRemote = () => {
           const r = safeGet(ctx, 'remote');
@@ -644,11 +647,15 @@ window.__ModuleLoader__.load({
         async function fetchList(method, args) {
           if (mediaMounted) await mediaMounted;
           const mediaRemote = getMediaRemote();
-          if (!mediaRemote || typeof mediaRemote[method] !== 'function') return null;
+          if (!mediaRemote || typeof mediaRemote[method] !== 'function') {
+            console.warn(`[media-panel] fetch ${method}: remote['media'] 不可用（${mediaRemote ? `方法 ${method} 缺席` : '命名空间缺席——挂载未发生或已撤}'}）`);
+            return null;
+          }
           try {
             const out = await mediaRemote[method](args);
             return out && typeof out === 'object' ? out : null;
-          } catch {
+          } catch (e) {
+            console.warn(`[media-panel] fetch ${method} 调用失败:`, e);
             return null;
           }
         }
