@@ -676,9 +676,19 @@ window.__ModuleLoader__.load({
             console.info('[media-panel] remote[media] 挂载完成');
           }).catch((e) => { mediaMounted = null; console.warn('[media-panel] $mount 失败:', e); });
         }
+        // 命名空间服务键＝`remote.media`（RemoteNamespaceService extends Service，
+        // 构造时 super(ctx, 'remote.media') ⇒ cordis 自动 reflect.provide）。
+        // $mount 完成后 reflect.get('remote.media') 即可拿到带 job/asset/service
+        // 方法的实例。旧版用 `REMOTE_NS in remote` 检查——永远 false（服务键不是
+        // remote 的属性），导致 fetchList 每次走"缺席"分支、面板永远空。
         const getMediaRemote = () => {
-          const r = safeGet(ctx, 'remote');
-          return r && typeof r === 'object' && REMOTE_NS in r ? r[REMOTE_NS] : null;
+          try {
+            if (ctx && ctx.reflect && typeof ctx.reflect.get === 'function') {
+              const ns = ctx.reflect.get(`remote.${REMOTE_NS}`, false);
+              if (ns && typeof ns === 'object') return ns;
+            }
+          } catch { /* 查询失败＝服务不在 */ }
+          return null;
         };
 
         // 取数封装：只走 remote['media'] 的 job/asset/service（与 kernel.callHost
