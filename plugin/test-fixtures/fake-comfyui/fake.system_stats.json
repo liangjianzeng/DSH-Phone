@@ -1,0 +1,23 @@
+{
+  "__note": "本机 gx10-85f3 :8188 的 mock 响应原文（2026-12-03 实采）。m0_env_attest 的 REJECT_FAKE_COMFYUI 正例就吃这份：comfyui_version 以 -fake 结尾、设备名含 (FAKE)、os 报 Windows 而本机是 Linux。它的任何 vram_* 一律 usableForAdmission:false。",
+  "system": {
+    "os": "Windows",
+    "comfyui_version": "0.46.0-fake",
+    "python_version": "3.12.13",
+    "pytorch_version": "2.7.0",
+    "embedded_python": false,
+    "ram_total": 34359738368,
+    "ram_free": 21474836480
+  },
+  "devices": [
+    {
+      "name": "cuda:0 NVIDIA GeForce RTX 5060 Ti (FAKE) : cudaMallocAsync",
+      "type": "cuda",
+      "index": 0,
+      "vram_total": 17102864384,
+      "vram_free": 15032385536,
+      "torch_vram_total": 17102864384,
+      "torch_vram_free": 15032385536
+    }
+  ]
+}

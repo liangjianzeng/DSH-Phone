@@ -1,0 +1,58 @@
+{
+  "purpose": "ComfyUI-Manager install pre-state (B2 evidence), snapshot BEFORE clone/restart",
+  "host": "LIANG-GEEKPRO",
+  "endpoint": "http://100.100.140.75:8188",
+  "remoteAttestPath": "E:\\ComfyUI\\.dsh-attest\\before.json",
+  "probedBy": "ops-geekpro / ssh+PowerShell EncodedCommand from gx10-85f3",
+  "probedAt": "2026-12-03T17:45:23+08:00",
+  "comfy_procs_note": "两个 PID 同命令行：venv python.exe 是 uv trampoline，实际监听 8188 的是 base uv python 4548；两者都属 ComfyUI 进程树，停止时按 PID 一起停，不按名称批量杀",
+  "capturedAt": "2026-12-03T17:45:23",
+  "comfyui_path": "E:\\ComfyUI",
+  "comfy_commit": "a20552b5efd844ddf4da9dce4f55e313333a9ef9",
+  "comfy_procs": [
+    {
+      "ProcessId": 28688,
+      "Name": "python.exe",
+      "CreationDate": "/Date(1796092716168)/",
+      "CommandLine": "\"E:\\ComfyUI\\venv\\Scripts\\python.exe\" E:\\ComfyUI\\main.py --listen 0.0.0.0 --port 8188 --preview-method none"
+    },
+    {
+      "ProcessId": 4548,
+      "Name": "python.exe",
+      "CreationDate": "/Date(1796092716182)/",
+      "CommandLine": "\"C:\\Users\\jianz\\AppData\\Roaming\\uv\\python\\cpython-3.12.13-windows-x86_64-none\\python.exe\" E:\\ComfyUI\\main.py --listen 0.0.0.0 --port 8188 --preview-method none"
+    }
+  ],
+  "custom_nodes": [
+    {
+      "name": "ComfyUI-GGUF",
+      "type": "dir",
+      "git": true,
+      "commit": "9ecc3c48e7ec48ec6fee95de90197ae7aee6644e",
+      "branch": "main",
+      "describe": "9ecc3c4 2026-01-12 Add Gemma3 12B Support (#402)"
+    },
+    {
+      "name": "__pycache__",
+      "type": "dir",
+      "git": false
+    },
+    {
+      "name": "example_node.py.example",
+      "type": "file"
+    },
+    {
+      "name": "websocket_image_save.py",
+      "type": "file"
+    }
+  ],
+  "git_present": true,
+  "git_version": "git version 2.55.0.windows.2",
+  "port_8188": [
+    {
+      "LocalAddress": "0.0.0.0",
+      "LocalPort": 8188,
+      "OwningProcess": 4548
+    }
+  ]
+}

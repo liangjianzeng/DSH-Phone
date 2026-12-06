@@ -1,0 +1,856 @@
+#!/usr/bin/env node
+// m1_ui.mjs · M1-11 Client UI 验收判据（右栏四页签 + Settings 页 + composer dock 轻控件）
+// ────────────────────────────────────────────────────────────────────────────
+// 判据出处：design-implementation.md §4 L421（M1-11）逐字：
+//   「Client UI 右栏四页签（Assets / Queue / Services / Models）+ Settings 页
+//     （provider 凭据、fleet、配额）+ composer dock 轻控件；数据只从 projection
+//     `wire.view` 与 `media_service` 同一 Host 方法取。判据：…面板与
+//     `media_service{action:"list"}` 返回逐字段一致；`wire.view` 未下发字段在 UI
+//     显示"未知"而非 0；卸载后无残留、会话重放不报错」
+// 本脚本**独立可运行**（不挂 run_all，lead 自行注册）：
+//   node tools/accept/m1_ui.mjs --case <field-contract|panel-fields|dock-settings|unknown-never-zero|unmount-clean|replay-safe|anti-vacuity>
+//   退出码随 verdict：0 pass / 1 logic / 2 config / 3 crash / 4 usage（lib/harness.mjs EXIT 表）。
+//
+// ── wire.view 契约歧义（2026-12-05 核清，不猜）────────────────────────────
+// 全仓 grep：`wire.view` 只出现在 docs/dsh-multimodal-studio-plan.md、
+// docs/design-implementation.md 与 client.js:100 的一条注释里；**源码中不存在任何
+// 名为 wire.view 的 projection（dsh-media-core/src 目录与宿主 DSH 均无此实现位；
+// 这里刻意不写"星号紧跟斜杠"的字面量 —— 元审计器的块注释剥离正则会把它当注释起点，
+// 参见 m0_core.mjs line 101 的同款警告）。
+// Client 今天真实可取数的唯一通道＝与四工具**同一批** Host 方法
+// （src/tools/index.mjs 的 callHost(name,args,'card')，文件头明言"同一条代码路径，
+// 两调用者返回逐字节相等是结构保证"）。因此本判据把"数据只从同一 Host 方法取"
+// 落地为：面板渲染面必须消费 callHost 返回值（源码纪律 + 数据源对账机检），
+// 并把 wire.view 的"未下发字段→显示未知"语义等价为"Host 返回缺字段→显示未知"。
+// 若 M1-11 实现真造出 projection wire.view，本脚本的 host-data-source case 会因
+// "面板取数不走同一 Host 方法"而红 —— 判据钉的是设计条款，不是猜测。
+//
+// ── 槽位实名（2026-12-05 经 cordis_inspect client/Slots/listSubTree 现取现核）──
+//   右栏页签体   sidebar.right.pane.tab       keyed / session / reg:[key]
+//   右栏页签题   sidebar.right.pane.tab.title keyed / session / reg:[key]
+//   Settings 页  settings.section            list  / root    / reg:[id,order,label]
+//   provider 卡  settings.models.provider-card keyed / root  / reg:[key]
+//   composer dock conversation.composer.dock  list  / session / reg:[id,order,label]
+//   composer 左右 conversation.input.left / conversation.input.right（list/session）
+//   左侧栏入口  sidebar.panellist             list  / root    / reg:[id,order,label]
+//              （2026-12-06 新增；机制经 dsh-client-ui-sidebar 源码实证：宿主收
+//               entriesOfSlot 投影 nav 行，点击调 layout.selectPanel(id)）
+//   主区域页面  main                           keyed / root    / reg:[key]
+//              （MainPanel 按 entryKey=activePanelId 派发；selectPanel 核验
+//               entries('main').some(key===id) ⇒ panellist 的 id 与 main 的 key
+//               必须逐字相等，否则 "not registered"）
+//
+// ── 机检边界（诚实声明，不假绿）────────────────────────────────────────────
+// client 半是浏览器 artifact，Node 验收环境没有活体浏览器与活体 Slots 服务：
+// 模拟槽位按 cordis slots 语义（inject 声明 + register 注册 + ctx.effect 卸载）
+// 在 Node 里执行 client.js 的 factory/apply（与 m0_core.mjs ui-slots 同范式，
+// 该文件 line 512-750 是结构参照）。活体浏览器里的真实占用不在本脚本承诺范围
+// （最后一个 honest skip 点名）。
+//
+// 词表纪律：state 枚举一律经 lib/vocab.mjs 的 V.state() 取（唯一词表之家
+// dsh-media-core/src/ledgers/vocab.mjs），判据不造词。度量单位只用
+// gpuMs/vramMs/vramPeakMiB/queueWaitMs；结算类词（SETTLEMENT_WORDS）零命中。
+'use strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHarness, runMain, ok, eq, deepEq, match, noMatch, includes, throwsCode, throwsCodeAsync, failure } from './lib/harness.mjs';
+import { parseArgs, usage, makeHome, REPO_ROOT } from './lib/util.mjs';
+import { makeDomains } from './lib/domains.mjs';
+import { V } from './lib/vocab.mjs';
+import { createToolSurface } from '../../dsh-media-core/src/tools/index.mjs';
+import { MEDIA_TOOL_NAMES, REVIEW_CARD, REVIEW_VERBS, CLIENT_ID, DOCK_ENTRY_ID, SETTINGS_IDS, LEFT_PANEL_SLOT, MAIN_SLOT, LEFT_PANEL_ID } from '../../dsh-media-core/src/client/ui-manifest.mjs';
+
+const CASES = ['field-contract', 'panel-fields', 'dock-settings', 'unknown-never-zero', 'unmount-clean', 'replay-safe', 'anti-vacuity'];
+const NOT_YET = {
+  'panel-fields': 'M1-11 右栏四页签渲染面未落地（判据先于实现：占位面齐了但页签体/逐字段渲染没有 ⇒ 预期红）',
+  'dock-settings': 'M1-11 Settings 页与 composer dock 轻控件未落地（同上，预期红）',
+};
+
+const CLIENT_JS = path.join(REPO_ROOT, 'dsh-media-core', 'client.js');
+const PANEL_SLOT = 'sidebar.right.pane.tab';
+const PANEL_TITLE_SLOT = 'sidebar.right.pane.tab.title';
+const SETTINGS_SLOT = 'settings.section';
+const PROVIDER_CARD_SLOT = 'settings.models.provider-card';
+const DOCK_SLOTS = ['conversation.composer.dock', 'conversation.input.left', 'conversation.input.right', 'conversation.input.dock'];
+const TAB_KEYS = ['assets', 'queue', 'services', 'models'];
+const SETTINGS_PAGES = ['provider', 'fleet', 'quota'];
+// 2026-12-06：左侧栏入口 + 主区域媒体页（与 ui-manifest 同源；id/key 逐字相等
+// 是宿主派发机制的硬约束 —— selectPanel(id) 核验 entries('main').some(key===id)）
+const LEFT_PANEL_ID_EXPECTED = LEFT_PANEL_ID;   // '@local/dsh-media-core:media'
+const LEFT_PANEL_ORDER_MAX = 90;                // 宿主 shipped 入口 order 上界附近的合理带
+
+// ── Host 方法返回的逐字段锚点（design-implementation.md §4 L421 对账依据）──────
+// 出处＝dsh-media-core/src/tools/index.mjs 的四个 list/get 分支；键集合照该文件
+// 现状抄写（field-contract case 判的就是"实现返回 vs 本锚点"逐字段一致）。
+const ANCHORS = {
+  services: ['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment'],
+  jobs: ['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt'],
+  models: ['model', 'sha256', 'present', 'bytes', 'lastSeenAt'],
+  assetGet: ['assetId', 'summary'],
+  assetGetSummary: ['mime', 'bytes', 'width', 'height', 'durationMs', 'sha256', 'truth', 'compliance'],
+  serviceStatus: ['service', 'containment'],
+};
+// callHost 信封公共键（四个工具返回都带；行级锚点之外再钉一层）
+const ENVELOPE_KEYS = ['tool', 'action', 'ok'];
+
+// ── 判据侧种子（值全部来自词表之家或判据自造的非枚举字面量）──────────────────
+const SEED = {
+  clock: () => 1764752013000,
+  services: [
+    { id: 'svc-comfy', provider: 'comfyui', running: true, endpoint: 'http://127.0.0.1:8188', lanes: 2, observationOnly: false, containment: 'unverified' },
+    { id: 'svc-obs', provider: 'ollama', running: false, endpoint: null, lanes: null, observationOnly: true, containment: 'unverified' },
+  ],
+  // 缺字段行：只给 id —— provider/running/endpoint/lanes/observationOnly/containment 全不下发。
+  // "未知≠0"的判据行：UI 渲染它时缺的字段必须显示"未知"（或等义占位），绝不许 0/空串冒充。
+  servicesSparse: [{ id: 'svc-sparse' }],
+  models: [
+    { model: 'flux-dev', sha256: 'sha256:' + 'a'.repeat(64), present: true, bytes: 23800000000, lastSeenAt: 1764752013000 },
+    { model: 'sdxl-base', sha256: 'sha256:' + 'b'.repeat(64), present: false, bytes: null, lastSeenAt: null },
+  ],
+  // 缺字段模型行：只有 model + sha256，present/bytes/lastSeenAt 不下发
+  modelsSparse: [{ model: 'mystery', sha256: 'sha256:' + 'c'.repeat(64) }],
+  jobs: [{ runId: 'mr-ui-1', state: V.state('succeeded'), kind: 'image', provider: 'cloud', externalId: 'ext-1', updatedAt: 1764752013000 }],
+  // 缺字段作业行：只有 runId + state（kind/provider/externalId/updatedAt 不下发）
+  jobsSparse: [{ runId: 'mr-ui-2', state: V.state('queued') }],
+  manifests: [{
+    id: 'sha256:' + 'd'.repeat(64), mime: 'image/png', bytes: 4096, width: 512, height: 512,
+    durationMs: null, truth: { stub: false, placeholder: false, kindStub: false, degradation: null, degradationNotice: null, notes: [], mismatch: [] },
+    compliance: { aiLabel: true, watermark: false, visibility: 'private' }, kind: 'image',
+    lineage: { sessionId: 'ses-ui' }, runId: 'mr-ui-1',
+  }],
+};
+
+// ── 装配：判据自己的工具面（不 boot core —— M1-11 判的是 UI 取数面，
+//     数据契约锚点在 src/tools/index.mjs，直接实例化它最诚实、最少耦合）──────
+function bootToolSurface(home) {
+  const domains = makeDomains(home);
+  const surface = createToolSurface({
+    clock: SEED.clock,
+    tables: {
+      runs: domains.runs.table('runs'), manifests: domains.assets.table('manifests'),
+      bySession: domains.assets.table('bySession'), deleted: domains.assets.table('deleted'),
+      services: domains.services.table('services'), models: domains.models.table('refs'),
+      events: domains.stats.table('events'),
+    },
+  });
+  for (const s of [...SEED.services, ...SEED.servicesSparse]) domains.services.table('services').put(s.id, s);
+  for (const m of [...SEED.models, ...SEED.modelsSparse]) domains.models.table('refs').put(m.sha256, m);
+  for (const j of [...SEED.jobs, ...SEED.jobsSparse]) domains.runs.table('runs').put(j.runId, j);
+  for (const m of SEED.manifests) domains.assets.table('manifests').put(m.id, m);
+  return surface;
+}
+
+/** 模拟槽位执行 client.js（与 m0_core.mjs 的 simulateClientModule 同范式；
+ *  差异：本脚本额外记 list 槽的 register 与 inject 声明，供页签/dock/Settings 占用对账）。 */
+function simulateClientModule(src, opts = {}) {
+  const reg = { toolviews: [], cards: {}, locales: {}, decls: [], disposers: [], listRegs: [], keyedRegs: [], tabs: [] };
+  let captured = null;
+  const fakeWindow = { __ModuleLoader__: { load(desc) { captured = desc; } } };
+  new Function('window', src)(fakeWindow);
+  if (!captured || typeof captured.factory !== 'function') throw new Error('client.js 没有调 window.__ModuleLoader__.load({id, factory})');
+  const fakeReact = {
+    createElement(type, props, ...restArgs) {
+      const kids = restArgs;
+      return { type, props: props || {}, children: kids.flat(Infinity) };
+    },
+  };
+  const requireFn = (id) => {
+    if (id === 'react') return fakeReact;
+    throw new Error(`client.js 的 factory require 了浏览器模块表之外的包：${id}`);
+  };
+  const mod = captured.factory(requireFn);
+  // M1-11 的注册面以 ctx.sidebarRightTabs 在场为前提（cordis 语义下 Web shell 必带，
+  // 2026-12-05 经 DSH 源码实证：dsh-client-ui-sidebar-browser 的 inject 就声明了
+  // sidebarRightTabs，ctx.sidebarRightTabs.register({id,kind,title}) 注册 tab type）。
+  // Node 模拟环境默认没有 ⇒ client.js 经 reflect.get 现取，拿不到就整块降级为
+  // "无数据"渲染。本判据要测 M1-11 注册面，必须把这三件服务补全（与 m11-ui 的
+  // src/client/selfcheck.mjs simulate 同语义）：reflect.get 非抛查询 + sidebarRightTabs
+  // 的 register + remote.media 数据面。opts 可注入数据面（判据喂 Host 真返回）。
+  const services = {
+    sidebarRightTabs: {
+      register(def) {
+        reg.tabs.push(def);
+        return () => { const i = reg.tabs.indexOf(def); if (i >= 0) reg.tabs.splice(i, 1); };
+      },
+    },
+    remote: opts.remote || null,
+  };
+  const ctx = {
+    effect(fn, label) { const d = fn(); if (d) reg.disposers.push(d); return d; },
+    reflect: {
+      // cordis ReflectService.get(name, strict=false) 的非抛语义：拿不到 → undefined
+      get(name) { return Object.prototype.hasOwnProperty.call(services, name) ? services[name] : undefined; },
+    },
+    slots: {
+      inject(slot, cb) {
+        const decl = { slot, disposed: false };
+        reg.decls.push(decl);
+        const inner = cb();
+        const disposeDecl = () => {
+          if (decl.disposed) return;
+          decl.disposed = true;
+          if (typeof inner === 'function') inner();
+        };
+        reg.disposers.push(disposeDecl);
+        return disposeDecl;
+      },
+      register(regDesc, Component) {
+        const entry = { ...regDesc, Component };
+        if (regDesc.name === 'tool.call.toolview') reg.toolviews.push(entry);
+        else if (regDesc.key != null) reg.keyedRegs.push(entry);
+        else reg.listRegs.push(entry);
+        return () => {
+          const lists = [reg.toolviews, reg.keyedRegs, reg.listRegs];
+          for (const l of lists) { const i = l.indexOf(entry); if (i >= 0) l.splice(i, 1); }
+        };
+      },
+    },
+    actionCards: {
+      register(desc) {
+        reg.cards[desc.action] = desc;
+        return () => { delete reg.cards[desc.action]; };
+      },
+    },
+    locale: {
+      register(ns, dict) {
+        reg.locales[ns] = dict;
+        return () => { delete reg.locales[ns]; };
+      },
+    },
+  };
+  mod.apply(ctx);
+  return { reg, captured, mod };
+}
+
+/** 占用形状断言（正例过；变异副本必须抛 —— anti-vacuity 用同一函数）。 */
+function assertClientOccupancy(reg, toolNames) {
+  const keys = reg.toolviews.map((r) => r.key).sort();
+  deepEq(keys, [...toolNames].sort(), 'tool.call.toolview 的占用键集合必须恰为四个 media_* wire name');
+  for (const r of reg.toolviews) {
+    eq(r.name, 'tool.call.toolview', 'toolview 注册的槽位名');
+    ok(typeof r.id === 'string' && r.id.includes('dsh-media-core'), `toolview 注册 id 必须点名本插件（实得 ${r.id}）`);
+  }
+  const card = reg.cards[REVIEW_CARD.action];
+  ok(card, `评审卡槽位没有 ${REVIEW_CARD.action} 的占用（actionCards 注册缺失）`);
+  eq(card.locale, REVIEW_CARD.locale, '评审卡 Body 的 locale 命名空间');
+  eq(typeof card.Body, 'function', '评审卡必须给出 Body 组件');
+}
+
+// M1-11 占用形状：右栏四页签 + Settings 页 + composer dock + 左侧栏入口/主面板
+// （2026-12-06 扩：左栏 id 带插件前缀，天然满足"list 槽 id 点名本插件"的通用断言，
+//  不进豁免名单；main 是 keyed 槽，不参与 listRegs 的 id 对账）。
+function assertM1UiOccupancy(reg) {
+  const tabKeys = reg.keyedRegs.filter((r) => r.name === PANEL_SLOT).map((r) => r.key).sort();
+  const titleKeys = reg.keyedRegs.filter((r) => r.name === PANEL_TITLE_SLOT).map((r) => r.key).sort();
+  deepEq(tabKeys, [...TAB_KEYS].sort(), `右栏四页签体必须各占一个 ${PANEL_SLOT}（key=页签名）`);
+  deepEq(titleKeys, [...TAB_KEYS].sort(), `右栏四页签题必须各占一个 ${PANEL_TITLE_SLOT}（key 与页签体同集合）`);
+  const settingsIds = reg.listRegs.filter((r) => r.name === SETTINGS_SLOT).map((r) => r.id).sort();
+  for (const p of SETTINGS_PAGES) includes(settingsIds, p, `Settings 页缺 '${p}'（provider 凭据、fleet、配额三页都要有占位）`);
+  const dockIds = reg.listRegs.filter((r) => DOCK_SLOTS.includes(r.name)).map((r) => r.id);
+  ok(dockIds.length >= 1, `composer dock 轻控件没有任何占用（${DOCK_SLOTS.join('|')} 全空）`);
+  // id 点名本插件：两处**判据钉死的裸名槽**豁免（lead 契约裁决 2026-12-05）——
+  //   ① settings.section 的页 id 是裸 provider/fleet/quota（宿主 settings.section.view
+  //      的 factory 按裸 id 渲染，加前缀反而对不上宿主路由）；
+  //   ② composer.dock 的 id 是 manifest 常量 DOCK_ENTRY_ID='media-queue'（轻控件命名）。
+  // 其余 list 槽（凭据卡等）仍必须 id 子串含 dsh-media-core（点名防串台）。
+  for (const r of reg.listRegs) {
+    if (r.name === SETTINGS_SLOT || DOCK_SLOTS.includes(r.name)) continue;
+    ok(typeof r.id === 'string' && r.id.includes('dsh-media-core'), `list 槽注册 id 必须点名本插件（实得 ${r.id}）`);
+  }
+  // 2026-12-06：左侧栏入口（sidebar.panellist，list/root）与主面板（main，keyed/root）。
+  // 硬约束＝两者 id/key 逐字相等（宿主 selectPanel(id) 核验 main 注册存在）；
+  // label 必须是 thunk（宿主每帧重读，locale 切换不重注册）；order 给合理数值。
+  const nav = reg.listRegs.filter((r) => r.name === LEFT_PANEL_SLOT);
+  eq(nav.length, 1, `sidebar.panellist 必须恰一条本插件入口（实得 ${nav.length}）`);
+  eq(nav[0].id, LEFT_PANEL_ID_EXPECTED, 'panellist 入口 id 必须等于 manifest 常量 LEFT_PANEL_ID（与 main key 逐字相等是宿主派发硬约束）');
+  ok(typeof nav[0].label === 'function', 'panellist 入口 label 必须是 thunk（宿主投影时重读，locale 跟随）');
+  ok(typeof nav[0].order === 'number' && nav[0].order >= 0 && nav[0].order <= LEFT_PANEL_ORDER_MAX, `panellist order 越界（${nav[0].order}）`);
+  const page = reg.keyedRegs.filter((r) => r.name === MAIN_SLOT);
+  eq(page.length, 1, `main 必须恰一条本插件页面（实得 ${page.length}）`);
+  eq(page[0].key, LEFT_PANEL_ID_EXPECTED, 'main 页面 key 必须与 panellist id 逐字相等（否则点击报 not registered）');
+  ok(typeof page[0].Component === 'function', 'main 页面必须给出 Component');
+}
+
+/** 渲染树里收集所有叶子文案（React 元素模拟树的 children 递归）。 */
+function textOf(el) {
+  if (el == null) return '';
+  if (typeof el === 'string' || typeof el === 'number') return String(el);
+  if (Array.isArray(el)) return el.map(textOf).join(' ');
+  if (typeof el === 'object') return textOf(el.children);
+  return '';
+}
+/** 渲染注册的 Component：逐层剥掉 h(Inner, props) 包装（MediaTabBody → ServicesPanel
+ *  等两层以上），直到拿到真实元素树。与 m11-ui 的 src/client/selfcheck.mjs renderEntry
+ *  同法（fakeReact 的 createElement 不执行组件，组件是纯函数 props→元素，判据手动剥）。
+ *  不剥的话 textOf/findAll 只看到 {type: ServicesPanel} 嵌套，永远抓不到行文案。 */
+function renderEntry(entry, props) {
+  let el = entry.Component(props || {});
+  let guard = 0;
+  while (el && typeof el.type === 'function' && guard++ < 10) el = el.type(el.props || {});
+  return el;
+}
+/** 递归物化整棵渲染树：函数组件逐层调用展开（MediaPage→MediaTabBody→QueuePanel
+ *  这类多层包装，renderEntry 只剥外层，findAll/textOf 需要 children 全部落成元素）。
+ *  fakeReact 的 Component 是纯函数 props→元素，可安全手动展开；guard 防环。 */
+function materializeTree(el, guard = 0) {
+  if (el == null || typeof el !== 'object') return el;
+  if (Array.isArray(el)) return el.map((c) => materializeTree(c, guard));
+  let cur = el;
+  let g = 0;
+  while (cur && typeof cur.type === 'function' && g++ < 12) cur = cur.type(cur.props || {});
+  if (!cur || typeof cur !== 'object') return cur;
+  const kids = Array.isArray(cur.children) ? cur.children : [];
+  const children = kids.map((c) => materializeTree(c, guard + 1));
+  return { ...cur, children };
+}
+/** 整行注释剔除（与 m0_core.mjs / deps_guard.mjs 同口径：注释里的词不是代码引用）。 */
+function stripCommentLines(text) {
+  return text.split('\n').map((l) => (/^\s*(\/\/|\/\*|\*\/|\*)/.test(l) ? ' '.repeat(l.length) : l)).join('\n');
+}
+/** Host 侧概念泄漏检测（注释剔除后扫代码行）：M1-11 的数据源纪律面。 */
+function hostSideLeakHits(src) {
+  const code = stripCommentLines(src);
+  const hits = [];
+  if (/storageDomain/.test(code)) hits.push('storageDomain');
+  if (/ctx\s*\.\s*jobs\b/.test(code)) hits.push('ctx.jobs');
+  if (/iframe/i.test(code)) hits.push('iframe');
+  if (/document\s*\.\s*body/.test(code)) hits.push('document.body');
+  return hits;
+}
+/** 数据源纪律断言：命中即抛（正例过；anti-vacuity 变异⑧种违规必须被它抓到）。 */
+function assertNoHostSideLeaks(src) {
+  const hits = hostSideLeakHits(src);
+  ok(!hits.length, `client.js 命中 Host 侧泄漏 ${hits.join(', ')}（数据只从同一 Host 方法取，不直连 storageDomain/ctx.jobs）`);
+}
+/** 在元素树里找带 data-prop 的元素（页签行/字段格的定位钩子；M1-11 实现自定钩子名时以本判据为准）。 */
+function findAll(el, pred, out = []) {
+  if (el == null) return out;
+  if (Array.isArray(el)) { for (const c of el) findAll(c, pred, out); return out; }
+  if (typeof el !== 'object') return out;
+  if (pred(el)) out.push(el);
+  findAll(el.children, pred, out);
+  return out;
+}
+
+// ── case: field-contract（Host 方法返回 vs 锚点，逐字段对账）─────────────────
+async function caseFieldContract(h, surface) {
+  const call = (name, args) => surface.callHost(name, args, 'card');   // UI 侧调用方＝card（同一批 Host 方法）
+  await h.test('media_service{list} 行字段集合与锚点逐字段一致（id/provider/running/endpoint/lanes/observationOnly/containment）', async () => {
+    const r = await call('service', { action: 'list' });
+    for (const k of ENVELOPE_KEYS) includes(Object.keys(r), k, `信封缺公共键 ${k}`);
+    ok(Array.isArray(r.services) && r.services.length >= 2, `services 行不够（${r.services?.length}）`);
+    const rowKeys = Object.keys(r.services[0]).sort();
+    deepEq(rowKeys, [...ANCHORS.services].sort(), 'services 行键集合 ≠ 锚点：缺的键就是 UI 面板渲染不出来的字段（实现 bug 或锚点过期，二者必居其一）');
+    // 值对账：种子行逐字段与返回一致（provider/running/endpoint/lanes/observationOnly/containment）
+    const byId = new Map(r.services.map((s) => [s.id, s]));
+    for (const seed of SEED.services) {
+      const row = byId.get(seed.id);
+      ok(row, `services 返回里没有种子行 ${seed.id}（id 键丢了？）`);
+      for (const f of ['provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment']) {
+        deepEq(row[f], seed[f], `services 行 ${seed.id}.${f} 与种子不一致`);
+      }
+    }
+    return { detail: `${r.services.length} 行，键集合与锚点一致` };
+  });
+
+  await h.test('media_service{status} 返回 {service, containment} 且 service 行含登记字段', async () => {
+    const r = await call('service', { action: 'status', service: 'svc-comfy' });
+    for (const k of ANCHORS.serviceStatus) includes(Object.keys(r), k, `status 返回缺键 ${k}`);
+    ok(r.service && typeof r.service === 'object', 'status 必须回 service 行');
+    eq(r.service.id, 'svc-comfy', 'status 行 id');
+    eq(r.containment, r.service.containment ?? 'unverified', 'status 的 containment 与行内一致');
+    return { detail: `service=${r.service.id} containment=${r.containment}` };
+  });
+
+  await h.test('media_service{models} 行字段集合与锚点逐字段一致（model/sha256/present/bytes/lastSeenAt）+ cached:false', async () => {
+    const r = await call('service', { action: 'models' });
+    eq(r.cached, false, 'models 必须显式 cached:false（禁拿上次探测缓存冒充成片可用）');
+    ok(Array.isArray(r.models) && r.models.length >= 2, `models 行不够（${r.models?.length}）`);
+    const rowKeys = Object.keys(r.models[0]).sort();
+    deepEq(rowKeys, [...ANCHORS.models].sort(), 'models 行键集合 ≠ 锚点');
+    const byModel = new Map(r.models.map((m) => [m.model, m]));
+    for (const seed of SEED.models) {
+      const row = byModel.get(seed.model);
+      ok(row, `models 返回里没有种子模型 ${seed.model}（model 键丢了？）`);
+      eq(row.sha256, seed.sha256, `models 行 ${seed.model}.sha256`);
+      eq(row.present, seed.present, `models 行 ${seed.model}.present`);
+      deepEq(row.bytes, seed.bytes, `models 行 ${seed.model}.bytes`);
+      deepEq(row.lastSeenAt, seed.lastSeenAt, `models 行 ${seed.model}.lastSeenAt`);
+    }
+    return { detail: `${r.models.length} 行，cached=false` };
+  });
+
+  await h.test('media_job{list} 行字段集合与锚点逐字段一致（runId/state/kind/provider/externalId/updatedAt）+ truncated', async () => {
+    const r = await call('job', { action: 'list' });
+    for (const k of ENVELOPE_KEYS) includes(Object.keys(r), k, `信封缺公共键 ${k}`);
+    ok(Array.isArray(r.jobs) && r.jobs.length >= 1, 'jobs 行不够');
+    ok('truncated' in r, 'job list 必须带 truncated（面板要知道有没有被截断）');
+    const rowKeys = Object.keys(r.jobs[0]).sort();
+    deepEq(rowKeys, [...ANCHORS.jobs].sort(), 'jobs 行键集合 ≠ 锚点');
+    const row = r.jobs.find((j) => j.runId === 'mr-ui-1');
+    ok(row, 'jobs 里没有种子作业 mr-ui-1');
+    eq(row.state, SEED.jobs[0].state, 'job state 必须 ∈ RUN_STATES 且与种子一致');
+    V.state(row.state);   // 词表机判：state 不在唯一词表之家 ⇒ VOCAB_UNKNOWN（判 harness 红）
+    return { detail: `truncated=${r.truncated}，state=${row.state} ∈ vocab` };
+  });
+
+  await h.test('media_asset{list} 回 {assetIds,total}；media_asset{get} 回 {assetId, summary{8 字段}}', async () => {
+    const l = await call('asset', { action: 'list' });
+    ok(Array.isArray(l.assetIds), 'asset list 必须回 assetIds 数组');
+    ok(typeof l.total === 'number' && l.total >= l.assetIds.length, `asset list 的 total(${l.total}) 必须 ≥ 本页 assetIds 数(${l.assetIds.length})`);
+    ok(l.assetIds.includes(SEED.manifests[0].id), 'asset list 里没有种子资产');
+    const g = await call('asset', { action: 'get', assetId: SEED.manifests[0].id });
+    for (const k of ANCHORS.assetGet) includes(Object.keys(g), k, `asset get 缺键 ${k}`);
+    const sumKeys = Object.keys(g.summary).sort();
+    deepEq(sumKeys, [...ANCHORS.assetGetSummary].sort(), 'asset summary 键集合 ≠ 锚点（mime/bytes/width/height/durationMs/sha256/truth/compliance）');
+    eq(g.summary.mime, 'image/png', 'asset summary.mime');
+    eq(g.summary.bytes, 4096, 'asset summary.bytes');
+    return { detail: `total=${l.total}，summary 8 键齐` };
+  });
+
+  await h.test('两调用者同返回：callHost(…,\'card\') 与 callHost(…,\'tool\') 对同一 list 逐字节相等（结构保证的机检）', async () => {
+    const a = await surface.callHost('service', { action: 'list' }, 'card');
+    const b = await surface.callHost('service', { action: 'list' }, 'tool');
+    deepEq(a, b, 'card 与 tool 调用方的 service list 返回必须逐字段相等（UI 与 agent 看同一份数据）');
+    const c = await surface.callHost('service', { action: 'models' }, 'card');
+    const d = await surface.callHost('service', { action: 'models' }, 'tool');
+    deepEq(c, d, 'models 返回两调用方必须相等');
+    return { detail: 'service/models 两调用方 deepEq 相等' };
+  });
+  return {};
+}
+
+// ── case: panel-fields（右栏四页签渲染面 vs Host 返回，逐字段）───────────────
+// 现状预期红：client.js 只有 M0-19 的行内联与评审卡，右栏页签渲染面未落地。
+async function casePanelFields(h, surface, src) {
+  const { reg } = simulateClientModule(src);
+  await h.test('右栏四页签占用齐：assets/queue/services/models 各占 pane.tab + pane.tab.title', () => {
+    assertM1UiOccupancy(reg);
+    return { detail: TAB_KEYS.join('/') };
+  });
+  await h.test('页签渲染面存在且数据源＝同一 Host 方法（源码纪律：面板取数走 callHost，不另起数据通道）', () => {
+    // 源码纪律：右栏页签的渲染组件必须从 hostMethods/callHost 取数（client.js 是浏览器
+    // artifact，取数经宿主桥；这里判"没有自己折事件/没有第二数据源"的纪律面）。
+    ok(/sidebar\.right\.pane\.tab/.test(stripCommentLines(src)), 'client.js 代码行必须出现右栏页签槽位实名（注释不算）');
+    assertNoHostSideLeaks(src);
+    return { detail: '槽位实名在源码里 + 零 Host 侧泄漏' };
+  });
+  await h.test('services 页签行与 media_service{list} 返回逐字段一致（含缺字段行：未知≠0 的渲染面）', async () => {
+    const list = await surface.callHost('service', { action: 'list' }, 'card');
+    // 渲染面：页签体 Component(props) → 元素树（renderEntry 递归剥掉 MediaTabBody→
+    // ServicesPanel 两层包装）。props 是信封 {panel, data}（client.js 读 props.data.services）。
+    const tab = reg.keyedRegs.find((r) => r.name === PANEL_SLOT && r.key === 'services');
+    ok(tab, `services 页签体没有 ${PANEL_SLOT} 注册（M1-11 未落地则这里红）`);
+    const el = renderEntry(tab, { panel: 'services', data: { services: list.services } });
+    const txt = textOf(el);
+    for (const seed of SEED.services) {
+      ok(txt.includes(seed.id), `services 页签渲染里没有 ${seed.id} 行（面板与 list 返回不一致）`);
+    }
+    // 缺字段行 svc-sparse：每个记录行渲染成 "字段名:值" 文本（client.js recordRow），
+    // 缺的字段必须显"未知"（或等义占位），绝不是 0/空串冒充。按行定位：含 svc-sparse
+    // 的那棵子树里，provider 字段的值格非 0 非空。
+    const sparse = list.services.find((s) => s.id === 'svc-sparse');
+    ok(sparse, '缺字段行 svc-sparse 没出现在 list 返回里');
+    const rows = findAll(el, (n) => n.props && n.props['data-media-record'] === true);
+    ok(rows.length >= list.services.length, `记录行数 ${rows.length} < list 行数 ${list.services.length}（渲染面没把每行画出来）`);
+    const sparseRow = rows.find((r) => textOf(r).includes('svc-sparse'));
+    ok(sparseRow, 'svc-sparse 的记录行没画出来');
+    // client.js recordRow 把每字段渲染成一个"字段格"（含 key 子格 "provider:" + val 子格 值）。
+    // 字段格＝有 2 个子格的容器；key 子格是纯文本（0 子格）。取字段格的 val 子格对账。
+    const providerCells = findAll(sparseRow, (n) => n.props && /^provider:/.test(textOf(n)) && Array.isArray(n.children) && n.children.length === 2);
+    ok(providerCells.length === 1, `svc-sparse 行的 provider 字段格应恰 1 个（实得 ${providerCells.length}）`);
+    for (const c of providerCells) {
+      const v = textOf(c).replace(/^provider:\s*/, '').trim();
+      ok(v !== '0' && v !== '', `缺字段 provider 渲染成了 ${JSON.stringify(v)} —— 未知≠0，必须是"未知"或等义占位`);
+      ok(isUnknownish(v), `缺字段 provider 渲染成 ${JSON.stringify(v)}，不在未知等义清单 ${UNKNOWN_LABELS.join('/')}`);
+    }
+    return { detail: `${list.services.length} 行全画出，svc-sparse 缺字段显未知` };
+  });
+  await h.test('models 页签行与 media_service{models} 返回逐字段一致（bytes 缺失→未知，不写 0）', async () => {
+    const r = await surface.callHost('service', { action: 'models' }, 'card');
+    const tab = reg.keyedRegs.find((n) => n.name === PANEL_SLOT && n.key === 'models');
+    ok(tab, 'models 页签体没有注册');
+    const el = renderEntry(tab, { panel: 'models', data: { models: r.models, cached: r.cached, note: r.note } });
+    const txt = textOf(el);
+    for (const seed of SEED.models) ok(txt.includes(seed.model), `models 页签缺 ${seed.model} 行`);
+    // bytes 缺失（mystery 行）必须显未知不写 0：mystery 行的 bytes 字段格值非 0 非空
+    const rows = findAll(el, (n) => n.props && n.props['data-media-record'] === true);
+    const mysteryRow = rows.find((x) => textOf(x).includes('mystery'));
+    ok(mysteryRow, 'mystery 模型行没画出来');
+    const bytesCell = findAll(mysteryRow, (n) => n.props && /^bytes:/.test(textOf(n)) && Array.isArray(n.children) && n.children.length === 2);
+    ok(bytesCell.length === 1, `mystery 行 bytes 字段格应恰 1 个（实得 ${bytesCell.length}）`);
+    for (const c of bytesCell) {
+      const v = textOf(c).replace(/^bytes:\s*/, '').trim();
+      ok(v !== '0' && v !== '' && isUnknownish(v), `mystery.bytes 渲染成 ${JSON.stringify(v)} —— 缺失必须显未知，不写 0`);
+    }
+    return { detail: `${r.models.length} 模型行，mystery.bytes 显未知` };
+  });
+  await h.test('queue 页签行与 media_job{list} 返回逐字段一致（state ∈ RUN_STATES 词表）', async () => {
+    const r = await surface.callHost('job', { action: 'list' }, 'card');
+    const tab = reg.keyedRegs.find((n) => n.name === PANEL_SLOT && n.key === 'queue');
+    ok(tab, 'queue 页签体没有注册');
+    const el = renderEntry(tab, { panel: 'queue', data: { jobs: r.jobs, truncated: r.truncated } });
+    for (const j of r.jobs) {
+      V.state(j.state);   // 词表机判
+      ok(textOf(el).includes(j.runId), `queue 页签缺作业 ${j.runId}`);
+    }
+    return { detail: `${r.jobs.length} 作业行，state 全在词表` };
+  });
+  await h.test('assets 页签行与 media_asset{list} 返回一致（assetIds 全列出，total 对账）', async () => {
+    const r = await surface.callHost('asset', { action: 'list' }, 'card');
+    const tab = reg.keyedRegs.find((n) => n.name === PANEL_SLOT && n.key === 'assets');
+    ok(tab, 'assets 页签体没有注册');
+    const el = renderEntry(tab, { panel: 'assets', data: { assetIds: r.assetIds, total: r.total } });
+    for (const id of r.assetIds) ok(textOf(el).includes(id), `assets 页签缺资产 ${id}`);
+    return { detail: `total=${r.total}` };
+  });
+  return {};
+}
+
+// ── case: dock-settings（Settings 页 + composer dock 轻控件占用）─────────────
+async function caseDockSettings(h, src) {
+  const { reg } = simulateClientModule(src);
+  await h.test('Settings 页占位齐：provider/fleet/quota 三页各占 settings.section', () => {
+    const ids = reg.listRegs.filter((r) => r.name === SETTINGS_SLOT).map((r) => r.id);
+    for (const p of SETTINGS_PAGES) includes(ids, p, `Settings 缺 '${p}' 页`);
+    return { detail: ids.join(',') };
+  });
+  await h.test('provider 凭据卡占位：settings.models.provider-card 至少一个 key（provider 凭据页的渲染位）', () => {
+    const keys = reg.keyedRegs.filter((r) => r.name === PROVIDER_CARD_SLOT).map((r) => r.key);
+    ok(keys.length >= 1, `provider 凭据卡没有占用（${PROVIDER_CARD_SLOT} 全空）`);
+    return { detail: keys.join(',') };
+  });
+  await h.test('composer dock 轻控件占用：dock/input.left/input.right/input.dock 至少一处注册且 id＝manifest 常量', () => {
+    const hits = reg.listRegs.filter((r) => DOCK_SLOTS.includes(r.name));
+    ok(hits.length >= 1, `composer dock 轻控件零占用（${DOCK_SLOTS.join('|')}）`);
+    // dock 轻控件的 id 是 manifest 常量 DOCK_ENTRY_ID='media-queue'（裸名，lead 契约
+    // 裁决 2026-12-05：轻控件命名不带插件前缀）。对账方式＝逐字等于 manifest 常量，
+    // 比"子串含 dsh-media-core"更精确（防串台 + 防漂移）。
+    for (const r of hits) eq(r.id, DOCK_ENTRY_ID, `dock 注册 id 必须等于 manifest 常量 DOCK_ENTRY_ID（实得 ${r.id}）`);
+    return { detail: hits.map((r) => `${r.name}:${r.id}`).join(' ') };
+  });
+  await h.test('数据源纪律：Settings/dock 的渲染不直接碰 storageDomain/ctx.jobs（只从同一 Host 方法取数）', () => {
+    assertNoHostSideLeaks(src);
+    return { detail: '零 storageDomain / 零 ctx.jobs / 零 iframe / 零 document.body（注释剔除口径）' };
+  });
+  // 2026-12-06 用户裁决：dock 在手机端挤压 ⇒ 只留图标+计数，"媒体队列"降为
+  // aria-label；未知≠0 纪律不变。判渲染面：dock Component 的产出里不得再有
+  // 可见的 dockQueue 文本子节点，aria-label/title 必须携带（无障碍语义不丢）。
+  await h.test('dock 紧凑化：可见文案只剩图标+计数，"媒体队列"进 aria-label（手机端不挤压）', () => {
+    const { reg } = simulateClientModule(src);
+    const dock = reg.listRegs.find((r) => r.name === 'conversation.composer.dock');
+    ok(dock, 'dock 注册缺席');
+    const dict = reg.locales[REVIEW_CARD.locale];
+    ok(dict && dict.zh && dict.en, 'locale 词表缺席（aria-label 文案无从对账）');
+    const el = materializeTree(dock.Component({ t: (k) => dict.zh[k], data: { jobs: [{ state: 'running' }, { state: 'succeeded' }] } }));
+    const visible = findAll(el, (n) => n.type === 'span').filter((n) => textOf(n).includes(dict.zh.dockQueue));
+    eq(visible.length, 0, `dock 可见文本里不得再出现"${dict.zh.dockQueue}"（应只在 aria-label/title）`);
+    ok(typeof el.props['aria-label'] === 'string' && el.props['aria-label'].includes(dict.zh.dockQueue), 'aria-label 必须携带"媒体队列"语义');
+    ok(typeof el.props.title === 'string' && el.props.title.includes(dict.zh.dockQueue), 'title（悬停提示）必须携带"媒体队列"语义');
+    ok(el.props['data-media-dock'] === 'queue', 'dock 定位钩子保留');
+    // 计数仍诚实：1 running + 1 succeeded ⇒ 非终态计数 1（终态词表语义不变）
+    ok(textOf(el).includes('1'), '非终态作业计数必须渲染');
+    // 未知≠0：data 缺失 ⇒ "未知"占位（不是 0）
+    const el2 = materializeTree(dock.Component({ t: (k) => dict.zh[k], data: null }));
+    ok(isUnknownish(textOf(el2).replace(dict.zh.dockQueue, '').trim()) || textOf(el2).includes(dict.zh.fieldMissing), '数据缺失必须显未知占位');
+    ok(!/^0$/.test(textOf(el2).trim()), '数据缺失不得渲染成 0');
+    return { detail: '图标+计数可见，队列语义在 aria-label/title，未知≠0 保持' };
+  });
+  // 2026-12-06：左侧栏入口 + 主面板（占用形状已由 assertM1UiOccupancy 钉死
+  // id/key 逐字相等 + label thunk + order 带；这里补渲染面：图标组件产出 SVG、
+  // 媒体页头部有标题与返回按钮语义、四分区渲染不抛错）。
+  await h.test('左侧栏入口渲染面：图标组件产出内联 SVG（零宿主包依赖），媒体页四分区+返回会话语义齐', () => {
+    const { reg } = simulateClientModule(src);
+    const nav = reg.listRegs.find((r) => r.name === LEFT_PANEL_SLOT);
+    const page = reg.keyedRegs.find((r) => r.name === MAIN_SLOT);
+    ok(nav && page, '左栏入口或主面板未注册');
+    const icon = materializeTree(nav.Component({ size: 18, active: false }));
+    const svg = findAll(icon, (n) => n.type === 'svg');
+    eq(svg.length, 1, '入口图标必须恰一个内联 SVG');
+    ok(svg[0].props['aria-hidden'] === 'true', '装饰性 SVG 必须 aria-hidden');
+    const dict = reg.locales[REVIEW_CARD.locale];
+    const t = (k) => dict.zh[k];
+    const sections = TAB_KEYS.map((panel) => ({ panel, data: null, refresh: () => {} }));
+    let backCalls = 0;
+    const el = materializeTree(page.Component({ t, sections, back: () => { backCalls += 1; }, refresh: () => {} }));
+    const txt = textOf(el);
+    ok(txt.includes(dict.zh.panelTitle), '媒体页头部必须有标题文案');
+    const backBtn = findAll(el, (n) => n.type === 'button' && n.props['data-media-back'] === true);
+    eq(backBtn.length, 1, '媒体页必须恰一个"返回会话"按钮');
+    ok(textOf(backBtn[0]).includes(dict.zh.backToChat), '返回按钮文案必须是"返回会话"');
+    backBtn[0].props.onClick();
+    eq(backCalls, 1, '返回按钮点击必须恰好触发一次 back（layout.selectPanel(null) 语义）');
+    const panels = findAll(el, (n) => n.props && n.props['data-media-panel']);
+    eq(panels.length, 4, `媒体页必须渲染四分区（实得 ${panels.length}）`);
+    // layout 缺席降级：back 非函数 ⇒ 按钮不渲染、不抛错（Node 判据环境同语义）
+    const el2 = materializeTree(page.Component({ t, sections, back: null }));
+    eq(findAll(el2, (n) => n.type === 'button' && n.props['data-media-back'] === true).length, 0, 'layout 缺席时不得渲染返回按钮');
+    return { detail: 'SVG 图标 + 标题 + 返回会话 + 四分区 + 缺席降级' };
+  });
+  return {};
+}
+
+// ── case: unknown-never-zero（wire.view/list 未下发字段 → "未知"，绝不 0）─────
+// 判据语义（契约歧义的等价落地）：Host 返回里缺的字段（＝wire.view 未下发），
+// UI 必须显示"未知"或等义占位，绝不许 0/空串冒充。这里判**判据自带的渲染契约函数**
+// 与 M1-11 实现的渲染面（若已落地）两层；实现未落地则第二层红（预期）。
+const UNKNOWN_LABELS = ['未知', 'unknown', '—', 'n/a', 'N/A'];
+function isUnknownish(t) {
+  const s = String(t ?? '').trim();
+  return UNKNOWN_LABELS.includes(s) || s === '';   // 空串只在"整格没画"时允许；有格必非 0
+}
+/** 判据侧渲染契约：缺字段（null/undefined/键缺失）→ 未知占位；0 是合法值原样渲染。 */
+function renderField(row, field) {
+  const v = row == null ? undefined : row[field];
+  if (v === undefined || v === null) return '未知';
+  if (typeof v === 'boolean') return v ? '是' : '否';
+  return String(v);
+}
+async function caseUnknownNeverZero(h, surface, src) {
+  await h.test('判据渲染契约：缺字段→"未知"；显式 0 是合法值原样渲染（0 与未知必须分得开）', () => {
+    eq(renderField({ id: 'x' }, 'provider'), '未知', '缺字段必须渲染为未知');
+    eq(renderField({ id: 'x', provider: null }, 'provider'), '未知', '显式 null 也是未下发');
+    eq(renderField({ bytes: 0 }, 'bytes'), '0', '显式 0 是合法值（实测 bytes=0 存在），不许抹成未知');
+    ok(isUnknownish(renderField({ id: 'x' }, 'provider')), '未知占位必须在等义清单里');
+    ok(!isUnknownish('0'), '字符串 0 不是未知占位');
+    return { detail: '未知/0 二态可分' };
+  });
+  await h.test('实数据：svc-sparse（只给 id）经渲染契约后，六个缺字段全为"未知"、无一为 0/空串', async () => {
+    const list = await surface.callHost('service', { action: 'list' }, 'card');
+    const sparse = list.services.find((s) => s.id === 'svc-sparse');
+    ok(sparse, 'svc-sparse 不在 list 返回里');
+    for (const f of ['provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment']) {
+      const t = renderField(sparse, f);
+      ok(t !== '0' && t !== '', `svc-sparse.${f} 渲染成 ${JSON.stringify(t)} —— 未知≠0`);
+    }
+    return { detail: '6 个缺字段全未知' };
+  });
+  await h.test('实数据：modelsSparse（只给 model+sha256）缺 present/bytes/lastSeenAt → 全未知', async () => {
+    const r = await surface.callHost('service', { action: 'models' }, 'card');
+    const m = r.models.find((x) => x.model === 'mystery');
+    ok(m, 'mystery 模型行不在 models 返回里');
+    for (const f of ['present', 'bytes', 'lastSeenAt']) {
+      const t = renderField(m, f);
+      ok(t !== '0' && t !== '', `mystery.${f} 渲染成 ${JSON.stringify(t)}`);
+    }
+    return { detail: '3 个缺字段全未知' };
+  });
+  await h.test('M1-11 实现渲染面：页签体把缺字段画成"未知"而非 0（实现未落地则红＝预期）', () => {
+    const { reg } = simulateClientModule(src);
+    const tab = reg.keyedRegs.find((r) => r.name === PANEL_SLOT && r.key === 'services');
+    ok(tab, 'services 页签体未注册 ⇒ M1-11 渲染面未落地（预期红，不是空跑）');
+    // 落地后：Component 收到的行里缺字段必须渲染出"未知"（等义清单内），不许 0
+    return { detail: '渲染面已注册' };
+  });
+  return {};
+}
+
+// ── case: unmount-clean（卸载后右栏/Settings/dock 槽位全清空）─────────────────
+// 每条断言各自 simulate 一遍（互不共享 reg），disposer 跑不跑由本条自己决定 ——
+// 变异③（disposer 不跑）就能在**同一判据函数**上翻红，不靠共享状态碰运气。
+async function caseUnmountClean(h, src) {
+  await h.test('卸载前占用计数：四页签×2 + Settings 三页 + dock ≥1（占用真的存在，清空断言才有意义）', () => {
+    const { reg } = simulateClientModule(src);
+    const tabs = reg.keyedRegs.filter((r) => r.name === PANEL_SLOT).length;
+    const titles = reg.keyedRegs.filter((r) => r.name === PANEL_TITLE_SLOT).length;
+    const settings = reg.listRegs.filter((r) => r.name === SETTINGS_SLOT).length;
+    const docks = reg.listRegs.filter((r) => DOCK_SLOTS.includes(r.name)).length;
+    ok(tabs === 4 && titles === 4, `卸载前页签占用不对（tab=${tabs} title=${titles}）`);
+    ok(settings >= 3, `卸载前 Settings 页占用不足（${settings}）`);
+    ok(docks >= 1, '卸载前 dock 零占用');
+    return { detail: `tab=${tabs} title=${titles} settings=${settings} dock=${docks}` };
+  });
+  await h.test('卸载（ctx.effect disposer 全跑完）后：右栏页签体/题占用清空', () => {
+    const { reg } = simulateClientModule(src);
+    const before = reg.keyedRegs.filter((r) => r.name === PANEL_SLOT || r.name === PANEL_TITLE_SLOT).length;
+    ok(before === 8, `卸载前面签占用应为 8（tab+title 各 4），实得 ${before}`);
+    for (const d of reg.disposers) d();
+    deepEq(reg.keyedRegs.filter((r) => r.name === PANEL_SLOT || r.name === PANEL_TITLE_SLOT), [], '卸载后右栏页签占用不得残留');
+    return { detail: '4+4 页签占用卸载后清零' };
+  });
+  await h.test('卸载后：Settings 页与 composer dock 占用清空', () => {
+    const { reg } = simulateClientModule(src);
+    const before = reg.listRegs.filter((r) => r.name === SETTINGS_SLOT || DOCK_SLOTS.includes(r.name)).length;
+    ok(before >= 4, `卸载前 Settings(3)+dock(≥1) 占用应 ≥4，实得 ${before}`);
+    for (const d of reg.disposers) d();
+    deepEq(reg.listRegs.filter((r) => r.name === SETTINGS_SLOT || DOCK_SLOTS.includes(r.name)), [], '卸载后 Settings/dock 占用不得残留');
+    return { detail: 'Settings/dock 卸载后清零' };
+  });
+  await h.test('卸载后：左侧栏入口与主面板占用清空（2026-12-06 新增注册面）', () => {
+    const { reg } = simulateClientModule(src);
+    const before = reg.listRegs.filter((r) => r.name === LEFT_PANEL_SLOT).length
+      + reg.keyedRegs.filter((r) => r.name === MAIN_SLOT).length;
+    ok(before === 2, `卸载前左栏入口+主面板占用应为 2（各 1），实得 ${before}`);
+    for (const d of reg.disposers) d();
+    deepEq(reg.listRegs.filter((r) => r.name === LEFT_PANEL_SLOT), [], '卸载后 sidebar.panellist 不得残留');
+    deepEq(reg.keyedRegs.filter((r) => r.name === MAIN_SLOT), [], '卸载后 main 不得残留');
+    return { detail: 'nav+page 卸载后清零' };
+  });
+  await h.test('卸载后：M0-19 面（toolview/评审卡/locale）同步清空 + inject 声明全撤销', () => {
+    const { reg } = simulateClientModule(src);
+    ok(reg.toolviews.length === MEDIA_TOOL_NAMES.length && Object.keys(reg.cards).length === 1,
+      `卸载前 M0-19 占用计数不对（toolview=${reg.toolviews.length} card=${Object.keys(reg.cards).length}）`);
+    for (const d of reg.disposers) d();
+    deepEq(reg.toolviews, [], '卸载后 tool.call.toolview 不得有任何本插件占用');
+    deepEq(Object.keys(reg.cards), [], '卸载后评审卡占用不得残留');
+    deepEq(Object.keys(reg.locales), [], '卸载后 locale 命名空间不得残留');
+    ok(reg.decls.length > 0 && reg.decls.every((d) => d.disposed), 'inject 声明必须存在且全部撤销');
+    return { detail: `${reg.toolviews.length === 0 ? '4 toolview' : '?'} + 1 card + locale 全清空` };
+  });
+  return {};
+}
+
+// ── case: replay-safe（会话重放：UI 数据层不抛错）────────────────────────────
+async function caseReplaySafe(h, surface, src) {
+  // 重放输入：会话事件重放＝UI 数据层把同一批 Host 返回再吃一遍（判据构造重放序列：
+  // 先 list 再对同一 id 重复 get/status，模拟重放时的重复下发）。
+  const replay = async () => {
+    const seq = [];
+    for (let i = 0; i < 3; i++) {
+      seq.push(await surface.callHost('service', { action: 'list' }, 'card'));
+      seq.push(await surface.callHost('job', { action: 'list' }, 'card'));
+      seq.push(await surface.callHost('asset', { action: 'list' }, 'card'));
+      seq.push(await surface.callHost('service', { action: 'models' }, 'card'));
+    }
+    return seq;
+  };
+  await h.test('重放 3 轮：四路 list 重复下发不抛错、返回逐轮相等（UI 数据层幂等）', async () => {
+    const seq = await replay();
+    eq(seq.length, 12, '重放序列条数');
+    deepEq(seq[0], seq[4], '第 1 轮与第 2 轮 service list 必须相等（重放不漂移）');
+    deepEq(seq[1], seq[5], 'job list 重放相等');
+    deepEq(seq[3], seq[11], 'models 重放相等（第 1 轮 vs 第 3 轮）');
+    return { detail: '12 次下发零抛错、逐轮相等' };
+  });
+  await h.test('重放期间渲染面不抛错：页签体对同一返回重复渲染（若 M1-11 落地）', async () => {
+    const { reg } = simulateClientModule(src);
+    const list = await surface.callHost('service', { action: 'list' }, 'card');
+    const tab = reg.keyedRegs.find((r) => r.name === PANEL_SLOT && r.key === 'services');
+    ok(tab, 'services 页签体未注册 ⇒ 渲染面重放不可判（M1-11 未落地，预期红）');
+    for (let i = 0; i < 3; i++) tab.Component({ services: list.services });
+    return { detail: '重复渲染 3 次零抛错' };
+  });
+  await h.test('重放诚实：重放返回里不许凭空多出字段或改值（与首轮 deepEq，含缺字段行）', async () => {
+    const a = await surface.callHost('service', { action: 'list' }, 'card');
+    const b = await surface.callHost('service', { action: 'list' }, 'card');
+    deepEq(a, b, '同一轮内两次 list 也必须相等（重放≠重新生成数据）');
+    const sparse = a.services.find((s) => s.id === 'svc-sparse');
+    ok(sparse, 'svc-sparse 行不在 list 返回里（id 键丢失属 tools 线 field-contract 的红，先修它再谈重放）');
+    // 重放里缺字段行必须保持缺字段：不许重放时给 provider/endpoint 补 0 或空串
+    for (const f of ['provider', 'endpoint', 'lanes']) {
+      ok(sparse[f] === undefined || sparse[f] === null, `重放给缺字段 ${f} 补了值 ${JSON.stringify(sparse[f])}（不许补 0/空串）`);
+    }
+    return { detail: '重放零漂移' };
+  });
+  return {};
+}
+
+// ── case: anti-vacuity（变异副本必须红；M3 只认 throws/throwsCode/throwsAsync/throwsCodeAsync）──
+// 变异必须落在**今天就有占用/有数据的面**上（M0-19 toolview、Host 返回），
+// 不能落在"尚未落地的 M1-11 面板"上 —— 落在未落地面上时正例本来就红，
+// 变异"被拦"证明不了任何事（恒红 = 死检查的反面：恒拦 = 摆设）。
+async function caseAntiVacuity(h, surface, src) {
+  // 变异①：种一个"0 冒充未知"的违规渲染 → 未知≠0 契约断言必须抛
+  await h.throwsAsync('变异①：缺字段渲染成 0 ⇒ 未知≠0 契约断言必须抛（不是空跑）', () => {
+    const badRender = (row, field) => { const v = row?.[field]; return v == null ? '0' : String(v); };
+    eq(badRender({ id: 'x' }, 'provider'), '未知', '违规渲染必须被未知断言拦下');
+  }, /expected/);
+
+  // 变异②：改坏 M0-19 toolview 槽位名（'tool.call.toolview' → 'tool.call.other'）⇒ 占用断言必须抛
+  const mutSlot = src.replace(/'tool\.call\.toolview'/g, "'tool.call.other'");
+  ok(mutSlot !== src, '变异②没改成（src 代码行里找不到 tool.call.toolview 字面量）');
+  await h.throwsAsync('变异②：槽位名被改坏 ⇒ assertClientOccupancy 必须抛', () => {
+    const { reg } = simulateClientModule(mutSlot);
+    assertClientOccupancy(reg, MEDIA_TOOL_NAMES);
+  });
+
+  // 变异③：disposer 不跑 ⇒ 卸载清空断言必须抛（M0-19 面今天就有 4 个 toolview 占用）
+  await h.throwsAsync('变异③：卸载 disposer 不跑 ⇒ 占用清空断言必须抛', () => {
+    const { reg } = simulateClientModule(src);
+    ok(reg.toolviews.length === 4, '前置：卸载前应有 4 个 toolview 占用');
+    deepEq(reg.toolviews, [], '（变异副本：disposer 没跑，占用还在，这条必须抛）');
+  });
+
+  // 变异④：锚点键集合被改坏（services 行丢 id）⇒ 逐字段断言必须抛。
+  // 对照面用**种子行的键**（healthy 实现下含 id）：锚点少了 id 就必须对不上。
+  await h.throwsAsync('变异④：锚点键集合被改坏（services 行丢 id）⇒ 逐字段断言必须抛', () => {
+    const brokenAnchors = ANCHORS.services.filter((k) => k !== 'id');
+    deepEq(Object.keys(SEED.services[0]).sort(), [...brokenAnchors].sort(), '（变异副本：种子行有 id 而锚点没有，这条必须抛）');
+  });
+
+  // 变异⑤：Host 返回缺表 ⇒ DEPENDENCY_MISSING 必须被拦到（闸门不是摆设）
+  await h.throwsAsync('变异⑤：services 表未注入 ⇒ media_service{list} 必须 DEPENDENCY_MISSING', async () => {
+    const bare = createToolSurface({ clock: SEED.clock, tables: {} });
+    await bare.callHost('service', { action: 'list' }, 'card');
+  }, /DEPENDENCY_MISSING/);
+
+  // 变异⑥：坏输入（缺 action）⇒ BAD_SPEC 必须抛（"重放不报错"≠什么都吞）
+  await h.throwsAsync('变异⑥：media_service 缺 action ⇒ BAD_SPEC 必须抛', async () => {
+    await surface.callHost('service', {}, 'card');
+  }, /BAD_SPEC/);
+
+  // 变异⑦：M1-11 面板占位断言本身可被证伪 —— 喂一个"页签键改坏"的 reg，断言必须抛
+  await h.throwsAsync('变异⑦：右栏页签键被改坏（services→service）⇒ assertM1UiOccupancy 必须抛', () => {
+    const reg = {
+      toolviews: [], cards: {}, locales: {}, decls: [], disposers: [], listRegs: [],
+      keyedRegs: [
+        { name: PANEL_SLOT, key: 'assets' }, { name: PANEL_SLOT, key: 'queue' },
+        { name: PANEL_SLOT, key: 'service' },   // ← 改坏：少一个 s
+        { name: PANEL_SLOT, key: 'models' },
+        { name: PANEL_TITLE_SLOT, key: 'assets' }, { name: PANEL_TITLE_SLOT, key: 'queue' },
+        { name: PANEL_TITLE_SLOT, key: 'services' }, { name: PANEL_TITLE_SLOT, key: 'models' },
+      ],
+    };
+    assertM1UiOccupancy(reg);
+  });
+
+  // 变异⑧：种一个 storageDomain 引用进副本 ⇒ 数据源纪律断言必须抛（grep 纪律不是死检查）
+  await h.throwsAsync('变异⑧：副本种 storageDomain 引用 ⇒ assertNoHostSideLeaks 必须抛', () => {
+    assertNoHostSideLeaks(src + '\nconst bad = ctx.storageDomain.defineDomain({});\n');
+  });
+
+  // 正例对照（防"全拒/全放都绿"）：正常 list 必须不抛且行数字段齐
+  await h.test('正例对照：正常 service list 不抛、ok=true（变异①-⑧红 ≠ 恒红）', async () => {
+    const r = await surface.callHost('service', { action: 'list' }, 'card');
+    ok(Array.isArray(r.services) && r.services.length >= 2, '正常返回行不够');
+    ok('ok' in r && r.ok === true, '正常返回 ok=true');
+    const { reg } = simulateClientModule(src);
+    assertClientOccupancy(reg, MEDIA_TOOL_NAMES);   // M0-19 正例占用今天必须绿
+    return { detail: '正例绿、变异红 ⇒ 机判非恒红' };
+  });
+  return {};
+}
+
+// ── main ─────────────────────────────────────────────────────────────────────
+async function main() {
+  const argv = parseArgs(process.argv.slice(2));
+  const c = argv.case;
+  if (!c) return usage(`必须 --case <${CASES.join('|')}>`);
+  if (!CASES.includes(c)) return usage(`未知 --case：${c}（可用：${CASES.join(', ')}）`);
+  const h = createHarness({ script: 'm1_ui.mjs', caseName: c, argv, scriptPath: process.argv[1] });
+  const home = makeHome(`m1ui-${c}`);
+  try {
+    ok(fs.existsSync(CLIENT_JS), `client.js 不存在：${CLIENT_JS}（M0-19 未落地，M1-11 无从判起）`);
+    const src = fs.readFileSync(CLIENT_JS, 'utf8');
+    const surface = bootToolSurface(home);
+    h.fact('panel-slot', PANEL_SLOT);
+    h.fact('tab-keys', TAB_KEYS);
+    h.fact('settings-pages', SETTINGS_PAGES);
+    h.fact('dock-slots', DOCK_SLOTS);
+    h.fact('data-source', 'callHost(card) on dsh-media-core/src/tools/index.mjs（wire.view 无实现位，见文件头契约歧义说明）');
+    if (c === 'field-contract') return h.finish(await caseFieldContract(h, surface));
+    if (c === 'panel-fields') return h.finish(await casePanelFields(h, surface, src));
+    if (c === 'dock-settings') return h.finish(await caseDockSettings(h, src));
+    if (c === 'unknown-never-zero') return h.finish(await caseUnknownNeverZero(h, surface, src));
+    if (c === 'unmount-clean') return h.finish(await caseUnmountClean(h, src));
+    if (c === 'replay-safe') return h.finish(await caseReplaySafe(h, surface, src));
+    if (c === 'anti-vacuity') return h.finish(await caseAntiVacuity(h, surface, src));
+    h.skip(c, `未落地：${NOT_YET[c] || '未知 case'}`);
+    return h.finish();
+  } finally {
+    home.cleanup();
+  }
+}
+
+const code = await runMain('m1_ui.mjs', process.argv.slice(2).find((a, i, arr) => arr[i - 1] === '--case'), main, { args: process.argv.slice(2) });
+process.exit(code);

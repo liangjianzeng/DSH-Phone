@@ -39,6 +39,8 @@
 两台都是只监听回环，DSH-Phone 通过自己的 SSH 隧道实例访问，所以插件装在哪台，
 那台就是 adb 发现设备的主机。
 
+> **GPU 调测机角色（2026-12-04 变更）**：GeekPro（RTX 5060 Ti 16G）降为**备用机**——只做工作流/模型加载调试，且须先获用户明确授权；主调测机改为 **DGX Spark（本机 `gx10-85f3`，GB10 统一内存）**，ComfyUI 工作流走本机。完整纪律、显存口径与当前缺口见 `docs/design-implementation.md` 顶部"机器拓扑变更"。
+
 **GeekPro 的坑**：`C:\nvm4w\nodejs` 那个 junction 指向已删除的 `nvm\v25.2.0`，
 记录的启动命令会秒退。手动起要用
 `C:\Users\jianz\.workbuddy\binaries\node\versions\22.22.2-6\node.exe`

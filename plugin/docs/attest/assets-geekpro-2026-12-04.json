@@ -1,0 +1,745 @@
+{
+ "schema": "geekpro-assets-attest/1",
+ "observedAt": "2026-12-04T08:46:11+08:00",
+ "host": {
+  "name": "Liang-GeekPro",
+  "ip": "100.100.140.75",
+  "os": "Windows 11 Home China (10.0.26100.9818)",
+  "channel": "Tailscale SSH as jianz"
+ },
+ "claimsUnderTest": "用户声称『模型在 geekpro 都有现成』：视频主 minimax h3 / 视频辅 ltx2.5 / 图像主 minimax / 图像辅 qwenimage / 音乐 acestep",
+ "headline": "用户说法逐条成立：5/5 present。MiniMax 是本地权重可跑，不必走云 API。",
+ "verdicts": {
+  "minimax_h3_video": {
+   "state": "present",
+   "files": [
+    {
+     "path": "E:\\ComfyUI\\models\\diffusion_models\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+     "bytes": 20970379616,
+     "mtime": "2026-11-24T14:22:33+08:00",
+     "ext": "safetensors",
+     "notes": "first-last-frame->video+audio, int8 convrot pruned"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\diffusion_models\\MiniMax-H3_FL2VA-NVFP4.safetensors",
+     "bytes": 11663443448,
+     "mtime": "2026-11-28T19:44:40+08:00",
+     "ext": "safetensors",
+     "notes": "NVFP4 variant of FL2VA"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\vae\\minimax_h3_video_vae_fp16.safetensors",
+     "bytes": 5207808496,
+     "mtime": "2026-11-24T14:25:03+08:00",
+     "ext": "safetensors"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\vae\\minimax_h3_audio_vae_fp32.safetensors",
+     "bytes": 605254808,
+     "mtime": "2026-11-24T14:25:17+08:00",
+     "ext": "safetensors",
+     "notes": "audio VAE: H3 fl2va emits audio"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\loras\\minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+     "bytes": 1956192992,
+     "mtime": "2026-11-24T14:23:09+08:00",
+     "ext": "safetensors",
+     "notes": "4-step turbo @768p"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\text_encoders\\qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+     "bytes": 15687142551,
+     "mtime": "2026-11-24T13:53:32+08:00",
+     "ext": "safetensors",
+     "notes": "H3 text encoder"
+    }
+   ],
+   "outputArtifacts": [
+    {
+     "path": "E:\\ComfyUI\\output\\musicbox_h3_fl2va_00001_.mp4",
+     "bytes": 3716050,
+     "mtime": "2026-11-24T14:37:15+08:00"
+    },
+    {
+     "path": "E:\\ComfyUI\\output\\musicbox_h3_fl2va_00006_.mp4",
+     "bytes": 6633733,
+     "mtime": "2026-11-29T13:06:30+08:00"
+    }
+   ],
+   "evidence": "6 个 musicbox_h3_fl2va_*.mp4 成片（合计 22,777,607 B，2026-11-24→11-29）+ 本地 comfy_extras/nodes_minimax_h3.py 定义 MiniMaxH3* 节点。用户说法成立。",
+   "source": "measured"
+  },
+  "ltx_2_5_video": {
+   "state": "present",
+   "files": [
+    {
+     "path": "E:\\ComfyUI\\models\\diffusion_models\\ltx-2.5-22b-distilled-UD-Q4_K_XL.gguf",
+     "bytes": 14000234880,
+     "mtime": "2026-11-21T01:38:07+08:00",
+     "ext": "gguf",
+     "notes": "22B distilled, GGUF Q4_K_XL (unsloth UD)"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\text_encoders\\gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
+     "bytes": 15372969374,
+     "mtime": "2026-11-21T01:44:29+08:00",
+     "ext": "safetensors",
+     "notes": "LTX-2.5 text encoder (gemma4-12b + proj)"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\vae\\ltx-2.5-video-vae-bf16.safetensors",
+     "bytes": 1472223346,
+     "mtime": "2026-11-21T01:45:04+08:00",
+     "ext": "safetensors"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\vae\\ltx-2.5-audio-vae-bf16.safetensors",
+     "bytes": 364866540,
+     "mtime": "2026-11-21T01:45:14+08:00",
+     "ext": "safetensors"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\latent_upscale_models\\ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors",
+     "bytes": 995778752,
+     "mtime": "2026-11-21T01:45:41+08:00",
+     "ext": "safetensors",
+     "notes": "LTXVLatentUpsampler input"
+    }
+   ],
+   "outputArtifacts": [
+    {
+     "path": "E:\\ComfyUI\\output\\ltx25\\t2v_test_720x1280_00001_.mp4",
+     "bytes": 2066854,
+     "mtime": "2026-11-21T01:52:50+08:00"
+    },
+    {
+     "path": "E:\\ComfyUI\\output\\ltx25\\i2v_test_720x1280_00001_.mp4",
+     "bytes": 1204493,
+     "mtime": "2026-11-21T01:59:27+08:00"
+    }
+   ],
+   "evidence": "22B distilled GGUF + 配套 TE/video VAE/audio VAE/latent upscaler 齐全；E:\\tmp_ltxprobe 留有 t2v+i2v 成功 evidence（720x1280/121帧/24fps，status=success）。用户说法成立。",
+   "source": "measured"
+  },
+  "minimax_image": {
+   "state": "present",
+   "files": [
+    {
+     "path": "E:\\ComfyUI\\models\\diffusion_models\\minimax_h3_image_pruned_int8_convrot.safetensors",
+     "bytes": 20979314802,
+     "mtime": "2026-11-24T13:49:03+08:00",
+     "ext": "safetensors"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\vae\\minimax_h3_image_vae_fp16.safetensors",
+     "bytes": 1168505312,
+     "mtime": "2026-11-24T13:53:52+08:00",
+     "ext": "safetensors"
+    }
+   ],
+   "outputArtifacts": [
+    {
+     "note": "73 个 musicbox_h3_image_*.png 中最新一个",
+     "dir": "E:\\ComfyUI\\output",
+     "latestMtime": "2026-11-29T12:51:48+08:00"
+    }
+   ],
+   "evidence": "73 个 musicbox_h3_image_*.png 成片（2026-11-24→11-29）+ comfy_api_nodes 里 MinimaxH3ImageNode 与本地 MiniMaxH3* 节点。用户说法成立。",
+   "source": "measured"
+  },
+  "qwen_image": {
+   "state": "present",
+   "files": [
+    {
+     "path": "E:\\ComfyUI\\models\\diffusion_models\\qwen-image-2.1-Q5_K_M.gguf",
+     "bytes": 5390223168,
+     "mtime": "2026-11-21T03:04:50+08:00",
+     "ext": "gguf",
+     "notes": "NOTE: named qwen-image-2.1-Q5_K_M, NOT the attest-cited ...-turbo-... name"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\text_encoders\\qwen3vl_8b_int8_convrot.safetensors",
+     "bytes": 9350798360,
+     "mtime": "2026-11-21T00:22:54+08:00",
+     "ext": "safetensors",
+     "notes": "matches attest 8917 MiB"
+    },
+    {
+     "path": "E:\\ComfyUI\\models\\vae\\qwen_image_2.1_vae_bf16_comfyorg.safetensors",
+     "bytes": 675509688,
+     "mtime": "2026-11-21T00:33:10+08:00",
+     "ext": "safetensors",
+     "notes": "matches attest 644 MiB; comfyorg = ComfyUI-loadable"
+    },
+    {
+     "path": "E:\\Unsloth\\models\\qwen-image-2.1-turbo-Q5_K_M.gguf",
+     "bytes": 5390223168,
+     "mtime": "2026-11-09T17:45:13+08:00",
+     "ext": "gguf",
+     "notes": "the attest-cited name lives HERE, not in ComfyUI models"
+    },
+    {
+     "path": "E:\\Unsloth\\models\\qwen-image-2.1-turbo-Q5_K_M.diffusers.gguf",
+     "bytes": 5390217312,
+     "mtime": "2026-11-13T07:14:35+08:00",
+     "ext": "gguf"
+    },
+    {
+     "path": "E:\\Unsloth\\models\\Qwen3-VL-8B-Instruct-UD-Q4_K_XL.gguf",
+     "bytes": 5148699488,
+     "mtime": "2026-11-09T17:42:56+08:00",
+     "ext": "gguf"
+    },
+    {
+     "path": "E:\\Unsloth\\models\\qwen_image_2.1_vae_bf16.safetensors",
+     "bytes": 675508656,
+     "mtime": "2026-11-09T17:41:19+08:00",
+     "ext": "safetensors",
+     "notes": "diffusers 4ch VAE - NOT loadable by ComfyUI VAELoader (attest failures[0])"
+    }
+   ],
+   "evidence": "三个 attest 文件全部仍在且字节数与 attest 一致（TE 8917 MiB / VAE 644 MiB 吻合）。",
+   "source": "measured",
+   "discrepancy": "attest 记的 unet 名 qwen-image-2.1-turbo-Q5_K_M.gguf 不在 E:\\ComfyUI\\models 下，只存在于 E:\\Unsloth\\models；ComfyUI 侧实际文件名是 qwen-image-2.1-Q5_K_M.gguf（同字节数 5,390,223,168，少 -turbo 段）。加载时用 ComfyUI 侧的名字，别照抄 attest 名。"
+  },
+  "acestep_music": {
+   "state": "present",
+   "files": [
+    {
+     "path": "E:\\Work\\X-Theater\\runtime\\acestep\\models\\acestep-v15-turbo\\model.safetensors",
+     "bytes": 4787825604,
+     "mtime": "2026-11-21T01:35:43+08:00",
+     "ext": "safetensors",
+     "notes": "DiT"
+    },
+    {
+     "path": "E:\\Work\\X-Theater\\runtime\\acestep\\models\\acestep-5Hz-lm-1.7B\\model.safetensors",
+     "bytes": 3708521528,
+     "mtime": "2026-11-21T01:34:59+08:00",
+     "ext": "safetensors",
+     "notes": "5Hz LM"
+    },
+    {
+     "path": "E:\\Work\\X-Theater\\runtime\\acestep\\models\\Qwen3-Embedding-0.6B\\model.safetensors",
+     "bytes": 1191586416,
+     "mtime": "2026-11-21T01:33:33+08:00",
+     "ext": "safetensors"
+    },
+    {
+     "path": "E:\\Work\\X-Theater\\runtime\\acestep\\models\\vae\\diffusion_pytorch_model.safetensors",
+     "bytes": 337431388,
+     "mtime": "2026-11-21T01:33:02+08:00",
+     "ext": "safetensors",
+     "notes": "autoencoder_dc"
+    }
+   ],
+   "outputArtifacts": [
+    {
+     "dir": "E:\\Work\\X-Theater\\runtime\\acestep\\out",
+     "note": "多个 wav，11,520,088 / 17,280,088 B，最新 2026-12-01T18:44:54"
+    }
+   ],
+   "evidence": "服务在跑（PID 11848 / :8190 /health 200，gen_count=22，handler_ready+lm_ready=true，uptime 258719s）+ 权重 4 件套在盘 + 有历史 wav 产出。用户说法成立。",
+   "source": "measured"
+  }
+ },
+ "minimax_local_or_cloud": {
+  "conclusion": "本地可跑（LOCAL-CAPABLE），不必走云 API。云 API 节点并存但相互独立、非必需。",
+  "source": "measured",
+  "localEvidence": [
+   "E:\\ComfyUI\\comfy\\ldm\\minimax\\{model.py 47057, vae.py 50506, audio_vae.py 16393, latent_upscaler.py 8226, controlnet.py 5061, sampling.py 1327} — ComfyUI 0.46.0 自带实现，非第三方节点",
+   "E:\\ComfyUI\\comfy\\ldm\\minimax_music\\{ar.py 18397, dav.py 4386, dit.py 9815, prompt.py 2270}",
+   "E:\\ComfyUI\\comfy_extras\\nodes_minimax_h3.py 42987 B mtime 2026-11-20T23:51:48 → 定义 EmptyMiniMaxH3LatentAV(:111)/MiniMaxH3ImageToVideo(:133)/MiniMaxH3AddGuide(:183)/ModelMergeMiniMaxH3(:384)；import comfy.ldm.minimax.model + comfy.model_prefetch；该文件内 api_key 出现次数 = 0",
+   "object_info 实测本地节点：MiniMaxH3ImageToVideo(required=clip,vae,prompt,width,height,length)、EmptyMiniMaxH3LatentAV(width,height,length)、MiniMaxH3AddGuide、MiniMaxH3ContextWindows、MiniMaxH3LatentUpscaleWithModel、MiniMaxH3SigmaShift、MiniMaxH3FunControlNetApply、MiniMaxH3ImageConditioning、MiniMaxH3ReferenceToVideo、ModelMergeMiniMaxH3、MiniMaxMusic3TextEncode、EmptyMiniMaxH3LatentAV",
+   "权重在本地盘：视频 6 个文件 56,090,221,911 B (52.24 GiB) + 图像 2 个文件 22,147,820,114 B (20.63 GiB)，合计 78,238,042,025 B ≈ 72.86 GiB",
+   "历史成片 6 mp4 + 73 png → 本机确实用本地权重跑通过"
+  ],
+  "cloudEvidence": [
+   "并存但独立：ComfyCloudMiniMaxH3TextToVideoNode 等在 comfy_api_nodes\\nodes_comfy_cloud.py:631；MinimaxHailuo03* 与 MinimaxH3ImageNode 在 comfy_api_nodes\\nodes_minimax.py(:654 / :2654)；apis\\minimax.py 10904 B",
+   "这些是 ComfyUI 官方内置 API 节点，走 Comfy 云端账号，与本地权重路径互不依赖",
+   "MINIMAX_API_KEY / LTX_API_KEY / COMFY_API_KEY 字面量在 comfy+comfy_extras+comfy_api_nodes 全 621 个 .py 中出现 0 次（api_key 作为通用字段名 335 次/52 文件，属 API 节点样板码）",
+   "未发现任何需要 base url / api key 的 minimax 本地配置痕迹：custom_nodes\\ComfyUI-Manager\\config.ini 在预期路径 MISSING；真实配置 E:\\ComfyUI\\user\\__manager\\config.ini(558 B) 的 18 个字段名里无任何凭证类字段；E:\\ComfyUI\\user\\default\\comfy.settings.json(125 B) 与 __manager\\cache\\*.json 未见 minimax 凭证字段名。",
+   "custom_nodes 里没有任何 minimax 第三方节点（只有 GGUF + Manager）→ 本地能力完全来自 ComfyUI 核心"
+  ],
+  "credentialDiscipline": "未读取任何 key/token 值。E:\\Work\\X-Theater\\runtime\\acestep\\ref_key.txt(48 B)、srv.b64(22410 B)、E:\\Unsloth\\api-key.json 仅记录存在未打开；pull_*.ps1 输出经正则脱敏后才落盘。"
+ },
+ "customNodes": {
+  "source": "measured",
+  "dirs": [
+   {
+    "name": "ComfyUI-GGUF",
+    "ownGit": true,
+    "shortCommit": "9ecc3c4",
+    "fullCommit": "9ecc3c48e7ec48ec6fee95de90197ae7aee6644e",
+    "cnr_id": "ComfyUI-GGUF.git",
+    "enabled": true
+   },
+   {
+    "name": "ComfyUI-Manager",
+    "ownGit": true,
+    "shortCommit": "967de883",
+    "fullCommit": "967de883db87b4da4be310b90b654d4f573adda7",
+    "cnr_id": "comfyui-manager",
+    "aux_id": "ltdrdata/ComfyUI-Manager",
+    "enabled": true
+   },
+   {
+    "name": "__pycache__",
+    "ownGit": false,
+    "note": "非节点目录，不计入"
+   },
+   {
+    "name": "example_node.py.example",
+    "kind": "file",
+    "bytes": 5281
+   },
+   {
+    "name": "websocket_image_save.py",
+    "kind": "file",
+    "bytes": 1348
+   }
+  ],
+  "gitPitfallAvoided": "每个子目录单独 Test-Path .git 后才 git rev-parse，未用父仓库穿透（12-03 那次 __pycache__ 曾误报成 ComfyUI 自身 commit）",
+  "crossCheck": {
+   "customnode_installed": "2 条，与目录实扫完全一致（GGUF + Manager，均 enabled=True）→ 两路互相印证，没出现『空清单 ≠ 没装』的假阴性",
+   "getlist_mode_cache": "HTTP 200 / body 5,655,831 B，含 node_packs 与 channel 键；原始文本命中 minimax=1013, qwen=1192, ltx=399, gguf=245, acestep=24, comfyui-manager=11, hailuo=8, lightricks=5, _h3=27；comfyui-* 去重 token 3062 → 缓存非空可用",
+   "getlist_without_mode": "HTTP 500（复现 12-03 已知坑，必须带 ?mode=cache）",
+   "managerVersion": "GET /manager/version → 200 正文 'V3.44'；/v2/manager/version 与 /version → 404（裸路径 V3.44 成立）",
+   "psJsonCaveat": "Invoke-RestMethod / ConvertFrom-Json 解析这份 5.6 MB 缓存返回 0 个 pack（PS 5.1 JSON 上限），所以计数改用原始文本正则；不要把 PS 的 0 读成『没装』"
+  },
+  "managerInstalledViaPip": "comfyui_manager 在 E:\\ComfyUI\\venv\\Lib\\site-packages 中 ABSENT → Manager 是 git clone 进 custom_nodes 的裸路径（V3.44）",
+  "comfyCommit": "a20552b5efd844ddf4da9dce4f55e313333a9ef9（沿用 12-03 记录，本次未复测）",
+  "stalePriorNote": "12-03 attest 记 Manager『未安装 / Manager 路由全 404』，本次已装且 cmdline 带 --enable-manager → 那条结论已过期，别再引用"
+ },
+ "audioChain": {
+  "source": "measured",
+  "acestepService": {
+   "pid": 11848,
+   "bind": "100.100.140.75:8190",
+   "framework": "uvicorn server:app",
+   "cmdline": "venv\\Scripts\\python.exe -m uvicorn server:app --host 100.100.140.75 --port 8190 --log-level warning",
+   "health": {
+    "http": 200,
+    "body": {
+     "service": "w-m-acestep",
+     "version": "1.0.0",
+     "port": 8190,
+     "models_dir": "E:\\Work\\X-Theater\\runtime\\acestep\\models",
+     "handler_ready": true,
+     "lm_ready": true,
+     "init_error": null,
+     "gen_count": 22,
+     "uptime_seconds": 258719.1,
+     "vram": {
+      "cuda": true,
+      "gpu": "NVIDIA GeForce RTX 5060 Ti",
+      "vram_allocated_mb": 180.3,
+      "vram_reserved_mb": 428.0,
+      "vram_free_mb": 14692.0,
+      "vram_total_mb": 16310.6,
+      "vram_peak_mb": 4440.6
+     }
+    }
+   },
+   "untouched": "只 GET /health 与 /openapi.json；未发任何 POST /music、/ref、/unload"
+  },
+  "routes": [
+   {
+    "method": "GET",
+    "path": "/health",
+    "summary": "Health",
+    "serverPyLine": 352
+   },
+   {
+    "method": "POST",
+    "path": "/music",
+    "summary": "Post Music — 生成入口",
+    "serverPyLine": 234
+   },
+   {
+    "method": "GET",
+    "path": "/music/{gen_id}/file",
+    "summary": "Get Music File — 取 wav",
+    "serverPyLine": 336
+   },
+   {
+    "method": "POST",
+    "path": "/ref",
+    "summary": "Post Ref — 参考音频入库",
+    "serverPyLine": 212
+   },
+   {
+    "method": "POST",
+    "path": "/unload",
+    "summary": "Post Unload — 卸权重",
+    "serverPyLine": 346
+   }
+  ],
+  "interfaceShape": "有 POST /music；返回体不直出音频，用 GET /music/{gen_id}/file 二段式取 wav。另有 /ref 做参考音、/unload 释放显存。",
+  "openapiTitle": "W-M ACE-Step 1.5 music service 1.0.0",
+  "serverPy": "E:\\Work\\X-Theater\\runtime\\acestep\\server.py 17341 B",
+  "repo": {
+   "dir": "E:\\Work\\X-Theater\\runtime\\acestep\\acestep-repo",
+   "commit": "7202bc3",
+   "commitDate": "2026-08-28 18:30:12 +0800",
+   "origin": "https://gitcode.com/gh_mirrors/ac/ACE-Step-1.5.git"
+  },
+  "ffmpeg": {
+   "onPath": false,
+   "ffmpeg": "NOT-FOUND",
+   "ffprobe": "NOT-FOUND",
+   "inComfyUIVenv": false,
+   "foundAt": [
+    {
+     "path": "E:\\Work\\X-Theater\\runtime\\bin\\ffmpeg.exe",
+     "bytes": 81114624
+    }
+   ],
+   "implication": "PATH 上没有 ffmpeg/ffprobe（Get-Command 两个都 NOT-FOUND）。要做转码/混流必须用 X-Theater runtime\\bin 下这个绝对路径，或改用 ComfyUI venv 里的 av 19.0.2。别假设 ffmpeg 可用。"
+  },
+  "audioOutputDirs": [
+   "E:\\Work\\X-Theater\\runtime\\acestep\\out (wav 成片)",
+   "E:\\ComfyUI\\output"
+  ],
+  "comfyUIAudioVenv": {
+   "venv": "E:\\ComfyUI\\venv\\Lib\\site-packages",
+   "av": "19.0.2",
+   "torch": "2.11.0+cu128",
+   "gguf": "0.19.0",
+   "huggingface_hub": "2.4.0",
+   "comfyui_frontend_package": "1.59.10",
+   "torchaudio": "ABSENT",
+   "imageio_ffmpeg": "ABSENT",
+   "librosa": "ABSENT",
+   "soundfile": "ABSENT"
+  },
+  "nativeAceStepInComfyUI": {
+   "present": true,
+   "files": "E:\\ComfyUI\\comfy\\ldm\\ace\\{ace_step15.py 48519, lyric_encoder.py 44222, music_vocoder.py 18687, autoencoder_dc.py 23553, model.py, attention.py, music_dcae_pipeline.py, music_log_mel.py} + comfy\\text_encoders\\ace_lyrics_tokenizer + comfy_extras\\nodes_ace.py 7323 B",
+   "nodes": [
+    "TextEncodeAceStepAudio",
+    "TextEncodeAceStepAudio1.5(required=clip,tags,lyrics,seed,bpm,duration,timesignature,language,keyscale,generate_audio_codes,cfg_scale,temperature,top_p,top_k,min_p)",
+    "EmptyAceStepLatentAudio",
+    "EmptyAceStep1.5LatentAudio(seconds,batch_size)"
+   ],
+   "blocker": "但 E:\\ComfyUI\\models 下匹配 acestep/ace_step/5Hz 的文件数 = 0 → ComfyUI 内跑 ACE-Step 要先拷权重。现成能用的只有 X-Theater 那个 :8190 服务。"
+  }
+ },
+ "videoFeasibility16GB": {
+  "source": "inferred",
+  "DISCLAIMER": "本节整节是推断，非本次实测。本次审计没跑任何生成。依据 = 权重体积 + GGUF/量化 + 显存 16311 MiB + 已存在的 offload/tiled 节点 + 历史 evidence 文件。历史数字本身是别人实测的，不是本会话测的。",
+  "gpu": {
+   "name": "RTX 5060 Ti",
+   "total_MiB": 16311,
+   "used_at_observation_MiB": 6258,
+   "free_at_observation_MiB": 9793,
+   "driver": "610.60",
+   "source": "measured (nvidia-smi)"
+  },
+  "ltx_2_5": {
+   "verdict": "能跑（高置信）",
+   "basis": [
+    "diffusion 权重是 GGUF Q4_K_XL 量化（14,000,234,880 B ≈ 13.04 GiB），比 bf16 22B 小一个量级",
+    "E:\\tmp_ltxprobe\\t2v_evidence.json 与 i2v_evidence.json 记录 720x1280/121帧/24fps 已 status=success，vram_peak 15785 / 15755 MiB，未 OOM；wall 190.7s / 220.9s",
+    "峰值 15785/16311 = 96.8%（注意 12-03 那个 99.2% 是拿 GiB 15.93 当分母，口径不同别混）",
+    "配套齐：LTXVLatentUpsampler + ltx-2.5 latent upscaler、VAEDecodeTiled、LTXVAudioVAELoader、LTXVScheduler、LTXVDualCFGGuider"
+   ],
+   "risk": "峰值已占 96.8%，任何额外占用都可能 OOM。12-03 观测到 dwm/SodaMusic 抢卡 → 准入前必须现取 used/free，不能只记自家占用。"
+  },
+  "minimax_h3": {
+   "verdict": "大概率能跑，但余量比 LTX 更紧（中等置信，且缺关键证据）",
+   "basis": [
+    "主权重是 int8 convrot pruned（各 ≈19.5 GiB），已量化；另有 NVFP4 版 FL2VA ≈10.86 GiB 更省，是最有希望的入口",
+    "offload/tiled 类节点齐备：SelectVAEDevice(vae,device)、VAEDecodeTiled/VAEEncodeTiled(tile_size,overlap,temporal_size,temporal_overlap)、MiniMaxH3LatentUpscaleWithModel、UnetLoaderGGUFAdvanced(unet_name,dequant_dtype,patch_dtype,patch_on_device)",
+    "本地节点 import comfy.model_prefetch → 有权重预取/分段驻留机制",
+    "历史上真出过片（6 mp4 + 73 png）→ 当时确实跑通过，说明不是纸上可行",
+    "turbo 4-step @768p LoRA 明显为低步数/低分辨率设计，利于 16 GB"
+   ],
+   "risk": [
+    "int8 convrot 单文件 19.5 GiB 已超 16 GB 显存，必须靠 offload/分块；失败风险集中在加载与 VAE 解码阶段",
+    "video VAE fp16 5.2 GB + audio VAE fp32 605 MB 同时驻留会再吃一块",
+    "盘上完全没有 minimax H3 的 vram_peak 记录（LTX 有）→ 真实峰值未知，这条只能算推断"
+   ],
+   "mustDoBeforeClaimingMeasured": "要升成 measured 必须真跑一次并采 nvidia-smi 曲线；本线按纪律未跑，那是另一条线的活。"
+  },
+  "outOfScope": "未测生成质量、未测真实耗时、未对比两个视频模型的画质取舍。"
+ },
+ "modelScanCoverage": {
+  "source": "measured",
+  "comfyUIModelsRoot": "E:\\ComfyUI\\models",
+  "nonEmptyDirs": {
+   "diffusion_models": "6 files / 73,003,595,914 B",
+   "text_encoders": "8 files / 49,795,634,333 B",
+   "vae": "8 files / 9,494,170,068 B",
+   "loras": "2 files / 1,956,192,992 B",
+   "latent_upscale_models": "2 files / 995,778,752 B",
+   "configs": "11 files / 24,103 B"
+  },
+  "emptyPlaceholderDirs": [
+   "audio_encoders",
+   "background_removal",
+   "checkpoints",
+   "clip",
+   "clip_vision",
+   "controlnet",
+   "detection",
+   "diffusers",
+   "embeddings",
+   "frame_interpolation",
+   "geometry_estimation",
+   "gligen",
+   "hypernetworks",
+   "model_patches",
+   "optical_flow",
+   "photomaker",
+   "style_models",
+   "unet",
+   "upscale_models",
+   "vae_approx"
+  ],
+  "dirsAbsentDespiteNamedInTask": [
+   "video_models",
+   "LLM",
+   "LM",
+   "llm"
+  ],
+  "otherEModelRoots": [
+   {
+    "path": "E:\\Unsloth\\models",
+    "note": "4 个 qwen 文件（见 qwen_image.files）"
+   },
+   {
+    "path": "E:\\Unsloth\\hf",
+    "note": "只有 acestep transformers_modules 的 .py/.pyc + xet 日志，无大权重；hub 下仅 CACHEDIR.TAG 与 .locks"
+   },
+   {
+    "path": "E:\\Work\\X-Theater\\runtime\\acestep\\models",
+    "note": "ACE-Step 权重 4 件套"
+   },
+   {
+    "path": "E:\\MyLLM\\models",
+    "note": "llama.cpp 系 LLM GGUF，与 5 个目标无关，未逐文件展开"
+   },
+   {
+    "path": "E:\\llm\\upstream",
+    "note": "同上"
+   }
+  ],
+  "eTopLevelScanned": [
+   ".pnpm-store",
+   "ComfyUI",
+   "Cs",
+   "deepseek-harness",
+   "dev-tools",
+   "DTXY",
+   "llm",
+   "MyLLM",
+   "Program Files",
+   "sdcard",
+   "SteamLibrary",
+   "temp",
+   "tmp",
+   "tmp_ltxprobe",
+   "Unsloth",
+   "WindowsApps",
+   "Work",
+   "WpSystem",
+   "XboxGames",
+   "_archive"
+  ]
+ },
+ "processesRespected": [
+  {
+   "pid": 36848,
+   "what": "ComfyUI main.py --listen 0.0.0.0 --port 8188 --preview-method none --enable-manager",
+   "action": "只读，未动"
+  },
+  {
+   "pid": 11848,
+   "what": "ACE-Step uvicorn :8190",
+   "action": "只 GET /health + /openapi.json，未发任何写/生成请求"
+  },
+  {
+   "pid": 18912,
+   "what": "unsloth-studio run.py :8889",
+   "action": "未动"
+  }
+ ],
+ "commandLog": [
+  "ssh jianz@100.100.140.75 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <base64(utf-16-le)>' — 统一前缀 $ProgressPreference=SilentlyContinue + [Console]::OutputEncoding=UTF8；stdout 按 utf-8→gbk→cp936→cp437 依次试解（实测命中 utf-8）",
+  "Get-CimInstance Win32_Process | ? ProcessId -in 36848,11848,18912 | Select ProcessId,Name,CommandLine",
+  "Get-NetTCPConnection -State Listen | ? LocalPort -in 8188,8190,8191,8090,8390,8391,8395,9880,8889",
+  "Get-ChildItem E:\\ComfyUI\\models -File -Recurse | ? Length -gt 1024 | Sort Length -Desc | ft Length,LastWriteTime,FullName",
+  "Get-ChildItem E:\\ -Directory; Get-ChildItem E:\\Unsloth\\models, E:\\Unsloth\\hf -File -Recurse | Sort Length -Desc",
+  "Get-ChildItem E:\\Work\\X-Theater\\runtime\\acestep\\models -File -Recurse | Sort Length -Desc",
+  "Test-Path <custom_nodes 每个子目录>\\.git ; git -C <该目录> rev-parse --short HEAD",
+  "Invoke-WebRequest GET http://127.0.0.1:8188/manager/version | /v2/manager/version | /version | /customnode/getlist | /customnode/getlist?mode=cache",
+  "Invoke-RestMethod GET http://127.0.0.1:8188/customnode/installed",
+  "Invoke-RestMethod GET http://127.0.0.1:8188/object_info ; 以及 /object_info/<节点名> 共 15 个",
+  "curl GET http://100.100.140.75:8190/health ; curl GET http://100.100.140.75:8190/openapi.json",
+  "Select-String -Path server.py -Pattern '@app\\.(get|post|put|delete|websocket)\\(' — 只取路由行",
+  "Select-String 凭证字段名存在性（api_key/token/secret/password/authorization/cookie/base_url/MINIMAX*/GROUP_ID）— 只输出字段名与计数，从不输出值",
+  "Get-Command ffmpeg, ffprobe; Get-ChildItem -Filter ffmpeg*.exe -Recurse (E:\\ComfyUI, E:\\Work\\X-Theater\\runtime, E:\\Unsloth)",
+  "nvidia-smi --query-gpu=name,memory.total,memory.used,memory.free,driver_version --format=csv,noheader",
+  "Get-ChildItem E:\\ComfyUI\\output -File | ? Name -match 'musicbox_h3|ltx' → 统计成片",
+  "git -C E:\\Work\\X-Theater\\runtime\\acestep\\acestep-repo rev-parse --short HEAD; git remote get-url origin"
+ ],
+ "limitations": [
+  "未跑任何生成/写请求 → minimax H3 与 LTX-2.5『能不能跑』除历史 evidence 外无本次实测；videoFeasibility16GB 整节 source=inferred，不得当实测引用。",
+  "minimax H3 没有任何 vram_peak 历史数据可查（LTX-2.5 有），其显存可行性纯靠体积+量化+节点推断。",
+  "ComfyUI-Manager 配置文件**不在** custom_nodes\\ComfyUI-Manager\\config.ini（那里确实 MISSING），真实路径是 E:\\ComfyUI\\user\\__manager\\config.ini（558 B，mtime 2026-12-03T18:09:05+08:00）。本次已核其 18 个字段名：preview_method/git_exe/use_uv/channel_url/share_option/bypass_ssl/file_logging/component_policy/update_policy/windows_selector_event_loop_policy/model_download_by_agent/downgrade_blacklist/security_level/always_lazy_install/network_mode/db_mode/allow_git_url_install/allow_pip_install/allow_flagged_nodepack_install —— **零个凭证类字段名**（无 key/token/secret/password/auth/cookie/credential）。仍未排除别处另有配置。",
+  "E:\\MyLLM\\models 与 E:\\llm\\upstream 未逐文件展开（与 5 个目标无关）；E:\\Unsloth 只列目录名与文件大小，未读任何 json 凭证内容。",
+  "ComfyUI git commit 未复测，沿用 12-03 记录。",
+  "凭证文件 ref_key.txt(48 B) / srv.b64(22410 B) / E:\\Unsloth\\api-key.json 仅确认存在未读 → 不能排除其中含 cloud API key；只能说『未在已扫配置路径里以明文键名出现』。",
+  "PS 5.1 ConvertFrom-Json 解析 5.6 MB Manager 缓存返回 0 pack（工具上限），已改用原始文本正则计数规避；结论未依赖该 0 值。",
+  "12-03 attest 两条结论已过期：Manager 现已安装（V3.44, git 967de883）、启动参数已带 --enable-manager。引用旧 attest 需修正。",
+  "本次唯一写操作 = 创建 docs/attest/ 下这两个文件；未下载、未安装、未改配置、未删文件。"
+ ],
+ "totalsGiB": {
+  "minimax_h3_video": 52.24,
+  "ltx_2_5_video": 29.99,
+  "minimax_image": 20.63,
+  "qwen_image": 29.82,
+  "acestep_music": 9.34,
+  "minimax_video_plus_image": 72.86
+ },
+ "supersedesDiscipline": "过期证据不静默替换、不原地改写：12-03 的旧文件是当时的现场证据，只被引用与标注，未被本次审计修改过一个字节。以下每条给出旧文件路径、旧结论原文（逐字）、本次实测值、observedAt。",
+ "oldFilesNotModified": true,
+ "oldFilesUntouched": [
+  {
+   "path": "docs/attest/geekpro-2026-12-03.json",
+   "bytes": 3609,
+   "mtime": "2026-12-03T15:47:00+08:00"
+  },
+  {
+   "path": "docs/attest/unsloth-geekpro-2026-12-03.json",
+   "bytes": 2332,
+   "mtime": "2026-12-03T16:08:48+08:00"
+  },
+  {
+   "path": "docs/attest/gen-geekpro-2026-12-03.json",
+   "bytes": 24766,
+   "mtime": "2026-12-03T20:29:06+08:00"
+  },
+  {
+   "path": "docs/attest/manager-geekpro-2026-12-03.json",
+   "bytes": 10975,
+   "mtime": "2026-12-03T18:17:12+08:00"
+  }
+ ],
+ "supersedes": [
+  {
+   "id": "S1",
+   "kind": "superseded",
+   "oldFile": "docs/attest/geekpro-2026-12-03.json",
+   "oldProbedAt": "2026-12-03T15:40:01",
+   "oldQuoteLines": [
+    "L36 (notes)",
+    "L49 (manager_installed)"
+   ],
+   "oldQuoteVerbatim": "ComfyUI-Manager 未安装（custom_nodes 仅 ComfyUI-GGUF@9ecc3c4，pip 无 comfyui-manager）→ Manager 路由 404 是「没装」而非「没开 flag」；B2 需 clone + --enable-manager 重启才能验，本次未做   ||   \"manager_installed\": false",
+   "thisRunMeasured": "ComfyUI-Manager 已安装：E:\\ComfyUI\\custom_nodes\\ComfyUI-Manager 有自己的 .git，短 commit 967de883，完整 967de883db87b4da4be310b90b654d4f573adda7；GET /manager/version → 200 正文 'V3.44'；comfyui_manager 仍不在 site-packages（裸 git clone，非 pip）",
+   "observedAt": "2026-12-04T09:11:47+08:00",
+   "attribution": "⚠️ 不是本次审计发现的矛盾，也不是旧文件写错。旧结论在它自己的 probedAt(12-03 15:40) 是对的；是**我们自己的 ops 线**在 12-03 18:17 按 B2 取证目标 clone + --enable-manager 重启把系统改了的，当时已记在 docs/attest/manager-geekpro-2026-12-03.json。本次只是复验它到 12-04 仍然成立。",
+   "supersededBy": {
+    "actor": "ops-geekpro（本方自家动作，非第三方变更）",
+    "evidence": "docs/attest/manager-geekpro-2026-12-03.json",
+    "at": "2026-12-03T18:17:12+08:00"
+   }
+  },
+  {
+   "id": "S2",
+   "kind": "superseded-partially",
+   "oldFile": "docs/attest/geekpro-2026-12-03.json",
+   "oldProbedAt": "2026-12-03T15:40:01",
+   "oldQuoteLines": [
+    "L29 (notes)",
+    "L20",
+    "L22",
+    "L23 (routes)"
+   ],
+   "oldQuoteVerbatim": "Manager 路由全 404 → 真机上也未加 --enable-manager（印证默认关闭），B2 仍未解除，v1 Manager 只读裁剪成立   ||   \"/manager/version\": 404, \"/customnode/getlist\": 404, \"/externalmodel/getlist\": 404",
+   "thisRunMeasured": "GET /manager/version → 200 'V3.44'；GET /customnode/getlist → 500；GET /externalmodel/getlist → 500；带 ?mode=cache 后两者均 → 200（getlist body 5,655,831 B）。**但 /v2/manager/version 仍 404、/version 仍 404、v2 系列全 404**",
+   "observedAt": "2026-12-04T09:11:47+08:00",
+   "precisionNote": "『路由全 404』只对了一半且现在也别说反：真实形状是**裸路径 V3.44 可用、/v2/* 整个不存在**（V3.44 是裸路径版，不是 V2 API）。另外 getlist 不带 mode 是 500 不是 404 —— 因为 config 里 db_mode=cache，必须显式 ?mode=cache。",
+   "attribution": "同上：由 docs/attest/manager-geekpro-2026-12-03.json 的安装动作导致，本次复验。",
+   "supersededBy": {
+    "actor": "ops-geekpro",
+    "evidence": "docs/attest/manager-geekpro-2026-12-03.json",
+    "at": "2026-12-03T18:17:12+08:00"
+   }
+  },
+  {
+   "id": "S3",
+   "kind": "superseded",
+   "oldFile": "docs/attest/geekpro-2026-12-03.json",
+   "oldProbedAt": "2026-12-03T15:40:01",
+   "oldQuoteLines": [
+    "L44 (launch_args)"
+   ],
+   "oldQuoteVerbatim": "\"launch_args\": \"main.py --listen 0.0.0.0 --port 8188 --preview-method none\"",
+   "thisRunMeasured": "PID 36848 实际命令行 = \"...\\cpython-3.12.13-windows-x86_64-none\\python.exe\" E:\\ComfyUI\\main.py --listen 0.0.0.0 --port 8188 --preview-method none **--enable-manager**",
+   "observedAt": "2026-12-04T09:11:47+08:00",
+   "attribution": "由 docs/attest/manager-geekpro-2026-12-03.json 记录的『用原参数 + --enable-manager 重启』导致（那次停掉 PID 28688/4548）。本次复验。",
+   "supersededBy": {
+    "actor": "ops-geekpro",
+    "evidence": "docs/attest/manager-geekpro-2026-12-03.json",
+    "at": "2026-12-03T18:17:12+08:00"
+   }
+  },
+  {
+   "id": "S4",
+   "kind": "superseded",
+   "oldFile": "docs/attest/geekpro-2026-12-03.json",
+   "oldProbedAt": "2026-12-03T15:40:01",
+   "oldQuoteLines": [
+    "L46-L48 (custom_nodes)"
+   ],
+   "oldQuoteVerbatim": "\"custom_nodes\": { \"ComfyUI-GGUF\": \"9ecc3c4\" }",
+   "thisRunMeasured": "custom_nodes 子目录现为 ComfyUI-GGUF, ComfyUI-Manager, __pycache__（前两个各有自己的 .git；__pycache__ 非节点不计入）→ 真节点 2 个，与 GET /customnode/installed 返回的 2 条一致",
+   "observedAt": "2026-12-04T09:11:47+08:00",
+   "attribution": "同上。",
+   "supersededBy": {
+    "actor": "ops-geekpro",
+    "evidence": "docs/attest/manager-geekpro-2026-12-03.json",
+    "at": "2026-12-03T18:17:12+08:00"
+   }
+  },
+  {
+   "id": "S5",
+   "kind": "superseded",
+   "oldFile": "docs/attest/unsloth-geekpro-2026-12-03.json",
+   "oldProbedAt": "2026-12-03T16:08:48",
+   "oldQuoteLines": [
+    "L5 (running)",
+    "L49 (next_action)"
+   ],
+   "oldQuoteVerbatim": "\"running\": false   ||   \"next_action\": \"启动 E:\\Unsloth\\app\\unsloth-studio.exe（当前未运行）后 GET /openapi.json —— 单个动作大概率直接关闭 B3；退路是定位含 include_router(training_router 的那个 main.py 并读其 Pydantic 模型\"",
+   "thisRunMeasured": "unsloth-studio **正在跑**：PID 18912 python.exe = E:\\Unsloth\\uv-python\\cpython-3.13-windows-x86_64-none\\python.exe E:\\Unsloth\\studio\\unsloth_studio\\Lib\\site-packages\\studio\\backend\\run.py --host 127.0.0.1 --port 8889 --parallel 4 --frontend ...\\dist --no-cloudflare --no-secure；127.0.0.1:8889 处于 LISTEN",
+   "observedAt": "2026-12-04T09:11:47+08:00",
+   "attribution": "该文件所在目录已有 unsloth-openapi-2026-12-03.json(178,241 B, mtime 12-03 18:18) → 那条 next_action 已被另一条线做掉。本次仅从进程表复验，**未访问它的任何端点，也没动这个进程**。",
+   "supersededBy": {
+    "actor": "另一条线（unsloth 线）",
+    "evidence": "docs/attest/unsloth-openapi-2026-12-03.json",
+    "at": "2026-12-03T18:18:16+08:00"
+   }
+  },
+  {
+   "id": "S6",
+   "kind": "discrepancy-not-a-verdict",
+   "oldFile": "docs/attest/gen-geekpro-2026-12-03.json",
+   "oldProbedAt": "2026-12-03T20:29:06+08:00 附近",
+   "oldQuoteLines": [
+    "L57 (recipe.weights.diffusion.file)",
+    "L92 (workflow[1].inputs.unet_name)"
+   ],
+   "oldQuoteVerbatim": "\"file\": \"qwen-image-2.1-turbo-Q5_K_M.gguf\"   ||   \"unet_name\": \"qwen-image-2.1-turbo-Q5_K_M.gguf\"",
+   "thisRunMeasured": "E:\\ComfyUI\\models\\diffusion_models 下**不存在**该文件名；实际存在的是 qwen-image-2.1-Q5_K_M.gguf（5,390,223,168 B，mtime 2026-11-21T03:04:50+08:00）。带 -turbo 的同字节文件（5,390,223,168 B）只在 E:\\Unsloth\\models（mtime 2026-11-09T17:45:13+08:00）",
+   "observedAt": "2026-12-04T09:11:47+08:00",
+   "whyNotAVerdict": "**不判旧记录对错**——它记的是当时那次真跑所用的名字，可能在跑完之后被改名或另放（11-21 那个 mtime 就晚于 11-09）。这条只是标注风险：现在照抄这个 unet_name 到 ComfyUI 会加载失败。生成线用 ComfyUI 侧的真名。",
+   "risk": "照抄即失败"
+  }
+ ],
+ "localNoApiKeyClaim_verbatim": "「本地不需要 API key」的准确说法是「未在已扫配置路径里以明文键名出现」。ref_key.txt(48 B) / srv.b64(22410 B) / E:\\Unsloth\\api-key.json 这三个文件我**没有读**（api-key.json 由另一条线按用户授权处理，另两个仍然不要动）。因此不能排除 key 藏在这些未读文件里；只能说没在已扫路径里以明文键名出现。转述时不得磨圆成「不需要 key」。"
+}

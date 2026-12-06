@@ -1,0 +1,20 @@
+{
+  "__note": "本机 mock 的路由实况（curl 逐条实测）。/api/jobs 与 /interrupt 全 404 ⇒ 取消通路两路皆无；Manager 六条（含 ?mode=cache 变体）全 404：真机是 200/500/200，这里全 404 也是 mock 把柄之一，但只记录、不进反作弊断言（B2 未解除）。",
+  "endpoint": "http://127.0.0.1:8188",
+  "routes": {
+    "/system_stats": 200,
+    "/object_info": 200,
+    "/queue": 200,
+    "/history": 200,
+    "/prompt": 404,
+    "/api/jobs": 404,
+    "/api/jobs/{id}/cancel": 404,
+    "/interrupt": 404,
+    "/manager/version": 404,
+    "/v2/manager/version": 404,
+    "/customnode/getlist": 404,
+    "/externalmodel/getlist": 404,
+    "/customnode/getlist?mode=cache": 404,
+    "/externalmodel/getlist?mode=cache": 404
+  }
+}

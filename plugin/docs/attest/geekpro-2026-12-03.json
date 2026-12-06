@@ -1,0 +1,78 @@
+{
+  "host": "Liang-GeekPro",
+  "endpoint": "http://100.100.140.75:8188",
+  "channel": "Tailscale",
+  "os": "win32",
+  "comfyui_version": "0.46.0",
+  "python": "3.12.13 [MSC v.1944 64 bit]",
+  "device": "cuda:0 NVIDIA GeForce RTX 5060 Ti : cudaMallocAsync",
+  "vram_total_GiB": 15.93,
+  "vram_free_GiB_observed": 1.46,
+  "ram_total_GiB": 47.4,
+  "ram_free_GiB": 16.8,
+  "routes": {
+    "/system_stats": 200,
+    "/object_info": 200,
+    "/api/jobs": 200,
+    "/queue": 200,
+    "/prompt(GET)": 200,
+    "/api/jobs/1/cancel": 404,
+    "/manager/version": 404,
+    "/v2/manager/version": 404,
+    "/customnode/getlist": 404,
+    "/externalmodel/getlist": 404
+  },
+  "verdict": "ACCEPT_REAL_COMFYUI",
+  "notes": [
+    "非 fake：版本串不以 -fake 结尾、设备名不含 FAKE",
+    "/api/jobs 返回真实 job 列表（含 cancelled 状态），job_id==prompt_id 可用作取消路径",
+    "Manager 路由全 404 → 真机上也未加 --enable-manager（印证默认关闭），B2 仍未解除，v1 Manager 只读裁剪成立",
+    "观测到 vram_free 仅 1.46 GiB：有外来占用，共享机准入必须做归因，不能只记自家 grant",
+    "该实例零鉴权且可从其它主机访问（Tailscale 网内）→ 触发 §12.1 fleet 拒绝条件，建议只监听回环或加反代",
+    "vram_total=15.93 GiB 才是分母：LTX 峰值 15.8 G 即 99.2%，此前 96.8% 是拿十进制 GB 当分母算错的（且那次的 vram_total 来自本机假服务）",
+    "nvidia-smi 在 GeekPro 可用（本机 gx10-85f3 才 NVML 掉线）：total 16311 MiB = 15.93 GiB，与 ComfyUI /system_stats 一致；已用 13738 MiB，仅余 2313 MiB",
+    "Windows 上 --query-compute-apps 的 used_memory 返回 [N/A] → 逐进程显存归因在 Windows 不可得，准入只能做 PID→进程名归因 + 总量差值，未知部分必须记 unobserved，不得折算成我方占用",
+    "卡上有外来图形进程（SodaMusic.exe、dwm.exe）→ 共享机归因不是可选功能；做生成前基线需先确认 used/free",
+    "ComfyUI-Manager 未安装（custom_nodes 仅 ComfyUI-GGUF@9ecc3c4，pip 无 comfyui-manager）→ Manager 路由 404 是「没装」而非「没开 flag」；B2 需 clone + --enable-manager 重启才能验，本次未做",
+    "git -C <node目录> rev-parse 会向上穿透到父仓库：__pycache__ 返回了 ComfyUI 自身的 commit。归因实现必须先判 .git 是否存在，否则会把 ComfyUI 的 commit 记成节点的 commit",
+    "ACE-Step 绑 --host 100.100.140.75（比 ComfyUI 的 0.0.0.0 收敛）；8090/8191/8390/8391/8395/9880 当前均未监听，方案里「8 个引擎端口」是可能端口清单而非实况"
+  ],
+  "probedAt": "2026-12-03T15:40:01",
+  "probedBy": "lead / curl+urllib from gx10-85f3",
+  "comfy_commit": "a20552b5efd844ddf4da9dce4f55e313333a9ef9",
+  "comfyui_path": "E:\\ComfyUI",
+  "launch_args": "main.py --listen 0.0.0.0 --port 8188 --preview-method none",
+  "frontend_package": "1.59.10",
+  "custom_nodes": {
+    "ComfyUI-GGUF": "9ecc3c4"
+  },
+  "manager_installed": false,
+  "nvidia_smi": {
+    "gpu": "RTX 5060 Ti",
+    "total_MiB": 16311,
+    "used_MiB": 13738,
+    "free_MiB": 2313,
+    "driver": "610.60"
+  },
+  "compute_apps": [
+    "SodaMusic.exe",
+    "dwm.exe",
+    "python(uvicorn ACE-Step :8190)",
+    "python(ComfyUI :8188)"
+  ],
+  "ace_step": {
+    "cmd": "venv\\Scripts\\python.exe -m uvicorn server:app --host 100.100.140.75 --port 8190",
+    "health": {
+      "service": "w-m-acestep",
+      "version": "1.0.0"
+    }
+  },
+  "ports_not_listening": [
+    8090,
+    8191,
+    8390,
+    8391,
+    8395,
+    9880
+  ]
+}

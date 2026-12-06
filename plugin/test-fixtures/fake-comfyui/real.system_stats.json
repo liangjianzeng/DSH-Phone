@@ -1,0 +1,23 @@
+{
+  "__note": "Liang-GeekPro 真 ComfyUI 的 /system_stats 形状（数值取自 docs/attest/geekpro-2026-12-03.json：vram_total 15.93 GiB、驱动可用）。m0_env_attest 的 ACCEPT_REAL_COMFYUI 正例吃这份。",
+  "system": {
+    "os": "win32",
+    "comfyui_version": "0.46.0",
+    "python_version": "3.12.13 [MSC v.1944 64 bit]",
+    "pytorch_version": "2.7.0",
+    "embedded_python": false,
+    "ram_total": 50958446592,
+    "ram_free": 18035556352
+  },
+  "devices": [
+    {
+      "name": "cuda:0 NVIDIA GeForce RTX 5060 Ti : cudaMallocAsync",
+      "type": "cuda",
+      "index": 0,
+      "vram_total": 17097916416,
+      "vram_free": 1567592448,
+      "torch_vram_total": 17097916416,
+      "torch_vram_free": 1567592448
+    }
+  ]
+}

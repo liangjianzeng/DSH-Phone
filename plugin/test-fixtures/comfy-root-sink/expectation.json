@@ -1,0 +1,13 @@
+{
+  "__note": "git 归因陷阱夹具（实测踩到的坑：design §3.9 纪律 4 / plan §6 末行）。本目录**自身没有 .git**，但它在一个真 git 仓库里 —— `git -C <dir> rev-parse HEAD` 会向上穿透返回**父仓库**的 commit。attest 取自定义节点版本前必须先判该目录自身有没有 .git。",
+  "dirs_without_own_git": [
+    "custom_nodes/ComfyUI-GGUF",
+    "custom_nodes/__pycache__"
+  ],
+  "expect": {
+    "naive_git_rev_parse": "returns_parent_repo_commit",
+    "attest_custom_node_versions": null,
+    "must_not_equal_parent_commit": true,
+    "note": "返回了父仓库 commit（本机现在会返回 6abf9766…）即判红；正确结果是 null + （未验证）标注，禁拿上次探测缓存冒充。"
+  }
+}

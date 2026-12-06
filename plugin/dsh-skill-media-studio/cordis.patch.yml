@@ -1,0 +1,9 @@
+# M2-05 · dsh-skill-media-studio 的挂载声明。
+# 只声明插件本体；skills 服务依赖在 lib/index.js 的 `export const inject` 里声明
+# （与 dsh-device-manager 同姿势：patch 不重复列 inject）。
+- insert:
+    - id: skill-media-studio
+      name: '@local/dsh-skill-media-studio'
+      config:
+        # 剧本资源根（绝对路径）。null = 用包内 assets/（随包发布，资源基址用包内文件——plan §9 style-packs 的纪律）。
+        assetRoot: null

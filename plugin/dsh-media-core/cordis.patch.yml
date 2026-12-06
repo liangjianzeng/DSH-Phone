@@ -1,0 +1,55 @@
+# dsh-media-core 的 loader patch（bundle 骨架 · M0-06）
+#
+# 口径：
+#   · `config.providers` 是**白名单**，不是依赖表 —— core 主动 `import()` 并注册（design-implementation.md
+#     §1.5 退路 ①）：插件自定义 Service 能否被别的 bundle `inject` 仍标（未验证），所以这里先落"由 core 持有
+#     加载权、provider 只导出对象"这一条能跑的路。名单为空 ⇒ 注册表为空 ⇒ `media_generate` 直接 BAD_SPEC
+#     报"无可用 provider"，**绝不悄悄换个后端顶上**（§2.10 无静默降级）。
+#   · 一切危险面默认关：`observationOnly` 的服务上一律 EGRESS_DENIED（§1.3），`allowRemoteSubmit` 默认 false。
+#   · 配额是"每会话"语义，落 `media_quota` 域（§2.6/§2.10），**不放插件级 Config** —— 这里只给护栏系数与
+#     并发上限这类"策略"，不给额度数字。
+- insert:
+    - id: media-core
+      name: '@local/dsh-media-core'
+      config:
+        # provider 白名单（包名数组）。空数组＝只注册工具面，不接任何后端。
+        providers: []
+        # fleet 台账里被标 observationOnly 的服务：只读，任何破坏性调用一律 EGRESS_DENIED。
+        observationOnlyServices: []
+        quota:
+          # 配额护栏系数：累计用量 > 会话配额 ×1.2 → 挂起调度 + 新提交直接 QUOTA（§2.10）。
+          # 已 in-flight 的 job 跑完当前这一个再停，**不做 hard cancel**。
+          pauseFactor: 1.2
+          # 每 provider 并发上限（ComfyUI 单实例内部串行，实例数＝并行度）。
+          maxConcurrentPerProvider: 1
+          # 同一条 run 的重放/失败回队是否再计一次配额。设计意图：防"永远失败也永远免费"，默认 true。
+          chargeFailedRerun: true
+        lease:
+          # 租约按时长档授予（§11/§2.6）：short ≤10 min → 10 min；long ≤2 h → 30 min；train → 60 min。
+          shortWallMsMax: 600000
+          longWallMsMax: 7200000
+        compute:
+          # 共享机悲观预留系数（peakMiB × safetyFactor）。
+          safetyFactor: 1.15
+          # grant 的 TTL（心跳断了的自动回收，防预留泄漏锁死卡）。
+          grantTtlMs: 300000
+          # 观测全不可用时的退化策略：互斥组 + maxConcurrent=1 串行，**绝不猜数**。
+          unobservedMaxConcurrent: 1
+        persist:
+          # CACHE_REPLAY：全节点 execution_cached 命中的提交不计一次生成（§2.7 / 主方案 §3.10）。
+          rejectCacheReplay: true
+          # provider 自报与 core 实测不符 → truth.mismatch[] + publish fail-closed（Q11）。
+          failClosedOnMismatch: true
+        jobs:
+          # ctx.jobs 的 controller 名（必须经 ctx.jobs 注册，直接调实例方法会落 global 层放行所有 owner）。
+          controllerName: media-core
+          # 注册表不执行 outputLimitBytes（Spike A 实测声明 200 B 返 300 B）⇒ 截断在我们呈现层做。
+          outputLimitBytes: 2048
+        webServer:
+          # 媒体路由：内容寻址长命中 + ETag=assetId。Range/206 要等 M1 前置实测（§2.8），实测不过只整取。
+          enabled: false
+          path: /media/objects/
+          supportsRange: false
+        telemetry:
+          # 遥测默认关闭，必须显式开启（M0-12）；导出列名一律物理量，禁结算类字段名。
+          enabled: false

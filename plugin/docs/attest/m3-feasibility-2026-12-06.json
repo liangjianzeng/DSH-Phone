@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-06T09:16:00+08:00",
+  "purpose": "M3 Day 0 可行性预评估：minimax h3 主路径 + LTX-2.5 辅路径活体真跑（用户 2026-12-06 裁决 v0.2：h3 主/LTX 辅、全部用盘上已有权重、零下载、不动 GeekPro）。本文件是 build-plan-m3.md §2 Q1–Q5 的实测落盘。",
+  "host": "gx10-85f3 (DGX Spark, GB10/121.6G 统一内存, aarch64, Ubuntu 24.04)",
+  "comfy": {
+    "endpoint": "http://127.0.0.1:8188",
+    "version": "0.45.0",
+    "commit": "1e719279f56558b2c6d5d2f2aa590b197559f1f6",
+    "listen": "127.0.0.1（比 ~/start_comfyui.sh 的 0.0.0.0 更紧，Day 0 只需回环；偏差如实记录）",
+    "manager": "comfyui-manager 4.2.2 (pip, V4 /v2 路由族)",
+    "customNodes": {
+      "ComfyUI-GGUF": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
+      "ComfyUI-LTXVideo": "ced6bad92b82f90028e1e1fd5a37527302550fc5"
+    },
+    "attestGate": "tools/accept/out/attest.m3-day0.http_127_0_0_1_8188.json → verdict ACCEPT_REAL_COMFYUI, pass=9 fail=0（2026-12-06T08:47Z）",
+    "vramState": "NORMAL_VRAM + DynamicVRAM enabled + async weight offloading (2 streams)",
+    "coexistence": "vLLM :8090 (Qwen4-35B-A3B-NVFP4, gpu-memory-utilization 0.42) 与 ACE-Step :8900 全程在跑，用户裁决共存；两跑均无 OOM、0 warn/error"
+  },
+  "discipline": {
+    "sourcePolicy": "measured=本机真跑落盘；inferred=按体积/公式推断，不得当实测引用（§6.1）。本文件所有数字均为 measured，推断项在 openQuestions 显式列出。",
+    "memoryBudget": "用户 2026-12-06 约束：vLLM 必用（不动）；系统内存已占 ~70G，多模态预算 ~50G；量化纪律 NVFP4 > int8 > fp8，fp16/bf16 仅小模型可考虑，否则权重压垮流程。",
+    "noFake": "零替身、零 CACHE_REPLAY 冒充（LTX 跑仅 RandomNoise 节点命中确定性缓存，采样节点全部真跑）、零低配降级冒充；跑不动应报 infeasible——本次两跑均成功，未触发。"
+  },
+  "Q1_h3_fl2va": {
+    "verdict": "PASS（h3 主路径在 DGX 真跑成立，vLLM 共存下无 OOM）",
+    "source": "measured",
+    "promptId": "14ddd28b-1812-4218-aa93-1eb0e8bde299",
+    "wallMs": 167410,
+    "wallMsSource": "ComfyUI 官方日志 'Prompt executed in 167.41 seconds'（comfyui-8188.log）",
+    "config": {
+      "canvas": "832×480（~0.4MP，对齐官方模板 ResolutionSelector 0.4MP 档；比模板默认 1344×768 轻，适配 50G 预算）",
+      "frames": 39,
+      "fps": 24,
+      "durationS": 1.625,
+      "steps": 4,
+      "scheduler": "simple",
+      "sampler": "res_multistep",
+      "denoise": 1,
+      "lora": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16 @1.0（官方默认链自带）",
+      "seed": 42,
+      "graphNote": "官方模板 video_minimax_h3_t2v 子图的忠实最小复刻：UNETLoader→LoraLoaderModelOnly→MiniMaxH3ImageToVideo→BasicGuider/BasicScheduler/KSamplerSelect/RandomNoise→SamplerCustomAdvanced→VAEDecode+VAEDecodeAudio→CreateVideo→SaveVideo"
+    },
+    "weights": {
+      "unet": { "file": "minimax_h3_fl2va_pruned_int8_convrot.safetensors", "bytes": 20970379616, "quant": "int8_convrot", "stagedMB": 19995, "nvfp4OnDisk": false },
+      "te": { "file": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "bytes": 15687142551, "quant": "NVFP4-AWQ", "stagedMB": 14956 },
+      "videoVae": { "file": "minimax_h3_video_vae_fp16.safetensors", "bytes": 5207808496, "quant": "fp16", "stagedMB": 4965, "deviation": "官方模板用 minimax_h3_video_vae_int8_convrot，盘上无此文件（2026-12-06 find 核实），用 fp16 顶替——fp16 纪律偏差项，见 quantizationAudit" },
+      "audioVae": { "file": "minimax_h3_audio_vae_fp32.safetensors", "bytes": 605254808, "quant": "fp32", "stagedMB": 576, "note": "0.6G 小模型，fp32 在纪律允许范围" },
+      "lora": { "file": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", "bytes": 1956193000 }
+    },
+    "memory": {
+      "poolPeakGiB": 114.7,
+      "poolTotalGiB": 121.6,
+      "measurement": "/system_stats 5s 轮询 vram_free 取峰值（含 vLLM/ACE-Step/OS 常驻）",
+      "h3StagedTotalMB": 35492,
+      "h3OwnIncrement": "不可单独剥离（NVML 掉线，无 nvidia-smi 曲线）→ 激活峰值 unobserved；Staged 权重总量 35.5G < 50G 预算，async offload 流式装载是成立机制"
+    },
+    "artifact": {
+      "file": "output/m3_day0/h3_t2v_min_00001_.mp4",
+      "bytes": 681308,
+      "sha256": "86a9179d765f1597d736c1abaa4cc20d248ef8f67b8362bcd57ed6a5553edd23",
+      "magic": "ftyp isom（合法 mp4）",
+      "streams": "h264 832×480@24fps 1.625s + aac 32000Hz stereo 1.625s（音画等长）"
+    },
+    "errors": 0
+  },
+  "Q2_comparison": {
+    "source": "measured",
+    "sameMachineAnchor": "qwen-image GGUF 默认图 512² 单图 ~45s（gen-dgx-2026-12-05.json elapsed≈45 + 同一日志文件 'Prompt executed in 45.62 seconds'，早于今日两跑）",
+    "todayRuns": { "h3_video_0.4MP_1.6s_4steps": 167.41, "ltx_video_0.26MP_2.0s_8steps": 136.15 },
+    "caveat": "任务型不同（图像 vs 视频、帧数/步数/分辨率各异），本对照只作『同机能力锚』，不得据此下速度优劣结论（§6.1：没有对照的数字对机器选型没用——对照已给，结论不越界）"
+  },
+  "Q3_ltx25_nvfp4": {
+    "verdict": "PASS（LTX-2.5 nvfp4 辅路径镜级真跑成立）",
+    "source": "measured",
+    "promptId": "e93836ab-bcc8-402f-8871-c282565a5a63",
+    "wallMs": 136150,
+    "wallMsSource": "ComfyUI 官方日志 'Prompt executed in 136.15 seconds'",
+    "config": {
+      "canvas": "512×512",
+      "frames": 49,
+      "fps": 24,
+      "durationS": 2.0417,
+      "sigmas": "1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0（官方模板基阶段 9-sigma）",
+      "sampler": "euler_ancestral",
+      "guider": "LTXVDualCFGGuider video_cfg=1 audio_cfg=1",
+      "seed": 42,
+      "stages": "单阶段（官方模板的第二阶段 latent upscale 未纳入——Day 0 只验可行性，超分留 M3 presets）"
+    },
+    "weights": {
+      "unet": { "file": "ltx-2.5-22b-distilled-transformer-nvfp4.safetensors", "bytes": 18721548408, "quant": "NVFP4", "stagedMB": 17831, "note": "按用户量化纪律从模板默认 int8 切到盘上 NVFP4 版——NVFP4 优先实证成立" },
+      "te": { "file": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors", "bytes": 15372969374, "quant": "int8_convrot", "stagedMB": 14612, "nvfp4OnDisk": false },
+      "videoVae": { "file": "ltx-2.5-video-vae-bf16.safetensors", "bytes": 1472223346, "quant": "bf16", "note": "1.4G 小模型，bf16 在纪律允许范围" },
+      "audioVae": { "file": "ltx-2.5-audio-vae-bf16.safetensors", "bytes": 364866540, "quant": "bf16" }
+    },
+    "memory": {
+      "poolPeakGiB": 116.1,
+      "poolTotalGiB": 121.6,
+      "ltxStagedTotalMB": 32443,
+      "h3OwnIncrement": "同上，不可单独剥离 → unobserved；Staged 32.4G < 50G 预算"
+    },
+    "artifact": {
+      "file": "output/m3_day0/ltx25_t2v_nvfp4_min_00001_.mp4",
+      "bytes": 412688,
+      "sha256": "8902584ca256e49e68442611f755ed614f5d735e6db4acbc2d71165d996fe085",
+      "magic": "ftyp isom（合法 mp4）",
+      "streams": "h264 512×512@24fps 2.0417s + aac 48000Hz stereo 1.93s",
+      "deviation": "音轨 1.93s 比视频 2.04s 短 ~0.11s（模型行为，如实记录；compose 拼接时按视频轨时长对齐）"
+    },
+    "cacheNote": "execution_cached 仅命中节点 14（RandomNoise seed=42，与 h3 图共享确定性缓存）；采样/解码/保存节点全部真跑，非 CACHE_REPLAY",
+    "errors": 0
+  },
+  "Q4_ffmpeg": {
+    "verdict": "PASS（B4 门禁『真编一段 wav→mp3 才算在』成立，四动作全过）",
+    "source": "measured",
+    "version": "ffmpeg 6.1.1-3ubuntu5+esm15 / ffprobe 同版（/usr/bin）",
+    "actions": {
+      "wav_to_mp3": "sine 440Hz 3s → tone.mp3 73395B，libmp3lame 192k，时长 3.03s ✓",
+      "concat": "两段 2s testsrc 视频（h264+aac）concat demuxer -c copy → 4.023s ✓",
+      "srt_mux": "srt → mov_text 字幕流挂上 mp4，三流（h264/aac/mov_text）✓",
+      "frame_extraction": "4.02s 视频 fps=1 抽帧 → 4 张 png（320×240 RGB），== ceil(durationMs/interval) 公式吻合 ✓"
+    },
+    "artifacts_sha256": {
+      "tone.mp3": "6bb2f4c6b89fa387b24e006f15f1dd6be3527af243b4b1f755c68c4df1e6a77f",
+      "concat.mp4": "9336243d0eb206f04d20c7096cbb5d1f7d6564837c9023afb281ff8f9477003a",
+      "with_sub.mp4": "100b4e90fb266c89227a76472589f15b925d06193ce189070701bb370eba368e"
+    },
+    "note": "临时目录已按纪律清理；产物 sha256 留档供复现核对"
+  },
+  "Q5_native_audio": {
+    "verdict": "PASS（两引擎产物均原生带音轨 → compose 的 BGM 路线首选『逐镜原生 + 跨镜对齐』，ACE-Step 混音为备选）",
+    "source": "measured",
+    "h3_fl2va": "aac 32000Hz stereo，音画等长 1.625s（audio VAE fp32 在盘 ⇒ 原生音轨成立）",
+    "ltx25": "aac 48000Hz stereo 1.93s（视频 2.04s，音轨略短 ~0.11s，如实记录）"
+  },
+  "quantizationAudit": {
+    "discipline": "NVFP4 > int8 > fp8；fp16/bf16 仅小模型（用户 2026-12-06）",
+    "h3": {
+      "unet": "int8_convrot——盘上无 NVFP4 变体（2026-12-06 find 全盘核实：仅 TE 是 nvfp4_awq），int8 已是盘上最高档 ✓",
+      "te": "NVFP4-AWQ ✓ 最高档",
+      "audioVae": "fp32，0.6G 小模型 ✓",
+      "videoVae": "fp16，5.2G——✗ 偏差项：模板原配 int8_convrot 版盘上缺失；fp16 5.2G 不算『小模型』，但实测在 50G 预算内成立（Staged 流式）。若要严格合纪律，后续可下载 int8 版省 ~2.6G（非 Day 0 必需）"
+    },
+    "ltx": {
+      "unet": "NVFP4 ✓（按纪律从模板默认 int8 切换，实证可跑）",
+      "te": "int8_convrot——盘上无 NVFP4 变体 ✓ 盘上最高档",
+      "videoVae": "bf16，1.4G 小模型 ✓",
+      "audioVae": "bf16，0.35G ✓"
+    },
+    "memoryVerdict": "两跑 Staged 权重总量（h3 35.5G / LTX 32.4G）均 < 50G 多模态预算，vLLM 全程共存无 OOM——用户的内存口径在实测下成立"
+  },
+  "deviations": [
+    "h3 video VAE 用 fp16（模板原配 int8_convrot 盘上缺失）——量化纪律偏差项，实测成立，留档",
+    "LTX 音轨比视频短 ~0.11s——模型行为，compose 按视频轨对齐",
+    "ComfyUI 以 --listen 127.0.0.1 启动（脚本原配 0.0.0.0）——Day 0 只需回环，安全收紧",
+    "h3 跑画布 832×480（模板默认 1344×768）——为适配 50G 预算降档，属技术档位调整，用户选定维度未动"
+  ],
+  "openQuestions": [
+    "h3/LTX 各自显存增量不可剥离（NVML 掉线）→ M1-08 准入按 unobserved 四级降级是唯一口径；激活峰值 unobserved，不得拿池峰值冒充单模型峰值",
+    "h3 video VAE int8 版盘上缺失——是否补下载（省 ~2.6G）留用户裁决，非阻塞",
+    "LTX nvfp4 vs int8 同配置对照未跑（2026-12-05 的 int8 实测是 17 帧图像验证路径，非镜级，不可直接比）——M3-01a 构图定稿前如需对照，补跑 int8 镜像配置（半天内）",
+    "h3 训练范围 ~124–362 帧（节点 tooltip，source=inferred 自节点文档），本次 39 帧在『支持但训练范围外』档——镜级默认时长定档（M3-01a）前建议补一次 124 帧跑验证训练范围内表现"
+  ]
+}

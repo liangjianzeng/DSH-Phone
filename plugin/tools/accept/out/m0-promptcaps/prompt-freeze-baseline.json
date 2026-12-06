@@ -1,0 +1,68 @@
+{
+  "case": "prompt-freeze",
+  "criteria": "docs/design-implementation.md M0-10：连续 10 轮文本零变化；文本变化却未更新基线 → 判红（风险 11）",
+  "rounds": 10,
+  "generatedAt": "2026-12-05T18:47:15.927Z",
+  "generatedBy": "node tools/accept/m0_promptcaps.mjs --case prompt-freeze --update-baseline",
+  "generator": {
+    "node": "v25.2.0",
+    "platform": "linux"
+  },
+  "promptSha256": "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
+  "promptBytes": 703,
+  "promptText": "## 媒体生成（dsh-media-core）\n- comfyui · image/qwen-image-2.1-turbo-gguf-q5km：modes=t2i，maxRefs=0，maxVariants=4，watch=poll，cancel=soft|hard，vram=7807MiB/59451ms\n- dsh-media-provider-music · music/acestep-v15-turbo：modes=n/a，maxRefs=0，maxVariants=1，watch=poll，cancel=hard(默认)，vram=未观测\n- dsh-media-provider-cloud:direct · image/fixture-image-1：modes=t2i，maxRefs=0，maxVariants=4，watch=none，cancel=hard(默认)，vram=未观测\n- 显存准入：unobserved（退化串行，不猜数）\n纪律：出网/第三方费用/删模型/起服务四类动作走确认票；不静默降级、不换后端、不静默丢参数；未观测的量报 null 不报 0。",
+  "roundHashes": [
+    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
+    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
+    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
+    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
+    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
+    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
+    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
+    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
+    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
+    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765"
+  ],
+  "section": {
+    "name": "media-core",
+    "order": 720,
+    "interpolate": false
+  },
+  "registryKeys": [
+    "comfyui",
+    "dsh-media-provider-music",
+    "dsh-media-provider-cloud:direct"
+  ],
+  "provenance": {
+    "files": {
+      "dsh-media-core/src/index.mjs": {
+        "sha256": "3cece4dfc21dcb4b6e9e762cbbc04d17667dea452748016f0c0dd24f03220ecf",
+        "bytes": 20728
+      },
+      "dsh-media-core/src/core/kernel.mjs": {
+        "sha256": "025241a93b80728172d44fdbb7eac87060c06db86e8c6a1c0e08c14d98c6d5a5",
+        "bytes": 31242
+      },
+      "dsh-media-core/src/core/admission.mjs": {
+        "sha256": "ccc9c14f5f82b076c4a97b8df5350368affaee22cc05f53cd9e8e0f13386e054",
+        "bytes": 16740
+      },
+      "dsh-media-core/src/providers/comfyui/provider.mjs": {
+        "sha256": "f556a6ac164eaf486d614f21673350a3cf2d7e76b980f44eba21ecd56e9fbf41",
+        "bytes": 69267
+      },
+      "dsh-media-core/src/providers/music/provider.mjs": {
+        "sha256": "949165ce10bf1f252df22d7cb68bddb7934fff6b7a1f89449dccbfa727462951",
+        "bytes": 32424
+      },
+      "dsh-media-core/src/providers/cloud-provider.mjs": {
+        "sha256": "aa095de1c1e890cc111880e6916c26a7aeb8a56c330a98aab8d230a83a39bfca",
+        "bytes": 25906
+      },
+      "dsh-media-core/src/providers/capabilities.mjs": {
+        "sha256": "ee92631dd8bea14144de1695fb210403b2437385e6d965e46c29bed7fd50309f",
+        "bytes": 4538
+      }
+    }
+  }
+}

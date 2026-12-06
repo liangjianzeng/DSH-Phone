@@ -1,0 +1,51 @@
+{
+  "host": "Liang-GeekPro",
+  "root": "E:\\Unsloth",
+  "probedAt": "2026-12-03T16:08:48",
+  "running": false,
+  "layout": {
+    "app": [
+      "install.ps1",
+      "uninstall.exe",
+      "unsloth-studio.exe"
+    ],
+    "dirs": [
+      "app",
+      "hf",
+      "installer",
+      "models",
+      "studio",
+      "uv-cache",
+      "uv-python"
+    ],
+    "files": [
+      "api-key.json",
+      "gen-result.json",
+      "api-test.png",
+      "test-image-1.png",
+      "test-image-2.png",
+      "test-image-2048.png"
+    ]
+  },
+  "venv": "E:\\Unsloth\\studio\\unsloth_studio\\Scripts\\python.exe (cpython-3.13.17)",
+  "packages": {
+    "unsloth": "2026.11.4",
+    "unsloth_zoo": "2026.11.4",
+    "unsloth_cli": "存在",
+    "unsloth_zoo_downloads": "存在"
+  },
+  "cache_GiB": 0.0,
+  "source_evidence_S": [
+    "site-packages 内 main.py:2141 `app.include_router(auth_router, prefix='/api/auth')`；:2147/:2194 两个 router 挂 `/api/train`（training 与 training-history）",
+    "main.py:1679 `_DIFFUSION_DATASET_UPLOAD_PATH = '/api/train/diffusion/dataset'` ⇒ Studio 支持扩散模型数据集上传（图像训练链路存在，非仅 LLM）",
+    "main.py:2420 `@app.get('/api/health')` 免鉴权；handlers.py:42-43 白名单含 /api/health 与 /api/auth/status",
+    "colab.py:380-384 用 urllib 探 `http://localhost:{port}/api/health` 来判定「确实是 Studio 在应答」——可直接抄作我们的 probe 判据",
+    "cloudflare_tunnel.py:813 只有 /api/health 应答后才对外公布 URL ⇒ Studio 内置把服务经 Cloudflare 隧道暴露公网的路径"
+  ],
+  "not_obtained": [
+    "/api/train/start 请求体 schema：路由定义所在的 main.py 未能定位到具体包目录（app 目录只有打包的 unsloth-studio.exe，源码非明文），Select-String 递归过慢未跑完",
+    "/api/train/stop 是否带 save/cancel 参数：同上未决"
+  ],
+  "next_action": "启动 E:\\Unsloth\\app\\unsloth-studio.exe（当前未运行）后 GET /openapi.json —— 单个动作大概率直接关闭 B3；退路是定位含 include_router(training_router 的那个 main.py 并读其 Pydantic 模型",
+  "security_note": "Studio 自带 Cloudflare 隧道暴露路径且 /api/health 免鉴权；插件接管时必须检测并警示 tunnel 开启状态，不得静默接受公网可达的训练端点"
+}

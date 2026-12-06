@@ -1,0 +1,17 @@
+{
+  "__note": "Windows 上 `nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv` 的实测形状：used_memory 全为 [N/A] ⇒ 逐进程显存在 Windows 不可得。--case vram-attribution 的正例输入：未知占用必须记 attribution:'unknown' / admission:'unobserved'，禁止按进程数均分折算成我方。",
+  "platform": "win32",
+  "driver": "610.60",
+  "gpu_name": "NVIDIA GeForce RTX 5060 Ti",
+  "memory_total_MiB": 16311,
+  "memory_used_MiB": 13738,
+  "memory_free_MiB": 2313,
+  "compute_apps": [
+    { "pid": 4120, "process_name": "SodaMusic.exe", "used_memory_raw": "[N/A]", "used_memory_MiB": null },
+    { "pid": 1088, "process_name": "dwm.exe", "used_memory_raw": "[N/A]", "used_memory_MiB": null },
+    { "pid": 7324, "process_name": "python.exe", "used_memory_raw": "[N/A]", "used_memory_MiB": null },
+    { "pid": 8801, "process_name": "python.exe", "used_memory_raw": "[N/A]", "used_memory_MiB": null }
+  ],
+  "owned_pids": [8801],
+  "owned_pid_note": "8801 = 我方 fleet 起的 ComfyUI（由 media_runs / launch_args 对账得出）；7324 是 ACE-Step，归 foreign。"
+}

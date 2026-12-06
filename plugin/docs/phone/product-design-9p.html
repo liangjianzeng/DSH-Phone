@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0f1114" media="(prefers-color-scheme: dark)">
+<title>DSH 多模态生成 · 产品设计方案（9 屏）</title>
+<style>
+:root{--bg:#0f1114;--fg:#e9eaec;--mu:#9aa1ab;--cd:#171a1f;--cd2:#1d2127;--ln:#282d34;--ac:#5b8cff;
+--ok:#38c172;--wr:#f0a63a;--bd:#ef5a6f;--sb:rgba(255,255,255,.06)}
+@media (prefers-color-scheme:light){:root{--bg:#f5f6f8;--fg:#16181c;--mu:#5f6773;--cd:#fff;--cd2:#f0f2f5;
+--ln:#e2e5ea;--sb:rgba(0,0,0,.04)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);overflow-x:clip;
+font:15.5px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+#bar{position:fixed;top:0;left:0;height:2px;width:0;background:var(--ac);z-index:60;transition:width .12s linear}
+.deck{scroll-snap-type:y mandatory;overflow-y:auto;height:100dvh}
+.deck.long{scroll-snap-type:none;height:auto}
+.pg{position:relative;scroll-snap-align:start;min-height:100dvh;max-width:468px;margin:0 auto;
+padding:16px 16px 74px;display:flex;flex-direction:column;border-bottom:1px solid var(--ln)}
+.deck.long .pg{min-height:0;padding:20px 16px 26px}
+.pg::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:.55;
+background:radial-gradient(120% 46% at 12% -4%,var(--ac) 0,transparent 62%);mix-blend-mode:screen}
+@media (prefers-color-scheme:light){.pg::before{opacity:.14}}
+.pg>*{position:relative;z-index:1}
+.ph-h{display:flex;align-items:center;gap:10px;margin:6px 0 2px}
+.ph-badge{font:700 13px/1 ui-monospace,Menlo,monospace;letter-spacing:.04em;background:var(--ac);color:#fff;
+padding:7px 9px;border-radius:11px;flex:none}
+.ph-badge s{opacity:.65;font-weight:500;margin-left:2px;text-decoration:none}
+.ph-ic{width:34px;height:34px;flex:none;border-radius:11px;background:var(--sb);display:grid;place-items:center;color:var(--ac)}
+.ph-ic svg{width:19px;height:19px}
+.ph-tx em{font:600 10.5px/1 ui-monospace,Menlo,monospace;color:var(--mu);letter-spacing:.14em;text-transform:uppercase}
+.ph-tx h2{margin:5px 0 0;font-size:20px;line-height:1.3;letter-spacing:-.2px}
+.lede{margin:9px 0 14px;color:var(--mu);font-size:14.5px}
+.body{flex:1;display:flex;flex-direction:column;gap:15px}
+.ph-f{margin-top:16px;padding-top:9px 56px 9px 0;border-top:1px dashed var(--ln);display:flex;justify-content:space-between;
+font-size:11px;color:var(--mu)}
+/* 统计块 */
+.stt{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.st-c{background:var(--cd);border:1px solid var(--ln);border-radius:16px;padding:11px 12px}
+.st-c b{display:block;font:700 24px/1.15 ui-monospace,Menlo,monospace;letter-spacing:-.5px;color:var(--ac)}
+.st-c span{display:block;font-size:12.5px;color:var(--mu);margin-top:3px}
+.st-c i{display:block;font-size:11px;color:var(--mu);font-style:normal;margin-top:4px}
+.st-c.ok b{color:var(--ok)}.st-c.wr b{color:var(--wr)}.st-c.bd b{color:var(--bd)}
+/* 列表卡 */
+.lst{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.lst.c2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.lst li{background:var(--cd);border:1px solid var(--ln);border-left:3px solid var(--ac);border-radius:12px;padding:10px 12px}
+.lst.c2 li{padding:9px 10px}
+.lst li>b{font-size:14.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lst li p{margin:4px 0 0;font-size:13px;color:var(--mu);line-height:1.6}
+.tg{font:600 10.5px/1.7 ui-monospace,Menlo,monospace;font-style:normal;padding:1px 6px;border-radius:6px;
+background:var(--sb);color:var(--mu)}
+.tg.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 16%,transparent)}
+.tg.wr{color:var(--wr);background:color-mix(in srgb,var(--wr) 16%,transparent)}
+.tg.bd{color:var(--bd);background:color-mix(in srgb,var(--bd) 16%,transparent)}
+/* 筹码 */
+.chp{display:flex;flex-wrap:wrap;gap:6px}
+.chp i{font-style:normal;font-size:12.5px;padding:5px 10px;border-radius:999px;background:var(--cd);
+border:1px solid var(--ln);color:var(--fg)}
+.chp.ok i{border-color:color-mix(in srgb,var(--ok) 40%,var(--ln))}
+.chp.bd i{border-color:color-mix(in srgb,var(--bd) 40%,var(--ln))}
+/* 做/不做 */
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.v{border-radius:14px;padding:10px 12px;border:1px solid var(--ln);background:var(--cd)}
+.v h5{margin:0 0 6px;font-size:13px;letter-spacing:.02em}
+.v.yes h5{color:var(--ok)}.v.no h5{color:var(--bd)}
+.v ul{margin:0;padding-left:1.1em;font-size:12.8px;color:var(--mu);line-height:1.65}
+.v li{margin:4px 0}
+/* 表 */
+.tw{border:1px solid var(--ln);border-radius:14px;overflow-x:auto;background:var(--cd)}
+.tw table{border-collapse:collapse;width:100%;font-size:12.8px}
+.tw th,.tw td{padding:8px 9px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:top}
+.tw th{background:var(--cd2);font-size:11.5px;color:var(--mu);white-space:nowrap}
+.tw td.k{font-weight:700;white-space:nowrap}
+.tw tr:last-child td{border-bottom:0}
+/* 铁律 / 清单 / 来源 */
+.iron{margin:0;padding:12px 14px;border-radius:14px;background:linear-gradient(180deg,var(--cd2),var(--cd));
+border:1px solid var(--ln);border-left:4px solid var(--wr)}
+.iron>span{font:700 10.5px/1 ui-monospace,Menlo,monospace;color:var(--wr);letter-spacing:.16em}
+.iron p{margin:7px 0 0;font-size:14px;line-height:1.7}
+.iron cite{display:block;margin-top:6px;font-size:11.5px;color:var(--mu);font-style:normal}
+.ck{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ck li{display:flex;gap:8px;font-size:13.2px;align-items:flex-start}
+.ck i{color:var(--ok);font-style:normal;font-weight:700;flex:none}
+.ck s{text-decoration:none}
+.src{margin:0;font-size:11.5px;color:var(--mu);line-height:1.65;padding-left:10px;border-left:2px solid var(--ln)}
+b{font-weight:700}c{font-family:ui-monospace,Menlo,monospace;font-size:.87em;background:var(--sb);padding:.08em .3em;border-radius:5px}
+/* 图形 */
+.fig{width:100%;height:auto;display:block;background:var(--cd);border:1px solid var(--ln);border-radius:14px;padding:6px}
+.fig text{font-family:inherit}
+.fig .axis{stroke:var(--ln);stroke-width:1}
+.fig .curve{fill:none;stroke:var(--ac);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.fig .dot{fill:var(--cd)}.fig .dot.p{stroke:var(--ok)}.fig .dot.z{stroke:var(--mu)}.fig .dot.n{stroke:var(--bd)}
+.fig .dot{stroke-width:2.2}
+.fig .st{fill:var(--mu);font-size:8.5px;text-anchor:middle;letter-spacing:.08em}
+.fig .lb{fill:var(--fg);font-size:11.5px;font-weight:600;text-anchor:middle}
+.fig .sb{fill:var(--mu);font-size:9px;text-anchor:middle;letter-spacing:0}
+.fig .ideal{fill:var(--ac);opacity:.10}
+.fig .ax{fill:var(--mu);font-size:10.5px;text-anchor:start}
+.fig .ax.e{text-anchor:end}
+.fig .q circle{fill:var(--sb);stroke:var(--mu);stroke-width:1.4}
+.fig .q.hi circle{fill:color-mix(in srgb,var(--ac) 26%,transparent);stroke:var(--ac);stroke-width:2}
+.fig .ql{fill:var(--fg);font-size:11px;text-anchor:middle;font-weight:600}
+.fig .bub circle{fill:color-mix(in srgb,var(--ac) 20%,transparent);stroke:var(--ac);stroke-width:1.4}
+.fig .bub.p1 circle{fill:color-mix(in srgb,var(--ok) 22%,transparent);stroke:var(--ok)}
+.fig .bub.p2 circle{fill:var(--sb);stroke:var(--mu)}
+.fig .bl{fill:var(--fg);font-size:11px;text-anchor:middle;font-weight:600}
+/* 时间轴 */
+.tl{display:flex;flex-direction:column;gap:7px;position:relative;padding-left:12px}
+.tl::before{content:'';position:absolute;left:3px;top:6px;bottom:6px;width:2px;background:var(--ln)}
+.tl-i{position:relative;background:var(--cd);border:1px solid var(--ln);border-radius:12px;padding:9px 11px}
+.tl-i::before{content:'';position:absolute;left:-11px;top:14px;width:8px;height:8px;border-radius:50%;
+background:var(--ac);box-shadow:0 0 0 3px var(--bg)}
+.tl-i.p2::before{background:var(--mu)}.tl-i.wr::before{background:var(--wr)}
+.tl-m{font:700 11px/1 ui-monospace,Menlo,monospace;color:var(--ac);letter-spacing:.1em}
+.tl-t{font-size:14px;font-weight:700;margin:4px 0 2px}
+.tl-d{font-size:12.5px;color:var(--mu);line-height:1.6}
+/* 风险矩阵 */
+.mxg{display:grid;gap:5px}
+.mx{border-radius:10px;min-height:56px;padding:6px 7px;font-size:11.5px;background:var(--cd);border:1px solid var(--ln)}
+.mx.mh{background:none;border:0;color:var(--mu);font-size:11px;min-height:0;display:flex;align-items:flex-end;font-weight:600}
+.mx.lv0{background:color-mix(in srgb,var(--ok) 14%,var(--cd))}
+.mx.lv1{background:color-mix(in srgb,var(--ok) 22%,var(--cd))}
+.mx.lv2{background:color-mix(in srgb,var(--wr) 20%,var(--cd))}
+.mx.lv3{background:color-mix(in srgb,var(--wr) 32%,var(--cd))}
+.mx.lv4{background:color-mix(in srgb,var(--bd) 28%,var(--cd))}
+.mx span{display:flex;flex-direction:column;gap:3px}
+.mx i{font-style:normal;font-weight:600}
+.mx i+i::before{content:''}
+/* 成本堆叠 */
+.stk{display:flex;height:38px;border-radius:12px;overflow:hidden;border:1px solid var(--ln)}
+.stk .sg{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;color:#fff;
+font-size:10.5px;white-space:nowrap;overflow:hidden;padding:0 4px}
+.stk .sg b{font-family:ui-monospace,Menlo,monospace;opacity:.85;font-weight:600}
+.stk .sg.t0{background:#3b6ef5}.stk .sg.t1{background:#7b5cf0}.stk .sg.t2{background:#0f9d8f}
+.stk .sg.t3{background:#d98c2b}.stk .sg.t4{background:#c4506a}
+.stk-lg{display:flex;flex-wrap:wrap;gap:9px;margin-top:7px}
+.stk-lg i{font-style:normal;font-size:11.5px;color:var(--mu);display:flex;align-items:center;gap:5px}
+.stk-lg i::before{content:'';width:9px;height:9px;border-radius:3px;background:var(--mu)}
+.stk-lg i.t0::before{background:#3b6ef5}.stk-lg i.t1::before{background:#7b5cf0}.stk-lg i.t2::before{background:#0f9d8f}
+.stk-lg i.t3::before{background:#d98c2b}.stk-lg i.t4::before{background:#c4506a}
+/* 水位 */
+.gau{display:flex;flex-direction:column;gap:9px}
+.gh{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px}
+.gh b{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:var(--mu);font-weight:600}
+.gbar{height:9px;border-radius:999px;background:var(--sb);overflow:hidden}
+.gbar i{display:block;height:100%;border-radius:999px;background:var(--ac)}
+.gbar i.wr{background:var(--wr)}.gbar i.bd{background:var(--bd)}.gbar i.ok{background:var(--ok)}
+/* 横条 */
+.barr{display:flex;flex-direction:column;gap:7px}
+.brw{display:grid;grid-template-columns:1fr 2.1fr 46px;gap:8px;align-items:center}
+.brl{font-size:12.8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brt{height:10px;border-radius:999px;background:var(--sb);overflow:hidden}
+.brt i{display:block;height:100%;border-radius:999px;background:var(--ac)}
+.brt i.ok{background:var(--ok)}.brt i.wr{background:var(--wr)}.brt i.p2{background:var(--mu)}
+.brv{font:600 11.5px/1 ui-monospace,Menlo,monospace;color:var(--mu);text-align:right}
+/* 手机线框 */
+.wires{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
+.ph{margin:0;flex:none;width:158px;scroll-snap-align:start}
+.frame{border:2px solid var(--ln);border-radius:22px;padding:4px;background:var(--cd2)}
+.screen{background:var(--bg);border-radius:18px;padding:7px;display:flex;flex-direction:column;gap:6px;min-height:288px}
+.ph figcaption{font-size:11px;color:var(--mu);margin-top:6px;line-height:1.5}
+.ph figcaption b{display:block;font-size:12.5px;color:var(--fg);margin-bottom:2px}
+.u-st{display:flex;justify-content:space-between;font:600 8.5px/1 ui-monospace,Menlo,monospace;color:var(--mu)}
+.u-dots{display:flex;gap:2px}.u-dots i{width:5px;height:5px;border-radius:50%;background:var(--ln)}
+.u-nav{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700}
+.u-nav i{font-style:normal;color:var(--mu);border:1px solid var(--ln);border-radius:6px;padding:0 4px;font-size:9px}
+.u-card{background:var(--cd);border:1px solid var(--ln);border-radius:10px;padding:7px}
+.u-ct{font-size:10.5px;font-weight:700;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.u-cd{font-size:9px;color:var(--mu);margin-top:3px;line-height:1.45}
+.u-rw{display:flex;justify-content:space-between;font-size:9px;color:var(--mu);margin-top:4px;
+border-top:1px dashed var(--ln);padding-top:3px}
+.u-rw b{color:var(--fg);font-family:ui-monospace,Menlo,monospace;font-weight:600}
+.u-g{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.u-g.g4{grid-template-columns:repeat(2,1fr)}
+.u-g i{aspect-ratio:1;border-radius:7px;background:var(--sb);border:1px solid var(--ln);position:relative}
+.u-g i.sel{border:2px solid var(--ac);background:color-mix(in srgb,var(--ac) 22%,transparent)}
+.u-g i s{position:absolute;left:3px;bottom:2px;font-size:7.5px;color:var(--mu);text-decoration:none}
+.u-p{position:relative;height:16px;border-radius:8px;background:var(--sb);overflow:hidden}
+.u-p i{position:absolute;inset:0 auto 0 0;background:var(--ac);border-radius:8px}
+.u-p s{position:absolute;inset:0;display:grid;place-items:center;font-size:8.5px;color:#fff;text-decoration:none}
+.u-b{display:flex;gap:4px;flex-wrap:wrap}
+.u-b i{font-style:normal;font-size:9px;padding:4px 6px;border-radius:8px;background:var(--cd);
+border:1px solid var(--ln);color:var(--fg)}
+.u-b i.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+.u-b i.gh{background:none;color:var(--mu)}
+.u-row{display:flex;justify-content:space-between;font-size:9.5px;background:var(--cd);border:1px solid var(--ln);
+border-radius:8px;padding:5px 6px}
+.u-row b{font-family:ui-monospace,Menlo,monospace;font-weight:600}
+.u-row b.ok{color:var(--ok)}.u-row b.wr{color:var(--wr)}.u-row b.bd{color:var(--bd)}
+.u-c{display:flex;gap:3px;flex-wrap:wrap}
+.u-c i{font-style:normal;font-size:8.5px;padding:2px 5px;border-radius:999px;background:var(--sb);color:var(--mu)}
+.u-l{display:flex;align-items:center;gap:5px;font-size:9.5px;background:var(--cd);border:1px solid var(--ln);
+border-radius:8px;padding:5px 6px}
+.u-l i{width:7px;height:7px;border-radius:50%;background:var(--mu);flex:none}
+.u-l i.ok{background:var(--ok);box-shadow:0 0 0 2px color-mix(in srgb,var(--ok) 30%,transparent)}
+.u-l i.wr{background:var(--wr);box-shadow:0 0 0 2px color-mix(in srgb,var(--wr) 30%,transparent)}
+.u-l i.off{background:var(--mu)}
+.u-l span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u-l b{font-family:ui-monospace,Menlo,monospace;font-size:8.5px;color:var(--mu)}
+.u-tab{margin-top:auto;display:flex;gap:3px;border-top:1px solid var(--ln);padding-top:5px}
+.u-tab i{flex:1;text-align:center;font-style:normal;font-size:8.5px;color:var(--mu);padding:3px 0;border-radius:6px}
+.u-tab i.on{background:var(--sb);color:var(--ac);font-weight:700}
+/* 导航 */
+.dots{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+z-index:55;display:flex;gap:6px;padding:8px 12px;border-radius:999px;border:1px solid var(--ln);
+background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:saturate(1.4) blur(10px);
+box-shadow:0 4px 18px rgba(0,0,0,.28)}
+.dots button{width:8px;height:8px;padding:0;border-radius:50%;border:0;background:var(--ln);cursor:pointer;
+transition:all .18s}
+.dots button.on{width:22px;background:var(--ac);border-radius:999px}
+.tools{position:fixed;right:12px;bottom:calc(42px + env(safe-area-inset-bottom));z-index:55;display:flex;
+flex-direction:column;gap:7px}
+.tools button{width:38px;height:34px;border-radius:12px;border:1px solid var(--ln);background:var(--cd);
+color:var(--mu);font:600 11px/1 inherit;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+@media print{#bar,.dots,.tools{display:none}.deck{height:auto;scroll-snap-type:none}
+.pg{min-height:0;page-break-after:always;border:0}.pg::before{display:none}}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div class="deck" id="deck">
+<section class="pg" id="p1" style="--ac:#5b8cff">
+  <header class="ph-h">
+    <div class="ph-badge">01<s>/09</s></div>
+    <div class="ph-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M10 9l6 3-6 3z"/></svg></div>
+    <div class="ph-tx"><em>Product proposal · DSH 0.2.3-alpha.2</em><h2>多模态生成：图像 / 音乐 / 视频</h2></div>
+  </header>
+  <p class="lede">把「生成」做成 <b>Harness 的一等能力</b>：由 agent + 工具 + 编排 + 评审回环驱动，而不是再做一个带按钮的 App。用户给意图，系统给<b>可交付资产</b>。</p>
+  <div class="body"><div class="chp "><i>Agent 驱动</i><i>端云混合</i><i><b>诚实产物</b></i><i>资产可追溯</i><i>算力有闸口</i></div>
+<div class="stt"><div class="st-c "><b>4</b><span>个模型可见入口</span><i><c>media_generate</c> / <c>media_job</c> / <c>media_asset</c> / <c>media_service</c></i></div><div class="st-c "><b>1</b><span>个新增 Host seam</span><i><c>ctx.media</c>，与 <c>ctx.web</c> / <c>ctx.lsp</c> 同构</i></div><div class="st-c "><b>6</b><span>个里程碑 M0→M5</span><i>M0 只做一个云端图像 provider</i></div><div class="st-c "><b>0</b><span>个新建独立 App</span><i>MusicBox / X-Theater 降级为场景包</i></div></div>
+<ul class="lst "><li><b>结论一：不建新 App，只补一个 seam</b><em class="tg ok">取舍</em><p>三仓已经证明「自建前端 + 自带队列」是负债；复用 DSH 客户端槽位与 <c>jobs</c> / <c>actionCards</c> 才回本得快。</p></li><li><b>结论二：先图像与音乐，视频压后</b><em class="tg wr">排序</em><p>不是不想做视频，是显存与单次 GPU·秒决定顺序：LTX 峰值 15.8 G 已贴着 16 G 卡的天花板。</p></li><li><b>结论三：护城河是账本，不是模型</b><em class="tg ">护城河</em><p>模型人人能调，能长期用下去靠的是溯源、成本留痕与「假产物为 0」的信任。</p></li></ul>
+<p class="src">本份所有 DSH 接口结论以本机 <c>dsh 0.2.3-alpha.2</c> 实时 inspect + 安装文档为准；工程细节见 <c>docs/dsh-multimodal-studio-plan.md</c>（765 行 / 22 节）。</p></div>
+  <footer class="ph-f"><span>产品设计方案 v1.0 · 2026-12-03</span><i>1/9</i></footer>
+</section>
+<section class="pg" id="p2" style="--ac:#ef5a6f">
+  <header class="ph-h">
+    <div class="ph-badge">02<s>/09</s></div>
+    <div class="ph-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10M12 17h.01M5 9l7-6 7 6M7 21h10v-6H7z"/></svg></div>
+    <div class="ph-tx"><em>Why now · 问题与机会</em><h2>三个仓，各造了一遍最贵的轮子</h2></div>
+  </header>
+  <p class="lede">重复的不是业务代码，而是<b>最贵的三件事</b>：GPU 编排、完成信号判定、资产台账。三份 ACE-Step 服务代码是<b>字节级相同</b>的复制（<c>ee7f0ee8…</c>）。</p>
+  <div class="body"><div class="stt"><div class="st-c bd"><b>3×</b><span>同一份 server.py</span><i>X-Theater / MusicBox / 第三份已分叉</i></div><div class="st-c bd"><b>11d</b><span>红灯测试没人管</span><i>X-Theater <c>V12_nodes_registry_ops</c>，无 CI</i></div><div class="st-c wr"><b>630</b><span>MB 单仓体积</span><i>其中 474 MB 是 APK、433 MB 是 <c>_probe/</c></i></div><div class="st-c bd"><b>0</b><span>个统一资产账本</span><i>产物落在各自目录，无人知道哪些能用</i></div></div>
+<div class="tw"><table><thead><tr><th>仓库</th><th>定位</th><th>生成实现</th><th>体检（实测）</th></tr></thead><tbody><tr><td class="k">MusicBox</td><td>端侧 APP 音乐+MV</td><td>自建队列 + ACE-Step</td><td>404 测试 / 359 通过 / 0 失败</td></tr><tr><td class="k">X-Theater</td><td>桌面 H5 剧场</td><td>ComfyUI 直连</td><td>15 测试 / 14 通过 / <b>1 红</b>，无 LICENSE</td></tr><tr><td class="k">TongYi-Lite</td><td>端侧智能体</td><td>薄客户端转发 ComfyUI</td><td>文档私有 404，生成<b>不在端侧</b></td></tr></tbody></table></div>
+<ul class="lst "><li><b>根因一：没有资产账本</b><em class="tg ">可下沉</em><p>产物没有 manifest / lineage / truth，复用只能靠翻目录。</p></li><li><b>根因二：没有算力闸口</b><em class="tg ">可下沉</em><p>两个仓各自起 ComfyUI，互不知道对方在占显存。</p></li><li><b>根因三：完成信号靠猜</b><em class="tg ">可下沉</em><p>轮询目录 + 文件存在性，假成功与卡死混在一起。</p></li><li><b>根因四：假产物无人标记</b><em class="tg ">可下沉</em><p>占位图与真出图在库里长得一样，信任被慢慢耗光。</p></li></ul>
+<ul class="lst "><li><b>机会：harness 已经把地基铺好</b><em class="tg ok">实测</em><p><c>jobs</c> / <c>actionCards</c> / <c>storage</c> / <c>sessionProjections</c> / <c>workflowEngine</c> 都在线可用，我们只差<b>一个 seam + 四个工具</b>。</p></li></ul>
+<p class="src">数据来源：<c>plugin/.research/fact-sheet-legacy-repos.md</c>（三仓实跑测试输出、目录树、复制件哈希）。</p></div>
+  <footer class="ph-f"><span>DSH 多模态生成 · 产品设计方案 v1.0</span><i>2/9</i></footer>
+</section>
+<section class="pg" id="p3" style="--ac:#7b5cf0">
+  <header class="ph-h">
+    <div class="ph-badge">03<s>/09</s></div>
+    <div class="ph-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0112 0M17 11a3 3 0 100-6M21 20a5 5 0 00-4-5"/></svg></div>
+    <div class="ph-tx"><em>Who · 用户与场景</em><h2>先服务「要出片的人」，不服务「想玩节点的人」</h2></div>
+  </header>
+  <p class="lede">三类人有真金白银的诉求；节点编辑器玩家不是目标用户——他们已经有 ComfyUI 了。</p>
+  <div class="body"><ul class="lst c2"><li><b>A 短视频创作者</b><em class="tg ">周更 5–15 条</em><p>要封面、分镜关键帧、BGM。最在乎<b>一次过</b>与风格一致，忍不了重来。</p></li><li><b>B 独立音乐人 / MV</b><em class="tg ">低频高价值</em><p>要主题曲 + 一支能发的 MV。最在乎<b>可版权、可追溯、尺寸保真</b>。</p></li><li><b>C 品牌 / 运营</b><em class="tg ">高频批量</em><p>一次 20–50 张素材。最在乎批量稳定、命名规范、<b>合规留痕</b>。</p></li><li><b>D 技术作者（次要）</b><em class="tg ">偶发</em><p>要演示图与配图。本身不产出收入，但会写教程、提 issue、替项目在社区里说话。</p></li></ul>
+<svg class="fig fig-scatter" viewBox="0 0 620 330" role="img" preserveAspectRatio="xMidYMid meet"><line x1="46" y1="284" x2="574" y2="284" class="axis"/><line x1="46" y1="32" x2="46" y2="284" class="axis"/><text x="574" y="310" class="ax e">高频</text><text x="40" y="24" class="ax">高单价</text><g class="bub "><circle cx="478.96" cy="174.51999999999998" r="24.8"/><text x="478.96" y="141.71999999999997" class="bl">封面/海报</text></g><g class="bub "><circle cx="415.59999999999997" cy="112.64000000000001" r="21.6"/><text x="415.59999999999997" y="83.04000000000002" class="bl">分镜关键帧</text></g><g class="bub "><circle cx="225.52" cy="79.32" r="28"/><text x="225.52" y="43.31999999999999" class="bl">BGM/主题曲</text></g><g class="bub "><circle cx="162.16" cy="60.28" r="24.8"/><text x="162.16" y="27.480000000000004" class="bl">成片 MV</text></g><g class="bub p2"><circle cx="521.2" cy="212.60000000000002" r="18.4"/><text x="521.2" y="186.20000000000002" class="bl">演示配图</text></g><g class="bub p2"><circle cx="288.88" cy="188.8" r="18.4"/><text x="288.88" y="162.4" class="bl">口型/字幕</text></g></svg>
+<div class="chp ok"><i><b>P0</b> 图像（封面 / 海报 / 关键帧）</i><i><b>P0</b> 音乐（BGM / 主题曲）</i><i><b>P1</b> 视频（成本与显存压着）</i><i><b>P2</b> 口型 / 字幕 / 端侧预筛</i></div>
+<p class="src">气泡大小＝<b>复用价值</b>：同一产物被再次使用或改版的频次。开源项目不看付费意愿，看留不留下来（访谈口径，未做定量验证）；坐标为团队共识打分，非调研统计值。</p></div>
+  <footer class="ph-f"><span>DSH 多模态生成 · 产品设计方案 v1.0</span><i>3/9</i></footer>
+</section>
+<section class="pg" id="p4" style="--ac:#0f9d8f">
+  <header class="ph-h">
+    <div class="ph-badge">04<s>/09</s></div>
+    <div class="ph-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></div>
+    <div class="ph-tx"><em>Positioning · 定位与边界</em><h2>不做「又一个生成 App」，做有账本的生成能力</h2></div>
+  </header>
+  <p class="lede">我们的位置：<b>Agent 编排 + 资产可追溯</b>的右上象限。左下已经拥挤，且不赚钱。</p>
+  <div class="body"><svg class="fig fig-quad" viewBox="0 0 620 360" role="img" preserveAspectRatio="xMidYMid meet"><rect x="54" y="36" width="256" height="144" class="ideal"/><line x1="310" y1="36" x2="310" y2="306" class="axis"/><line x1="54" y1="180" x2="566" y2="180" class="axis"/><text x="54" y="342" class="ax">人肉点按钮</text><text x="566" y="342" class="ax e">Agent 编排</text><text x="46" y="28" class="ax">有资产账本</text><text x="46" y="332" class="ax">一次性产物</text><g class="q hi"><circle cx="443.12" cy="119.52000000000001" r="20"/><text x="443.12" y="155.52" class="ql">我们</text></g><g class="q "><circle cx="207.6" cy="205.2" r="15"/><text x="207.6" y="236.2" class="ql">MusicBox</text></g><g class="q "><circle cx="166.64" cy="245.52" r="15"/><text x="166.64" y="276.52" class="ql">X-Theater</text></g><g class="q "><circle cx="125.68" cy="149.76" r="15"/><text x="125.68" y="180.76" class="ql">ComfyUI</text></g><g class="q "><circle cx="371.44" cy="255.6" r="15"/><text x="371.44" y="286.6" class="ql">Replicate / fal</text></g></svg>
+<div class="vs"><div class="v yes"><h5>我们做</h5><ul><li>统一生成入口与参数归一</li><li>资产账本（lineage / truth / cost）</li><li>评审回环：自评 + 用户 accept/reroll</li><li>服务 fleet 与模型资产治理</li><li>全局显存与预算仲裁</li><li>诚实产物：假的一律打标签</li></ul></div><div class="v no"><h5>我们不做</h5><ul><li>自建前端 App（复用 DSH 客户端槽位）</li><li>节点编辑器（ComfyUI 的主场）</li><li>训练 UI（Unsloth Studio 的主场）</li><li>剪辑器（只导出交付物，不做大而全）</li><li>端侧重模型推理（手机只做感知活）</li><li>自动删模型、自动释放显存（只建议不动手）</li></ul></div></div>
+<div class="stt"><div class="st-c ok"><b>NSM</b><span>每周被 accept 且可交付的资产数</span><i>不是「生成了多少次」——那是虚荣指标</i></div><div class="st-c "><b>≥60%</b><span>首次可交付率（目标）</span><i>M2 起度量；口径：无需重跑即被 accept</i></div><div class="st-c bd"><b>0</b><span>未标注的假产物</span><i>硬约束，出现一例即视为回归</i></div><div class="st-c "><b>P95</b><span>单条成片 GPU·秒上限</span><i>与配额护栏联动，超 1.2× 自动挂起</i></div></div>
+<p class="src">象限位置由三仓诊断 + DSH 已具备的 <c>jobs</c>/<c>actionCards</c>/<c>storage</c> 能力推出；成本口径待 M0 实测回填。</p></div>
+  <footer class="ph-f"><span>DSH 多模态生成 · 产品设计方案 v1.0</span><i>4/9</i></footer>
+</section>
+<section class="pg" id="p5" style="--ac:#38c172">
+  <header class="ph-h">
+    <div class="ph-badge">05<s>/09</s></div>
+    <div class="ph-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 4-6 5 4M3 21h18"/></svg></div>
+    <div class="ph-tx"><em>Core loop · 核心体验</em><h2>从一句话到能发的东西，中间只该有一次摩擦</h2></div>
+  </header>
+  <p class="lede">唯一允许出现的摩擦是<b>开工前的确认票</b>——报清 GPU·秒与排队时长，它买回的是信任，不是麻烦。</p>
+  <div class="body"><svg class="fig fig-flow" viewBox="0 0 620 210" role="img" preserveAspectRatio="xMidYMid meet"><line x1="22" y1="118" x2="598" y2="118" class="axis"/><polyline points="34,84 126,84 218,152 310,186 402,84 494,50 586,50" class="curve"/><circle cx="34" cy="84" r="5.5" class="dot ep"/><text x="34" y="20" class="st">STEP 1</text><text x="34" y="178" class="lb">说意图</text><text x="34" y="196" class="sb">「做支 30s …</text><circle cx="126" cy="84" r="5.5" class="dot ep"/><text x="126" y="20" class="st">STEP 2</text><text x="126" y="178" class="lb">归一参数</text><text x="126" y="196" class="sb">场景包补齐尺寸/…</text><circle cx="218" cy="152" r="5.5" class="dot en"/><text x="218" y="20" class="st">STEP 3</text><text x="218" y="178" class="lb">确认票</text><text x="218" y="196" class="sb">预计 GPU·秒…</text><circle cx="310" cy="186" r="5.5" class="dot en"/><text x="310" y="20" class="st">STEP 4</text><text x="310" y="178" class="lb">排队生成</text><text x="310" y="196" class="sb">显存仲裁 / 进…</text><circle cx="402" cy="84" r="5.5" class="dot ep"/><text x="402" y="20" class="st">STEP 5</text><text x="402" y="178" class="lb">系统自评</text><text x="402" y="196" class="sb">VLM 预筛 +…</text><circle cx="494" cy="50" r="5.5" class="dot ep"/><text x="494" y="20" class="st">STEP 6</text><text x="494" y="178" class="lb">评审卡</text><text x="494" y="196" class="sb">accept /…</text><circle cx="586" cy="50" r="5.5" class="dot ep"/><text x="586" y="20" class="st">STEP 7</text><text x="586" y="178" class="lb">入库交付</text><text x="586" y="196" class="sb">带溯源的可交付资…</text></svg>
+<ul class="lst "><li><b>等待必须有交代</b><em class="tg ">红线</em><p>排队位置、预计剩余、已花成本三件齐全；只有转圈不给数字，视为体验缺陷。</p></li><li><b>失败必须给下一步</b><em class="tg ">红线</em><p>区分「显存不足 / 参数越界 / provider 掉了 / 模型缺失」，每条带可执行动作。</p></li><li><b>重跑不许降级</b><em class="tg wr">红线</em><p>承诺尺寸＝交付尺寸；想省必须先问，绝不悄悄降分辨率糊弄。</p></li></ul>
+<blockquote class="iron"><span>铁律</span><p>任何 stub / placeholder / 未真跑的产物，必须带显式 <c>truth</c> 标签出现在资产库与评审卡上——<b>宁可少给，不可假给</b>。</p><cite>诚实产物纪律 · 工程方案 §3.10</cite></blockquote>
+<ul class="ck"><li><i>✓</i><span>中断可恢复：任务落 <c>jobs</c>，页面刷新不丢进度</span></li><li><i>✓</i><span>取消要真取消：provider 侧 <c>soft</c> 优先，<c>hard</c> 需二次确认</span></li><li><i>✓</i><span>全程可审计：谁在什么时候花了多少钱，一条流水能查</span></li></ul></div>
+  <footer class="ph-f"><span>DSH 多模态生成 · 产品设计方案 v1.0</span><i>5/9</i></footer>
+</section>
+<section class="pg" id="p6" style="--ac:#d98c2b">
+  <header class="ph-h">
+    <div class="ph-badge">06<s>/09</s></div>
+    <div class="ph-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/></svg></div>
+    <div class="ph-tx"><em>Scope · 功能与优先级</em><h2>先跑通一条真链路，再谈十个功能</h2></div>
+  </header>
+  <p class="lede">RICE 打分口径：Reach＝周触达人数档（1–10），Impact＝3 高 / 2 中 / 1 低，Confidence 0.4–0.9，Effort 人日。</p>
+  <div class="body"><div class="tw"><table><thead><tr><th>能力包</th><th>R</th><th>I</th><th>C</th><th>E</th><th>分</th><th>级</th></tr></thead><tbody><tr><td class="k">生成入口 <c>media_generate</c></td><td>9</td><td>3</td><td>.9</td><td>5</td><td><b>4.86</b></td><td>P0</td></tr><tr><td class="k">评审卡 accept/reroll</td><td>8</td><td>3</td><td>.8</td><td>4</td><td><b>4.80</b></td><td>P0</td></tr><tr><td class="k">资产账本 <c>media_asset</c></td><td>7</td><td>3</td><td>.8</td><td>6</td><td><b>2.80</b></td><td>P0</td></tr><tr><td class="k">配额护栏 + 确认票</td><td>7</td><td>2</td><td>.9</td><td>3</td><td><b>4.20</b></td><td>P0</td></tr><tr><td class="k">服务 fleet <c>media_service</c></td><td>5</td><td>2</td><td>.7</td><td>6</td><td>1.17</td><td>P1</td></tr><tr><td class="k">配方注册表（sha16 锁）</td><td>4</td><td>2</td><td>.6</td><td>5</td><td>0.96</td><td>P1</td></tr><tr><td class="k">显存/算力仲裁</td><td>4</td><td>3</td><td>.5</td><td>8</td><td><b>0.75</b></td><td>P1</td></tr><tr><td class="k">场景包（MV / 短视频）</td><td>6</td><td>2</td><td>.6</td><td>7</td><td>1.03</td><td>P1</td></tr><tr><td class="k">端侧预筛（ASR/VLM）</td><td>3</td><td>1</td><td>.4</td><td>6</td><td>0.20</td><td>P2</td></tr><tr><td class="k">训练闭环 → Unsloth</td><td>2</td><td>2</td><td>.4</td><td>10</td><td>0.16</td><td>P2</td></tr></tbody></table></div>
+<div class="barr"><div class="brw"><div class="brl">生成入口</div><div class="brt"><i style="width:97.2%" class=""></i></div><div class="brv">4.86</div></div><div class="brw"><div class="brl">评审卡</div><div class="brt"><i style="width:96%" class=""></i></div><div class="brv">4.80</div></div><div class="brw"><div class="brl">资产账本</div><div class="brt"><i style="width:55.99999999999999%" class=""></i></div><div class="brv">2.80</div></div><div class="brw"><div class="brl">配额护栏</div><div class="brt"><i style="width:84.00000000000001%" class="ok"></i></div><div class="brv">4.20</div></div><div class="brw"><div class="brl">场景包</div><div class="brt"><i style="width:20.6%" class="wr"></i></div><div class="brv">1.03</div></div><div class="brw"><div class="brl">服务 fleet</div><div class="brt"><i style="width:23.4%" class="wr"></i></div><div class="brv">1.17</div></div><div class="brw"><div class="brl">算力仲裁</div><div class="brt"><i style="width:15%" class="wr"></i></div><div class="brv">0.75</div></div><div class="brw"><div class="brl">端侧预筛</div><div class="brt"><i style="width:4%" class="p2"></i></div><div class="brv">0.20</div></div></div>
+<div class="chp bd"><i><b>先验证再动工</b>：<c>JobKind</c> 扩展、客户端槽位实名、<c>webServer</c> Range 语义、Manager V3 协商（未验证）</i></div>
+<p class="src">分数用于排序不用于承诺工期；P1/P2 里凡依赖未验证项，一律先在 M0 出验证脚本再排期。</p></div>
+  <footer class="ph-f"><span>DSH 多模态生成 · 产品设计方案 v1.0</span><i>6/9</i></footer>
+</section>
+<section class="pg" id="p7" style="--ac:#3b6ef5">
+  <header class="ph-h">
+    <div class="ph-badge">07<s>/09</s></div>
+    <div class="ph-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="3"/><path d="M10 18h4"/></svg></div>
+    <div class="ph-tx"><em>UI · 界面方案</em><h2>五个界面，全部寄生在 DSH 客户端里</h2></div>
+  </header>
+  <p class="lede">不新开页面栈：会话内卡片 + 侧栏面板 + 设置分区。左右滑动看五张线框。</p>
+  <div class="body"><div class="wires"><figure class="ph"><div class="frame"><div class="screen"><div class="u-st"><span>9:41</span><span class="u-dots"><i></i><i></i><i></i></span></div><div class="u-nav"><b>生成 · 封面图</b><i>详情</i></div><div class="u-card"><div class="u-ct">国风海报 1024×1536<em class="tg ">排队 2/5</em></div><div class="u-cd">provider 本机 · 预计 42s · 已耗 0 GPU·秒</div><div class="u-rw"><span>配方</span><b>poster-v3</b></div><div class="u-rw"><span>显存</span><b>不占本机</b></div></div><div class="u-p"><i style="width:34%"></i><s>生成中 34%</s></div><div class="u-b"><i class="gh">取消</i><i class="gh">查看参数</i></div><div class="u-tab"><i class="on">会话</i><i class="">资产</i><i class="">服务</i></div></div></div><figcaption><b>① 会话内生成卡</b>composer.dock：预计 GPU·秒、排队位置、真取消</figcaption></figure><figure class="ph"><div class="frame"><div class="screen"><div class="u-st"><span>9:41</span><span class="u-dots"><i></i><i></i><i></i></span></div><div class="u-nav"><b>挑一张</b><i>9 张</i></div><div class="u-g"><i class=""><s>✓</s></i><i class=""></i><i class=""></i><i class=""></i><i class="sel"><s>最佳</s></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></div><div class="u-card"><div class="u-ct">系统自评 8.4/10</div><div class="u-cd">构图居中、留白足；文字压到主体（理由可展开）</div></div><div class="u-b"><i class="pri">Accept</i><i class="">Reroll</i><i class="">变体</i><i class="gh">发布</i></div><div class="u-tab"><i class="on">会话</i><i class="">资产</i><i class="">服务</i></div></div></div><figcaption><b>② 评审卡 actionCard</b>九宫格 + 自评理由，一次点清</figcaption></figure><figure class="ph"><div class="frame"><div class="screen"><div class="u-st"><span>9:41</span><span class="u-dots"><i></i><i></i><i></i></span></div><div class="u-nav"><b>我的资产</b><i>筛选</i></div><div class="u-c"><i>全部</i><i>图像</i><i>音乐</i><i>视频</i><i>已发布</i></div><div class="u-card"><div class="u-ct">MV 成片 003.mp4<em class="tg ">已验证</em></div><div class="u-cd">1080×1920 · 30.0s · 昨天 21:40</div><div class="u-rw"><span>来源</span><b>MV 场景包</b></div><div class="u-rw"><span>GPU·秒</span><b>128 s</b></div></div><div class="u-card"><div class="u-ct">占位封面（未真跑）<em class="tg bd">STUB</em></div><div class="u-cd">dry-run 产物，不可交付</div></div><div class="u-b"><i class="">交付</i><i class="">溯源</i><i class="gh">删除</i></div><div class="u-tab"><i class="">会话</i><i class="on">资产</i><i class="">服务</i></div></div></div><figcaption><b>③ 资产库</b>时间线 + 溯源徽标 + 一键交付</figcaption></figure><figure class="ph"><div class="frame"><div class="screen"><div class="u-st"><span>9:41</span><span class="u-dots"><i></i><i></i><i></i></span></div><div class="u-nav"><b>服务</b><i>诊断</i></div><div class="u-l"><i class="ok"></i><span>ComfyUI 本机</span><b>:8188</b></div><div class="u-l"><i class="wr"></i><span>ACE-Step 音乐</span><b>:8190</b></div><div class="u-l"><i class="off"></i><span>Unsloth Studio</span><b>未启动</b></div><div class="u-card"><div class="u-ct">模型清单</div><div class="u-cd">SDXL 6.9G ✓SHA-256 · LTX 11.2G 校验中</div><div class="u-rw"><span>配方</span><b>17 个</b></div><div class="u-rw"><span>漂移</span><b>1 个</b></div></div><div class="u-b"><i class="">启动</i><i class="">安装模型</i><i class="gh">只读观测</i></div><div class="u-tab"><i class="">会话</i><i class="">资产</i><i class="on">服务</i></div></div></div><figcaption><b>④ 服务与模型</b>fleet 面板：灯 + 启停 + 模型校验</figcaption></figure><figure class="ph"><div class="frame"><div class="screen"><div class="u-st"><span>9:41</span><span class="u-dots"><i></i><i></i><i></i></span></div><div class="u-nav"><b>算力</b><i>配额</i></div><div class="u-row"><span>H3-Image 常驻</span><b class="ok">37/80 G</b></div><div class="u-row"><span>LTX-2.5 峰值</span><b class="wr">15.8/16 G</b></div><div class="u-row"><span>本机空闲</span><b class="bd">12%</b></div><div class="u-card"><div class="u-ct">排队中 · 2 个任务</div><div class="u-cd">视频任务需 16G，等待释放或改走云端</div></div><div class="u-b"><i class="pri">改走云端</i><i class="">继续等</i><i class="gh">申请抢占</i></div></div></div><figcaption><b>⑤ 算力条</b>谁在占显存、排队中、抢占需审批</figcaption></figure></div>
+<ul class="lst c2"><li><b>卡片曝光/点击</b><em class="tg ">埋点</em><p><c>gen_card_view</c>、<c>approve</c>、<c>reroll</c>、<c>cancel</c></p></li><li><b>失败原因分布</b><em class="tg ">埋点</em><p>按 taxonomy 打点，指导下一轮白名单参数</p></li><li><b>禁止清单</b><em class="tg bd">纪律</em><p>不自建路由、不塞全屏浮层、不劫持输入框、不塞满工具列表。</p></li><li><b>主题跟随</b><em class="tg ">纪律</em><p>只用 <c>--dsw-alias-*</c> 令牌，亮暗两套都验。</p></li></ul></div>
+  <footer class="ph-f"><span>DSH 多模态生成 · 产品设计方案 v1.0</span><i>7/9</i></footer>
+</section>
+<section class="pg" id="p8" style="--ac:#c4506a">
+  <header class="ph-h">
+    <div class="ph-badge">08<s>/09</s></div>
+    <div class="ph-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4v8l6 3"/></svg></div>
+    <div class="ph-tx"><em>Resource &amp; Trust · 资源用量与信任</em><h2>显存和 GPU·秒，是这个产品的物理边界</h2></div>
+  </header>
+  <p class="lede">开源项目没有账单，但一样会死于两件事：<b>把共用的机器搞挂</b>与<b>假产物</b>。所以用量统计与护栏是功能，不是运维细节。</p>
+  <div class="body"><div class="stk"><div class="sg t0" style="flex:34"><span>图像出图</span><b>34%</b></div><div class="sg t1" style="flex:28"><span>视频抽帧/生成</span><b>28%</b></div><div class="sg t2" style="flex:18"><span>音乐编曲</span><b>18%</b></div><div class="sg t3" style="flex:12"><span>评审重跑</span><b>12%</b></div><div class="sg t4" style="flex:8"><span>模型校验/下载</span><b>8%</b></div></div><div class="stk-lg"><i class="t0">图像出图 34%</i><i class="t1">视频抽帧/生成 28%</i><i class="t2">音乐编曲 18%</i><i class="t3">评审重跑 12%</i><i class="t4">模型校验/下载 8%</i></div>
+<div class="gau"><div class="g"><div class="gh"><span>DGX gx10-85f3 · H3-Image 常驻</span><b>37 / 80 G 本机实测</b></div><div class="gbar"><i style="width:46.25%" class=""></i></div></div><div class="g"><div class="gh"><span>GeekPro · LTX-2.5 峰值</span><b>15.8 / 16.32 G 另一台主机</b></div><div class="gbar"><i style="width:96.81372549019608%" class="wr"></i></div></div><div class="g"><div class="gh"><span>GeekPro · ACE-Step 常驻</span><b>约 7 G（推算，未验证）</b></div><div class="gbar"><i style="width:42.8921568627451%" class="ok"></i></div></div></div>
+<ul class="lst "><li><b>配额护栏：1.2× 自动挂起</b><em class="tg wr">护栏</em><p>单次会话累计 GPU·秒 / 显存峰值·秒超配额 1.2 倍即挂起，需用户显式续期。</p></li><li><b>重跑上限与夜间窗口</b><em class="tg ">护栏</em><p>单资产 reroll 有次数上限；大批量可排到夜间低竞争窗口。</p></li><li><b>队列可靠性三件套</b><em class="tg ok">护栏</em><p>幂等键 + 租约心跳 + 配额归还，杜绝孤儿任务与白跑（是配额回退，不是退款）。</p></li><li><b>显存只建议不动手</b><em class="tg ">纪律</em><p>观测态运行，永不对别人的服务发 <c>/free</c> 或 kill。</p></li></ul>
+<blockquote class="iron"><span>铁律</span><p><b>保真重跑铁律</b>：计费尺寸与交付尺寸永远一致。要省成本只能显式降级并向用户确认，绝不悄悄降分辨率糊弄。</p><cite>沿自 MusicBox 线上教训 · 工程方案 §11</cite></blockquote>
+<p class="src">GPU 时长构成为示例分布，<b>待 <c>media_stats</c> 实测回填</b>；显存两行分别为 DGX 与 GeekPro 实测，ACE-Step 为推算，已标未验证。本项目无计费主体，只记物理量不记钱。</p></div>
+  <footer class="ph-f"><span>DSH 多模态生成 · 产品设计方案 v1.0</span><i>8/9</i></footer>
+</section>
+<section class="pg" id="p9" style="--ac:#5b8cff">
+  <header class="ph-h">
+    <div class="ph-badge">09<s>/09</s></div>
+    <div class="ph-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v4M16 3v4M4 9h16M5 5h14v16H5z"/></svg></div>
+    <div class="ph-tx"><em>Roadmap · 里程碑、指标与风险</em><h2>M0 只证明一件事：一条链路真能跑通</h2></div>
+  </header>
+  <p class="lede">M0 先交三个 spike + 两本账；验收脚本自 M1 起强制，跑不过不进下一个。</p>
+  <div class="body"><div class="tl"><div class="tl-i "><div class="tl-m">M0</div><div class="tl-b"><div class="tl-t">一条真链路（图像）</div><div class="tl-d">三个 spike（JobKind+attachController / worker 出网 / 真 ComfyUI 验收机）+ 两本账（外部任务账本、append-only 审计账本）；spike 不过不写 provider</div></div></div><div class="tl-i "><div class="tl-m">M1</div><div class="tl-b"><div class="tl-t">评审回环</div><div class="tl-d">actionCard accept/reroll/variation，自评理由回显，埋点上线</div></div></div><div class="tl-i "><div class="tl-m">M2</div><div class="tl-b"><div class="tl-t">服务 fleet</div><div class="tl-d">ComfyUI 本机纳管：状态/启停/探测/模型校验（<b>只建议不删</b>）</div></div></div><div class="tl-i "><div class="tl-m">M3</div><div class="tl-b"><div class="tl-t">音乐 + 场景包</div><div class="tl-d">ACE-Step provider、两阶段配音、MV 场景包（MusicBox 能力下沉）</div></div></div><div class="tl-i "><div class="tl-m">M4</div><div class="tl-b"><div class="tl-t">视频 + 算力仲裁</div><div class="tl-d">LTX 类视频、显存互斥组与配额表、抢占需审批</div></div></div><div class="tl-i p2"><div class="tl-m">M5</div><div class="tl-b"><div class="tl-t">训练闭环 + 端侧</div><div class="tl-d">LoRA 训练回灌 Unsloth、端侧 ASR/VLM 预筛（手机只做感知活）</div></div></div></div>
+<div class="tw"><table><thead><tr><th>指标</th><th>目标</th><th>口径</th></tr></thead><tbody><tr><td class="k">首次可交付率</td><td>≥60%</td><td>无需重跑即被 accept 的资产占比</td></tr><tr><td class="k">单条成片 GPU·秒</td><td>P95 内</td><td>超配额 1.2× 记一次护栏触发</td></tr><tr><td class="k">假产物数</td><td>0</td><td>未带 truth 标签的占位产物</td></tr><tr><td class="k">评审平均耗时</td><td>≤25s</td><td>卡片曝光到首次决策</td></tr><tr><td class="k">取消率</td><td>≤12%</td><td>生成中被用户取消的占比</td></tr></tbody></table></div>
+<div class="mxg" style="grid-template-columns:76px repeat(3,1fr)"><div class="mx mh"></div><div class="mx mh">低概率</div><div class="mx mh">中概率</div><div class="mx mh">高概率</div><div class="mx mh">高影响</div><div class="mx lv0"></div><div class="mx lv1"><span>ComfyUI 模板漂移<i></i>云端配额 / 涨价</span></div><div class="mx lv2"><span>显存互踩导致整机卡死</span></div><div class="mx mh">中影响</div><div class="mx lv1"></div><div class="mx lv2"><span><c>JobKind</c> 扩展不支持</span></div><div class="mx lv3"><span>假产物污染资产库<i></i>客户端槽位实名变更</span></div><div class="mx mh">低影响</div><div class="mx lv2"></div><div class="mx lv3"><span>文档与实现漂移</span></div><div class="mx lv4"><span>埋点口径不可比</span></div></div>
+<ul class="ck"><li><i>✓</i><span>M0 DoD：从一句话到库里出现一个<b>带溯源、带成本、可下载</b>的真实资产</span></li><li><i>✓</i><span>M0 DoD：断网 / 显存不足 / provider 掉线三种故障都有可读原因与下一步</span></li><li><i>✓</i><span>已拍板 Q1–Q11：中枢在 DSH 插件、首个 provider 云端图像、<b>永久禁止主动 <c>/free</c></b>、场景包禁注册工具、资产库落 storageDomain、TongYi-Lite 能力对齐即冻结、provider 自带 worker 出网、同步后端走直取支路、预算触顶三选一确认票、真人素材 72h TTL、publish fail-closed</span></li></ul>
+<p class="src">里程碑编号以工程方案 §18 为唯一事实源，本屏只表达顺序；评审已发现三处错位，待 §18 回填后重生成。风险矩阵概率为主观评估，随 M0 验证脚本结果重排；指标目标值为团队承诺口径，需在 M1 复盘校准。</p></div>
+  <footer class="ph-f"><span>DSH 多模态生成 · 产品设计方案 v1.0</span><i>9/9</i></footer>
+</section>
+</div>
+<nav class="dots" id="dots" aria-label="页码"><button data-i="0" aria-label="第 1 页"></button><button data-i="1" aria-label="第 2 页"></button><button data-i="2" aria-label="第 3 页"></button><button data-i="3" aria-label="第 4 页"></button><button data-i="4" aria-label="第 5 页"></button><button data-i="5" aria-label="第 6 页"></button><button data-i="6" aria-label="第 7 页"></button><button data-i="7" aria-label="第 8 页"></button><button data-i="8" aria-label="第 9 页"></button></nav>
+<div class="tools">
+  <button id="mode">长图</button>
+  <button id="top">↑</button>
+</div>
+<script>
+(function(){
+  var deck=document.getElementById('deck'),bar=document.getElementById('bar'),
+      pgs=[].slice.call(document.querySelectorAll('.pg')),
+      dots=[].slice.call(document.querySelectorAll('#dots button')),
+      mode=document.getElementById('mode'),topBtn=document.getElementById('top'),cur=0;
+  function setCur(i){if(i===cur)return;cur=i;dots.forEach(function(d,k){d.classList.toggle('on',k===i)})}
+  dots.forEach(function(d,i){d.onclick=function(){pgs[i].scrollIntoView({behavior:'smooth',block:'start'})}});
+  function onScroll(){
+    var h=deck.scrollHeight-deck.clientHeight;
+    bar.style.width=(h>0?(deck.scrollTop||document.documentElement.scrollTop)/h*100:0)+'%';
+    var mid=(deck.scrollTop||document.documentElement.scrollTop)+window.innerHeight*0.45,i=0;
+    pgs.forEach(function(p,k){if(p.offsetTop<=mid)i=k});setCur(i);
+  }
+  deck.addEventListener('scroll',onScroll,{passive:true});addEventListener('scroll',onScroll,{passive:true});onScroll();
+  mode.onclick=function(){var l=deck.classList.toggle('long');mode.textContent=l?'分页':'长图';window.scrollTo({top:0})};
+  topBtn.onclick=function(){deck.scrollTo({top:0,behavior:'smooth'});window.scrollTo({top:0,behavior:'smooth'})};
+})();
+</script>
+</body>
+</html>

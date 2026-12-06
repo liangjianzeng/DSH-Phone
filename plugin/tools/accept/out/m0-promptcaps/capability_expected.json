@@ -1,0 +1,108 @@
+{
+  "case": "caps",
+  "criteria": "docs/design-implementation.md M0-10：required/absent/optional 与注册表源码一致；\"本来就没有\"与\"悄悄掉了\"混为一谈 → 判红",
+  "generatedAt": "2026-12-05T13:28:41.558Z",
+  "generatedBy": "node tools/accept/m0_promptcaps.mjs --case caps --update-caps",
+  "generator": {
+    "node": "v25.2.0",
+    "platform": "linux"
+  },
+  "derivation": "required 条目取自真实 provider capabilities() 现算；absent 名单取自 music 源码 NOT_ADVERTISED 常量；字段判据取自 comfyui capability 声明；optional 记录验收装配的在册状态",
+  "required": [
+    {
+      "id": "comfyui:image",
+      "provider": "comfyui",
+      "kind": "image",
+      "model": "qwen-image-2.1-turbo-gguf-q5km",
+      "source": "dsh-media-core/src/providers/comfyui/provider.mjs:capability",
+      "why": "本机出图链（GGUF+QwenImage21）是 M0 主能力；pickProvider 点名缺席即拒、不偷换后端 ⇒ 它必须在册"
+    },
+    {
+      "id": "music:music",
+      "provider": "dsh-media-provider-music",
+      "kind": "music",
+      "model": "acestep-v15-turbo",
+      "source": "dsh-media-core/src/providers/music/provider.mjs:capabilities()",
+      "why": "音乐通道走 DGX ACE-Step 原生 API（release_task/query_result/v1/audio，lead 2026-12-05 裁决改道，不再走已离线的 GeekPro :8190 壳）；声明即能力，不宣称没有的"
+    }
+  ],
+  "absent": [
+    {
+      "id": "ace-step-family",
+      "matchAny": [
+        "ACE-Step",
+        "ace_step",
+        "ComfyUI-ACE-Step"
+      ],
+      "source": "dsh-media-core/src/providers/music/provider.mjs:NOT_ADVERTISED",
+      "why": "盘上无权重 ⇒ 节点在 /object_info 里也不许宣称（\"本来就没有\"）；谁把它悄悄加进能力矩阵就是红"
+    },
+    {
+      "id": "comfyui-i2i",
+      "provider": "comfyui",
+      "field": "maxRefs",
+      "equals": 0,
+      "source": "dsh-media-core/src/providers/comfyui/provider.mjs:capability.maxRefs 注释",
+      "why": "i2i 参考图输入 M1 未 attest ⇒ 不声明就是不支持（源码注释原样）；maxRefs 变正数＝悄悄放了不支持的输入"
+    },
+    {
+      "id": "comfyui-ws-watch",
+      "provider": "comfyui",
+      "field": "watch",
+      "notEquals": "ws",
+      "source": "dsh-media-core/src/providers/comfyui/provider.mjs:capability.watch 注释",
+      "why": "/ws 进度属 M1-02（B1 未解），源码明确不声明 ws 能力；watch 冒烟成 ws＝宣称了没实测的通道"
+    }
+  ],
+  "optional": [
+    {
+      "id": "cloud-direct",
+      "provider": "dsh-media-provider-cloud:direct",
+      "stateAtGeneration": "present",
+      "detail": {
+        "kind": "image",
+        "model": "fixture-image-1"
+      },
+      "why": "云通道按 config.providers/baseUrl 可开关，部署上在不在都合法 ⇒ optional；但验收装配固定注册它，在册状态变了必须显式 --update-caps（optional 不是\"随便\"，是\"在不在都要如实记\"）"
+    }
+  ],
+  "provenance": {
+    "files": {
+      "dsh-media-core/src/core/kernel.mjs": {
+        "sha256": "025241a93b80728172d44fdbb7eac87060c06db86e8c6a1c0e08c14d98c6d5a5",
+        "bytes": 31242
+      },
+      "dsh-media-core/src/providers/comfyui/provider.mjs": {
+        "sha256": "f556a6ac164eaf486d614f21673350a3cf2d7e76b980f44eba21ecd56e9fbf41",
+        "bytes": 69267
+      },
+      "dsh-media-core/src/providers/music/provider.mjs": {
+        "sha256": "949165ce10bf1f252df22d7cb68bddb7934fff6b7a1f89449dccbfa727462951",
+        "bytes": 32424
+      },
+      "dsh-media-core/src/providers/cloud-provider.mjs": {
+        "sha256": "aa095de1c1e890cc111880e6916c26a7aeb8a56c330a98aab8d230a83a39bfca",
+        "bytes": 25906
+      },
+      "dsh-media-core/src/providers/capabilities.mjs": {
+        "sha256": "ee92631dd8bea14144de1695fb210403b2437385e6d965e46c29bed7fd50309f",
+        "bytes": 4538
+      }
+    }
+  },
+  "skills": [
+    {
+      "id": "skill:media-studio",
+      "provider": "dsh-skill-media-studio",
+      "stateAtGeneration": "present",
+      "playbooks": [
+        "eval",
+        "music",
+        "style-packs",
+        "storyboard"
+      ],
+      "source": "dsh-skill-media-studio/lib/index.js:SKILL_NAMES",
+      "why": "M2-05：四份剧本（eval checklist M0 起用 / music+style-packs M2 / storyboard M3）是媒体 Studio 的流程面，skill 名必须在三态对账表里——目录里悄悄少一份剧本（“本来就没有”与“悄悄掉了”之分）由 --case skill 机检；required/absent/optional 三数组只装 provider 能力（m0_promptcaps reconcileCaps 只遍历这三段），skill 条目单独成段、互不串味"
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "__note": "AssetManifest 正例（字段与 design-implementation.md §2.7 生产者矩阵逐行对齐）。id 写成字面量 sha256:RECOMPUTED —— 判据脚本会按实际喂入的产物字节用 node:crypto 重算并覆盖，manifest 里自报的 id 与实测不符即拒落。未观测的量一律显式 null，绝不填 0 / ''。bytes/reported.bytes 与 tools/accept 里那份 1×1 PNG 夹具的真实长度（70 B）对齐，免得正例被 truth.mismatch 误伤。",
+  "id": "sha256:RECOMPUTED",
+  "kind": "image",
+  "mime": "image/png",
+  "bytes": 70,
+  "width": 1024,
+  "height": 576,
+  "durationMs": null,
+  "fps": null,
+  "reported": {
+    "bytes": 70,
+    "dims": {
+      "w": 1024,
+      "h": 576
+    },
+    "duration": null
+  },
+  "preview": {
+    "poster": null,
+    "thumbs": [],
+    "waveform": null
+  },
+  "lineage": {
+    "jobId": "media-0f3a1b",
+    "sessionId": "ses_day1_01",
+    "turn": 1,
+    "toolCallId": "tc_0001",
+    "provider": "dsh-media-provider-cloud",
+    "service": "fixture-openai-images",
+    "recipe": "t2i-basic",
+    "recipeSha16": "ab12cd34ef56ab78",
+    "comfyCommit": "n/a",
+    "customNodeVersions": null,
+    "graphHash": "n/a",
+    "promptHash": "n/a",
+    "model": "fixture-image-1",
+    "modelSha": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "seed": 20261203,
+    "params": {
+      "quality": "high",
+      "size": "1024x576"
+    },
+    "parentAssets": []
+  },
+  "truth": {
+    "stub": false,
+    "placeholder": false,
+    "kindStub": false,
+    "degradation": [],
+    "degradationNotice": null,
+    "notes": [],
+    "mismatch": []
+  },
+  "compliance": {
+    "aiLabel": true,
+    "watermark": false,
+    "licenseModel": "commercial-ok",
+    "licenseUsage": "commercial-ok",
+    "music": [],
+    "consent": {
+      "granted": true,
+      "scope": [
+        "store",
+        "render"
+      ],
+      "evidenceRef": "cred:consent/ses_day1_01",
+      "grantedAt": 1764752001000,
+      "revokedAt": null
+    },
+    "visibility": "private",
+    "ttlMs": null,
+    "purgedAt": null
+  },
+  "evidence": {
+    "host": "gx10-85f3",
+    "externalId": "req-fixture-1",
+    "wallMs": 12345,
+    "warmMs": null,
+    "out": "n/a",
+    "attestRef": "docs/attest/geekpro-2026-12-03.json"
+  },
+  "usage": {
+    "gpuMs": 9000,
+    "vramPeakMiB": 12288,
+    "vramMs": 9500,
+    "queueWaitMs": 200,
+    "source": {
+      "gpuMs": "measured",
+      "vramPeakMiB": "reported",
+      "vramMs": "reported",
+      "queueWaitMs": "measured"
+    }
+  },
+  "delivery": {
+    "publishedTo": null,
+    "publishedAt": null,
+    "aiLabeled": false,
+    "licenseCleared": false
+  },
+  "runId": "mr-0f3a1b",
+  "createdAt": 1764752001000,
+  "updatedAt": 1764752013000
+}

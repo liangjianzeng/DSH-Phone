@@ -1,0 +1,946 @@
+{
+  "schema": "dsh-forensic/1",
+  "purpose": "Unsloth Studio 实跑取证（七件 + 安全取证）。每条结论标 source；拿不到的一律 null 并写进 limitations。",
+  "observedAt": "2026-12-04T10:43:18+08:00",
+  "observedAtWindow": {
+    "first": "2026-12-04T07:59:32+08:00",
+    "last": "2026-12-04T10:43:18+08:00"
+  },
+  "probedBy": "geekpro-studio (subagent of lead)。远端统一走 ssh jianz@100.100.140.75 + powershell -EncodedCommand(utf-16-le base64)；LAN 跨机取证从 gx10-85f3(192.168.1.10) 发起。",
+  "host": {
+    "hostname": "Liang-GeekPro",
+    "os": "Windows 11 家庭版 中文版 (build 26100)",
+    "powershell": "5.1.26100.9818",
+    "locale": "zh-CN，ANSI codepage = GBK/cp936（与 item 2 的失败直接相关）",
+    "ips": {
+      "lan": "192.168.1.211 (以太网 2)",
+      "tailscale": "100.100.140.75",
+      "loopback": "127.0.0.1"
+    }
+  },
+  "subject": {
+    "process": "studio backend run.py (unsloth-studio)",
+    "pid": 18912,
+    "parentPid": 33620,
+    "created": "2026-12-03 18:10:23 +08:00",
+    "cmdline": "E:\\Unsloth\\uv-python\\cpython-3.13-windows-x86_64-none\\python.exe E:\\Unsloth\\studio\\unsloth_studio\\Lib\\site-packages\\studio\\backend\\run.py --host 127.0.0.1 --port 8889 --parallel 4 --frontend E:\\Unsloth\\studio\\unsloth_studio\\Lib\\site-packages\\studio\\frontend\\dist --no-cloudflare --no-secure",
+    "listeners_own_pid": [
+      {
+        "addr": "127.0.0.1:8889",
+        "role": "primary loopback API"
+      },
+      {
+        "addr": "192.168.1.211:8888",
+        "role": "LAN access listener（不是 8889，见 security_forensics.lan_exposure.port_8888_not_8889）"
+      }
+    ],
+    "openapi": {
+      "openapi": "3.1.0",
+      "title": "Unsloth UI Backend",
+      "api_version": "2026.11.4",
+      "total_paths": 605,
+      "bytes": 1213872,
+      "sha256": "E33508312B42DCCEEEF2AC8534C225E32296E9D058B80B9EA26A29FE2F70390C",
+      "source": "measured"
+    },
+    "version_fields": {
+      "version": "2026.11.4",
+      "studio_version": "v0.1.917-beta",
+      "source": "measured (authed /api/health)"
+    }
+  },
+  "authKeyState": {
+    "file": "E:\\Unsloth\\api-key.json",
+    "fileSize": 241,
+    "fileMtime": "2026-11-09T18:43:08+08:00",
+    "referencedAs": "Bearer <redacted:len=43>",
+    "key_prefix": "c9545d0d",
+    "id": 1,
+    "name_len": 12,
+    "is_active": true,
+    "expires_at": null,
+    "last_used_at_observed": "2026-12-04T00:15:16.964507+00:00 (UTC；随我的调用持续推进)",
+    "newlyIssued": false,
+    "revoked": false,
+    "api_keys_list_after": {
+      "count": 1,
+      "entries": [
+        {
+          "id": 1,
+          "name": "local-verify",
+          "key_prefix": "c9545d0d",
+          "is_active": true
+        }
+      ]
+    },
+    "note": "未新签发、未撤销、未改动。密钥只留在 E:\\Unsloth\\api-key.json；所有脚本在该机本地读文件取用，未写进任何本地文件、未进日志、未随结果外传。",
+    "source": "measured"
+  },
+  "items": {
+    "1_start_jobid_and_ack_timing": {
+      "source": "measured",
+      "job_id_paths": [
+        {
+          "where": "POST /api/train/start -> body $.job_id",
+          "example": "job_20261204_090437_26a8d6a3",
+          "note": "openapi 把 200 响应写成空 schema {}，真实模型是 models/training.py:802 TrainingJobResponse{job_id, status in [pending|queued|error], message, error, error_code} —— schema 少写字段"
+        },
+        {
+          "where": "GET /api/train/start-requests/{start_request_id} -> body $.job_id",
+          "note": "TrainingStartRequestStatus 六字段全 required；state=pending 与 state=rejected 时 job_id 都已填充"
+        },
+        {
+          "where": "GET /api/train/status -> body $.job_id"
+        },
+        {
+          "where": "GET /api/train/metrics -> body $.job_id"
+        },
+        {
+          "where": "GET /api/train/runs -> $.runs[].id ；GET /api/train/runs/{run_id} -> $.run.id"
+        },
+        {
+          "where": "GET|POST /api/train/progress (SSE) -> 每帧 data.job_id"
+        },
+        {
+          "where": "POST /api/train/stop -> TrainingStopResponse{status,message}，不含 job_id"
+        },
+        {
+          "where": "/v1/fine_tuning/jobs -> $.data[].id = 'ft' + 同一个 job id"
+        },
+        {
+          "where": "storage/studio.db 表 training_runs.id"
+        }
+      ],
+      "handshake_from_source": {
+        "source": "reported",
+        "file": "core/training/training.py",
+        "reserve_start_request": "L1341 客户端自带 id 时先落 record(state='pending', message='Training start is being validated')；已有别的 pending -> 返回 'conflict' -> 409 'Training start already pending'；同 id 重放 -> 'existing'；已取消 -> tombstone 命中也回 'existing'",
+        "resolve_start_request": "L1409 preflight 走完才把 state 由 pending 改成 accepted/rejected",
+        "acknowledge_start_request": "L1654 record is None -> False；在取消 tombstone 里 -> True；state=='pending' -> False（路由层翻成 409）",
+        "spawn_gate": "_start_request_allows_spawn_locked L1590 要求 state=='pending' 且 job_id 匹配才允许 worker 起"
+      },
+      "ack_timing_race_measured": {
+        "setup": "Windows 侧 Start-Job 后台发 POST /api/train/start（同一 start_request_id=dshf3-1796346891），主线程掐表在 preflight 期间反复 acknowledge",
+        "observations": [
+          {
+            "t_ms": 1594,
+            "call": "POST .../acknowledge",
+            "result": "409 {\"detail\":\"Training start request is not ready to acknowledge\"}"
+          },
+          {
+            "t_ms": 2843,
+            "call": "GET start-requests/{id}",
+            "result": "200 state=pending，job_id=job_20261204_091506_29927100 已经可见"
+          },
+          {
+            "t_ms": 2854,
+            "call": "POST .../acknowledge",
+            "result": "409 not ready"
+          },
+          {
+            "t_ms": 4093,
+            "call": "POST .../acknowledge",
+            "result": "409 not ready"
+          },
+          {
+            "t_ms": 5344,
+            "call": "POST .../acknowledge",
+            "result": "409 not ready"
+          },
+          {
+            "t_ms": 12324,
+            "call": "POST /api/train/start 返回",
+            "result": "200 {job_id, status:'queued', message:'Training job queued and starting in subprocess'}"
+          },
+          {
+            "t_ms": 12361,
+            "call": "GET start-requests/{id}",
+            "result": "200 state=accepted"
+          },
+          {
+            "t_ms": 12387,
+            "call": "POST .../acknowledge",
+            "result": "200 {\"status\":\"ok\"}"
+          }
+        ],
+        "conclusions": [
+          "job id 在 POST /start 返回之前就发出去了（t+2.8s 可见），但能 acknowledge 要到 t+12.4s；窗口宽度 = preflight 时长，实测跨度 0–60s（同机两次分别 5.0s / 55.4s），不可预测。",
+          "preflight 期间 acknowledge 是硬失败 409，不是 202/可重试语义；客户端必须以 POST /api/train/start 自身返回作为 ack 闸门。",
+          "acknowledge 幂等：accepted 之后再 ack 仍 200 {\"status\":\"ok\"}。",
+          "陷阱：对 state=rejected 的记录 acknowledge 同样返回 200（L1659 只要 state!='pending' 就 True），所以不能用 ack 的状态码判断 start 是否被接受，必须读 state 字段。",
+          "未带 start_request_id 时走 unmanaged 快路径（_start_training_worker_unmanaged），worker 立即自起，没有 ack 握手；带 id 才会被 _start_worker_when_ready 卡在 'waiting for acknowledgement'。"
+        ]
+      },
+      "required_fields_measured": {
+        "required": [
+          "model_name",
+          "training_type",
+          "format_type"
+        ],
+        "empty_body_422": "三条 missing：body.model_name / body.training_type / body.format_type",
+        "training_type_is_a_literal": "只接受 'LoRA/QLoRA' | 'Full Finetuning' | 'Continued Pretraining'；openapi 只声明 type=string 没有 enum，实测 'lora' -> 422 literal_error",
+        "format_type_unvalidated": "传 'bogus-xyz' 不报 422，继续走到 HF 校验",
+        "undocumented_response": "未知 model_name -> 404 {\"detail\":{\"code\":\"hf_model_verification_failed\",\"message\":\"The Hugging Face model could not be verified...\"}}；openapi 只声明 200/400/409/429/503/422，404 属未声明"
+      },
+      "stop_validation_measured": [
+        {
+          "body": "{\"expected_job_id\":\"job_does_not_exist_9999\",\"save\":true}（当前 idle）",
+          "result": "200 {\"status\":\"idle\",\"message\":\"No training job is currently running\"}",
+          "trap": "idle 时 expected_job_id 完全不比对，陈旧 id 被静默接受"
+        },
+        {
+          "body": "{\"save\":true}",
+          "result": "422 expected_job_id Field required"
+        },
+        {
+          "body": "{}",
+          "result": "422 expected_job_id Field required"
+        },
+        {
+          "body": "{\"expected_job_id\":\"<真实 id>\",\"save\":true}（训练中）",
+          "result": "200 {\"status\":\"stopped\",\"message\":\"Stop requested. Training will stop at the next safe step.\"} (31ms)"
+        },
+        {
+          "server_log": "'Stop requested: save=True outcome=stopped'（E:\\Unsloth\\studio\\logs\\server\\server-20261203-181024-pid18912.log）"
+        }
+      ]
+    },
+    "2_stop_save_true_checkpoint": {
+      "source": null,
+      "verdict": "未证实 —— 被环境缺陷阻断，没拿到任何 checkpoint。协议侧已测到'要存盘'，落盘侧没证据。",
+      "protocol_side_measured": [
+        "POST /api/train/stop {expected_job_id, save:true} -> 200 {status:'stopped', message:'Stop requested. Training will stop at the next safe step.'} (31ms)",
+        "紧接着 GET /api/train/status -> phase='finalizing', message='Stopping training and saving checkpoint...', is_training_running=true（确有'存完才收摊'阶段）",
+        "服务端日志记 'Stop requested: save=True outcome=stopped'"
+      ],
+      "disk_side_measured": [
+        "GET /api/train/runs -> 两条 run 全部 status='error', final_step=0, output_dir=null, artifacts_available=false",
+        "E:\\Unsloth\\studio\\outputs 存在但递归 0 个文件；E:\\Unsloth\\studio\\runs 与 \\loras 各 1 条历史条目，近 2 小时 0 新增",
+        "GET /v1/fine_tuning/jobs/ftjob_20261204_091506_29927100/checkpoints -> 200 {\"object\":\"list\",\"data\":[],\"has_more\":false}"
+      ],
+      "blocking_root_cause": {
+        "source": "measured",
+        "where": "E:\\Unsloth\\studio\\logs\\server\\server-20261203-181024-pid18912.log",
+        "error": "Failed to import ML libraries: 'gbk' codec can't decode byte 0x94 in position 618: illegal multibyte sequence",
+        "traceback_tail": [
+          "core/training/worker.py:4899 run_training_process -> from core.training.trainer import UnslothTrainer",
+          "core/training/trainer.py:46 -> from unsloth import FastLanguageModel, FastVisionModel, is_bfloat16_supported",
+          "unsloth/__init__.py:2161 -> ._gpu_init ; unsloth/_gpu_init.py:845 -> .models ; unsloth/models/__init__.py:12 -> .llama",
+          "unsloth/models/llama.py:1084 @torch.compile(fullgraph=False, dynamic=True, options=torch_compile_options)",
+          "torch/__init__.py:2836 -> torch._dynamo.optimize(...) … torch/_inductor/kernel/mm_grouped.py:142 load_kernel_template('cutedsl_mm_grouped')",
+          "torch/_inductor/utils.py:4770 return f.read() -> UnicodeDecodeError('gbk' codec can't decode byte 0x94 in position 618)"
+        ],
+        "reading": "torch._inductor 读 kernel 模板文件时未指定 encoding，在 zh-CN Windows(ACP=GBK) 上按 GBK 解码失败；unsloth 的 @torch.compile 在 import 期就触发它。同一 gbk 报错在 POST /api/train/token-preview 上独立复现（422，59.1s，同一个 byte 0x94/position 618），并在日志里以 unsloth_zoo torch.compile WARNING 形式反复出现 —— 是这台机器的 locale 缺陷，不是请求姿势问题。",
+        "unblock_requires": "带 PYTHONUTF8=1 重启 PID 18912，或把系统 ACP 设为 UTF-8。重启 Studio 属破坏性操作，未获授权，未执行。"
+      },
+      "vram_release_timing": null,
+      "vram_note": "不可测：worker 从未真正加载模型，nvidia-smi 只从 baseline 6258 MiB 微升到 6441 MiB（+183 MiB）随后回落，无训练显存峰值可言。baseline 常驻来自 SodaMusic.exe / dwm.exe / PID 11848 / PID 36848（均未动）。"
+    },
+    "3_train_stream_absent": {
+      "source": "measured",
+      "confidence": "high",
+      "verdict": "/api/train/stream 不存在。真正的训练进度流是 /api/train/progress。",
+      "openapi_full_path_comparison": {
+        "total_paths": 605,
+        "pattern": "^/api/train/stream$",
+        "hits": 0,
+        "api_train_prefix_paths": 29,
+        "all_paths_containing_stream": [
+          "/api/export/logs/stream",
+          "/api/inference/generate/stream",
+          "/api/library/items/stream",
+          "/api/library/items/stream-url",
+          "/v1/generate/stream"
+        ],
+        "note": "docs/attest/unsloth-openapi-2026-12-03.json 的 66 条 key_paths 不含它，当时是'没找到'；本次给出'确认不存在'的三重证据"
+      },
+      "source_grep": {
+        "root": "E:\\Unsloth\\studio\\unsloth_studio\\Lib\\site-packages\\studio\\backend",
+        "scanned_py_files": 997,
+        "pattern": "api/train/stream",
+        "hits": 0
+      },
+      "live_probe": {
+        "GET /api/train/stream": "404 {\"detail\":\"API endpoint not found\"}",
+        "POST|PUT|DELETE|HEAD|OPTIONS /api/train/stream": "405 {\"detail\":\"Method Not Allowed\"}",
+        "control_experiments": [
+          "POST /api/train/zzz-nope -> 405；POST /api/train/streamx -> 405；POST /api/train/zzz/deep/path -> 405；POST /api/train -> 405；POST /api/health -> 405；POST /api/zzz-nope -> 405；POST /zzz-nope -> 405",
+          "POST /api/train/start（确实存在的 POST 路由）-> 401 {\"detail\":\"Not authenticated\"}",
+          "判据结论：任何 POST 打到不存在的路径都是 405，所以 405 无区分力；真正判据是 401/400/422=该 POST 路由存在、GET 404 'API endpoint not found'=该路径无 GET 路由"
+        ],
+        "true_progress_stream": "GET 与 POST /api/train/progress 都回 SSE：'retry: 3000' / 'id: 0' / 'event: progress' / data 含 job_id, step, total_steps, loss, learning_rate, progress_percent, epoch, elapsed_seconds, eta_seconds, session_start_step, grad_norm, num_tokens, eval_loss。openapi 只登记 post，实测 GET 也出流（schema 少写方法）。"
+      }
+    },
+    "4_allow_pip_install": {
+      "verdict": "该键在 Unsloth Studio 里根本不存在（全仓 0 命中，不是没找到）；它是 ComfyUI-Manager 的 config.ini 键。Studio 侧 loopback 与 pip 之间没有任何闸门关系。",
+      "source": "measured",
+      "studio_negative_evidence": {
+        "scanned_roots": [
+          "site-packages/studio",
+          "site-packages/unsloth_cli",
+          "site-packages/unsloth",
+          "site-packages/unsloth_zoo",
+          "studio/prebuilt_core.py",
+          "studio/install_python_stack.py"
+        ],
+        "scanned_files": 1611,
+        "patterns": [
+          "allow_pip_install",
+          "allowPipInstall",
+          "ALLOW_PIP_INSTALL",
+          "pipInstall"
+        ],
+        "hits": 0,
+        "openapi_occurrences_of_allow_pip_install": 0,
+        "pip_install_hits_are_installer_only": "'pip_install' 77 处全在 studio/install_python_stack.py（pip_install()/pip_install_try() 安装器内部函数），不是 API 字段也不是请求参数"
+      },
+      "studio_real_pip_exec_paths": {
+        "source": "reported",
+        "paths": [
+          "core/training/worker.py:1701 ['uv','pip','install','--python',sys.executable,spec] 与 :1708 [sys.executable,'-m','pip','install',spec] —— 训练启动期 kernel wheel（causal-conv1d/mamba-ssm/flash-attn）安装，受 allow_source_build / wheel_only 控制，**无 loopback 判据、无 allow_pip_install 闸门**",
+          "POST /api/inference/install-latest-transformers（Bearer 必填）—— transformers 升级，openapi 描述原文 'A pip install runs off-loop, so this can take a minute.'",
+          "utils/mlx_repair.py —— 仅 macOS MLX 自愈，带 _MLX_ENV_ALLOWLIST 白名单",
+          "studio/install_python_stack.py —— 安装器，非 API"
+        ]
+      },
+      "pip_path_not_taken_measured": [
+        {
+          "call": "POST /api/inference/install-latest-transformers  Bearer key  version='0.0.0-dsh-forensic-nonexistent' force_cancel_active=false",
+          "result": "400 {\"detail\":\"Could not verify the latest transformers release on PyPI.\"}",
+          "meaning": "服务端先对 PyPI latest 做二次校验，假版本在触碰 pip 之前就 400 退出",
+          "proof_of_no_install": "site-packages 里 transformers 仍是唯一 transformers-5.5.0.dist-info，无新增 dist 目录"
+        },
+        {
+          "call": "同上不带 Authorization",
+          "result": "401 {\"detail\":\"Not authenticated\"}"
+        }
+      ],
+      "loopback_trust_grant_that_does_exist": {
+        "source": "reported",
+        "file": "utils/host_policy.py apply_stdio_mcp_loopback_default (L256-276)",
+        "detail": "Studio 在 loopback bind 时自动置 UNSLOTH_STUDIO_ALLOW_STDIO_MCP=1（colab / 非 loopback bind 不加；只回收自己设过的值）。这才是 Studio 里真正的 'loopback 自动放行' 路径，与 pip 无关。is_external_host 只认 127.0.0.1/localhost/::1 三个精确别名，其它 127.0.0.0/8 不算 loopback。",
+        "measured": false
+      },
+      "comfyui_manager_side_readonly_cross_check": {
+        "source": "measured",
+        "why": "design-implementation.md:499/1235 把 'loopback 下 allow_pip_install 的放开路径' 列为未验证项，本机顺带只读取证",
+        "config_ini": "E:\\ComfyUI\\user\\__manager\\config.ini",
+        "size": 558,
+        "mtime": "2026-12-03T18:09:05+08:00",
+        "values": {
+          "allow_pip_install": false,
+          "allow_git_url_install": false,
+          "allow_flagged_nodepack_install": false,
+          "security_level": "normal",
+          "network_mode": "public",
+          "db_mode": "cache",
+          "component_policy": "workflow",
+          "update_policy": "stable-comfyui",
+          "model_download_by_agent": false,
+          "use_uv": false,
+          "always_lazy_install": false,
+          "bypass_ssl": false,
+          "file_logging": true,
+          "channel_url": "https://raw.githubusercontent.com/ltdrdata/ComfyUI-Manager/main"
+        },
+        "source_gate": [
+          "glob/manager_server.py:1695  if not is_dedicated_install_allowed(core.get_config()['allow_pip_install'], args.listen): return security_403_response(flag_token='allow_pip_install')",
+          "glob/manager_server.py:92-100  is_dedicated_install_allowed(flag_value, listen_address) = bool(flag_value) and is_loopback(listen_address)（P-direct，请求时求值）",
+          "glob/manager_util.py:60-61  is_loopback_listener: 'All addresses bound by --listen must resolve exclusively to loopback. Do not use bare --listen or any non-loopback address, such as 0.0.0.0 or ::.'",
+          "glob/manager_server.py:41  SECURITY_MESSAGE_FLAG_PIP 明确要求 BOTH config true AND loopback --listen"
+        ],
+        "implication": "两条件 AND。本机 ComfyUI(PID 36848) 以 --listen 0.0.0.0 跑（0.0.0.0:8188 实测 LISTENING），所以即便把 allow_pip_install 改成 true 也走不到 pip —— 把设计文档里标'未验证（源码约束）'的那条升级为源码实证。",
+        "not_done": "未做开启实验：要停机改 config.ini 并重启 ComfyUI，会打断别人的任务；ComfyUI 属明令禁碰项，未获授权。",
+        "process_untouched": "全程只 Get-Content / Select-String，未向 :8188 发过任何请求，未动 PID 36848 / 11848 / 9644。"
+      }
+    },
+    "5_v2_surface": {
+      "source": "measured",
+      "verdict": "Studio 侧没有 /v2 API 面。任何'/v2 返回 200 所以存在'的读法都是 SPA catch-all 假阳性。",
+      "openapi": {
+        "pattern": "^/v2",
+        "hits": 0,
+        "of_total": 605
+      },
+      "source_grep": "studio/backend 递归 997 个 py 中无 /v2 router 注册",
+      "live": [
+        {
+          "group": "GET /v2, /v2/, /v2/prompts, /v2/system_stats, /v2/object_info, /v2/history, /v2/view, /v2/extensions, /v2/models, /v2/api, /v2/manager, /v2/version, /v2/prompt_server, /v2/manager/version, /v2/manager/queue/install_model",
+          "result": "全部 200 text/html; charset=utf-8，13471 字节"
+        },
+        {
+          "group": "control：GET / 与 GET /zzz-definitely-not-real-9x7",
+          "result": "同样 200 text/html 13471 字节"
+        },
+        {
+          "discriminator": "上述 17 个路径响应体 sha256 前缀完全一致 = 57acff93ecbc9709 —— 同一个 SPA index.html，不是路由"
+        },
+        {
+          "group": "POST /v2",
+          "result": "405（任何 POST 到未知路径都 405，无区分力）"
+        }
+      ],
+      "contrast": "同一服务的 /v1/* 是真路由（openapi 59 条；GET /v1/models -> 200 JSON，GET /v1/fine_tuning/jobs -> 200 JSON），所以 '/v2 全是 HTML' 不是全局 catch-all 的错觉，而是 /v2 下确实没有注册路由。",
+      "do_not_copy_from_comfyui": "ComfyUI-Manager 的 '/v2 恒 404' 是另一台服务的结论，与 Studio 无关；本条独立测得，未照抄。"
+    },
+    "6_v1_fine_tuning_semantics": {
+      "source": "measured",
+      "verdict": "是 OpenAI 兼容面，且与 /api/train/* 是同一套引擎的两种皮（一套底层两张脸），不是两套系统；但这层皮是有损投影，不是等价镜像。",
+      "openai_compatible_evidence": [
+        "FineTuningJobCreate 9 字段就是 OpenAI 形状：model/training_file 必填 + validation_file/hyperparameters/method/suffix/seed/integrations/metadata",
+        "POST /v1/fine_tuning/jobs 空 body -> 400 {\"error\":{\"message\":\"body: Field required\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":null}}",
+        "列表信封 {\"object\":\"list\",\"data\":[...],\"has_more\":false}",
+        "job 对象含 object:'fine_tuning.job', organization_id:'unsloth-studio', method:{type:'supervised',supervised:{hyperparameters:{n_epochs,batch_size,learning_rate_multiplier}}}, result_files, trained_tokens, error{code:'training_failed',message}",
+        "未知 id -> 404 {\"error\":{\"message\":\"No such fine-tuning job: ftfake-job-123\",\"type\":\"not_found_error\"}}（ft 前缀约定）",
+        "对已失败 job cancel -> 400 {\"error\":{\"message\":\"Job ftjob_... has already failed.\",\"type\":\"invalid_request_error\"}}",
+        "/v1/files (get/post) 也在，对应 OpenAI Files 面供 training_file 用"
+      ],
+      "same_substrate_evidence": [
+        "用 POST /api/train/start 起的 job_20261204_090437_26a8d6a3 立刻出现在 GET /v1/fine_tuning/jobs 里，id='ftjob_20261204_090437_26a8d6a3'（'ft'+同串），我传的 project_name 落到 suffix 字段",
+        "GET /v1/fine_tuning/jobs/ftjob_20261204_091506_29927100/events -> 事件 id='ftevent_job_20261204_091506_29927100_end'（内部 job id 原样出现在事件 id 里）",
+        "GET /api/train/runs/{run_id} 与 GET /v1/fine_tuning/jobs/{ftjob_id} 描述同一次运行（同 model_name/project_name/started_at/error）",
+        "storage/studio.db 里有映射表 openai_fine_tuning_aliases(alias TEXT, run_id TEXT, account_id TEXT, created_at, created_ns) —— 皮/核别名表（本次取证时 0 行）",
+        "training_runs / training_metrics 两张表是 /api/train/runs 与 /v1/fine_tuning/* 共同的数据源"
+      ],
+      "not_a_pure_cosmetic_layer": {
+        "lossy_projection": "/v1 的 hyperparameters 只回显 n_epochs/batch_size/learning_rate_multiplier；我提交的 lora_r=8 / lora_alpha=16 / learning_rate='2e-4' / optim='adamw_8bit' / max_seq_length=64 在 /v1 面全部不可见 —— 训练细节仍以 /api/train/* 为准",
+        "non_openai_extras": [
+          "/v1/fine_tuning/jobs/{id}/pause",
+          "/v1/fine_tuning/jobs/{id}/resume",
+          "/v1/fine_tuning/jobs/{id}/checkpoints",
+          "/v1/fine_tuning/jobs/{id}/events"
+        ],
+        "pause_resume_share_handler": "两者的 openapi operationId 同为 pause_or_resume_fine_tuning_job_*（同一实现两个挂载点）",
+        "checkpoints_shape": "GET /v1/fine_tuning/jobs/{ftjob}/checkpoints -> 200 {\"object\":\"list\",\"data\":[],\"has_more\":false}（本次 job 失败故空）",
+        "auth": "7 条 fine_tuning path 全部 security=[HTTPBearer]，无 key -> 401 authentication_error"
+      },
+      "recommendation_for_plugin": "写操作走 /api/train/*（字段全、语义显式）；/v1/fine_tuning/* 只当第三方 OpenAI 客户端的兼容入口，别指望它表达 LoRA 细节，也别用它的 hyperparameters 做回读校验。"
+    },
+    "7_chat_only_effect": {
+      "source": "measured",
+      "key_correction": "chat_only 不是可置位的开关，而是硬件探测的运行时判定；而且在'探测尚未完成'时被硬编码成 True —— 上一轮看到 chat_only:true 是默认值不是测量结果。",
+      "from_source": [
+        {
+          "file": "main.py:2419 health_check",
+          "what": "@app.get('/api/health')；docstring 明示未鉴权只给 service/studio_root_id/chat_only/desktop_*/native_path_leases_supported"
+        },
+        {
+          "file": "main.py:2448",
+          "what": "'chat_only': snapshot[0] if snapshot is not None else True —— 注释原文：'Literal True when there is no snapshot, not a CHAT_ONLY read: a pass in flight sets it False before a CPU fallback.'"
+        },
+        {
+          "file": "main.py:2239 _hardware_snapshot",
+          "what": "seqlock 三次重试读 _hw_module.CHAT_ONLY + current_chat_only_verdict()，防半完成快照"
+        },
+        {
+          "file": "main.py:2479",
+          "what": "注释原文：'chat_only above is the pre-detection default, not a measurement; clients should re-read.'"
+        },
+        {
+          "file": "utils/lifespan_shutdown.py:49-51",
+          "what": "关停时把 CHAT_ONLY 设回 True 并清 REASON（注释：'Health falls back to CHAT_ONLY while clear; hide Train/Export until detection.'）"
+        },
+        {
+          "file": "main.py health_check detect_hardware 参数",
+          "what": "?detect_hardware=true 要求已鉴权，否则 401 'Authentication required'（实测无 key -> 401）"
+        }
+      ],
+      "natural_experiment": [
+        {
+          "t": "08:03:21",
+          "call": "GET /api/health（本轮第一次，无 key）",
+          "body": "chat_only=true，且 hardware_detecting=true / hardware_detection_deferred=true"
+        },
+        {
+          "trigger": "随后调用 GET /api/train/hardware（触发硬件探测）；全程无任何写操作、无配置改动"
+        },
+        {
+          "t": "08:11:05 起",
+          "call": "GET /api/health 反复 3 次",
+          "body": "chat_only=false，且 hardware_detecting / hardware_detection_deferred 两个 key 从鉴权响应里消失（源码 authed.pop 掉了）"
+        }
+      ],
+      "unauth_vs_auth_field_diff": {
+        "unauth_fields_15": [
+          "status",
+          "timestamp",
+          "service",
+          "chat_only",
+          "desktop_protocol_version",
+          "desktop_manageability_version",
+          "supports_desktop_auth",
+          "supports_desktop_backend_ownership",
+          "studio_root_id",
+          "native_path_leases_supported",
+          "hf_endpoint",
+          "hf_datasets_server",
+          "hub_source",
+          "hub_proxy",
+          "datasets_server_proxy"
+        ],
+        "auth_only_fields_13": [
+          "version",
+          "studio_version",
+          "cloudflare_url",
+          "server_url",
+          "secure",
+          "chat_only_reason",
+          "video_cpu_opt_in",
+          "cpu_training",
+          "chat_only_detail",
+          "chat_only_hint",
+          "device_type",
+          "apple_silicon",
+          "file_manager"
+        ],
+        "point": "chat_only 的'为什么'（chat_only_reason / chat_only_detail / chat_only_hint，源码注释说这三个会指纹化主机，故意只在鉴权后给）在免鉴权面完全拿不到；免鉴权只有一个裸布尔。",
+        "measured_authed_values": {
+          "version": "2026.11.4",
+          "studio_version": "v0.1.917-beta",
+          "cloudflare_url": null,
+          "server_url": "http://127.0.0.1:8889",
+          "secure": false,
+          "chat_only_reason": null,
+          "chat_only_detail": null,
+          "chat_only_hint": null,
+          "cpu_training": false,
+          "video_cpu_opt_in": false,
+          "device_type": "windows",
+          "apple_silicon": false,
+          "file_manager": "explorer"
+        }
+      },
+      "does_it_gate_endpoints": {
+        "answer": "在本机（DEVICE=cuda）它不 gate 任何 API 端点",
+        "evidence": "routes/training.py:1326 是 /api/train* 里唯一读 chat_only 的地方，且只在 hardware.DEVICE==CPU 且 hardware.trains_on_cpu(reason) 时用来拒 image/audio/embedding/decision/drafter；DEVICE!=MLX 直接 return。本机 DEVICE=cuda（/api/train/hardware 回 backend='cuda'）。",
+        "ui_layer": "灰化 Train/Export 是前端行为：utils/hardware/hardware.py 有 76 处 CHAT_ONLY 引用，utils/mlx_repair.py:421 文案 'MLX self-heal succeeded; Train/Export enabled (reload the page). chat_only=%s'，main.py:2524 注释 'chat_only stays set: chat stays GGUF-only and Export and Video keep their own verdicts.'",
+        "consequence_for_plugin": "插件不能拿 /api/health 的 chat_only 当'训练能不能用'的判据 —— 它在探测完成前恒为 true，且不受任何配置项控制；要判训练可用性应当读鉴权面的 cpu_training / device_type 或直接探 /api/train/hardware。"
+      }
+    }
+  },
+  "security_forensics": {
+    "lan_exposure": {
+      "source": "measured",
+      "severity": "RED",
+      "verdict": "Studio 确实从本机之外可达（LAN 口在监听，且真被别的机器连通）。但它不是零鉴权：训练/推理控制面仍要 Bearer key。判红的是'持久化自动开启的 LAN 监听 + 免鉴权暴露完整 API 契约与账号形态 + 免鉴权 Hub 中继'。",
+      "listener": {
+        "addr": "192.168.1.211:8888",
+        "owner_pid": 18912,
+        "evidence": [
+          "netstat -ano | findstr :8888 -> 'TCP 192.168.1.211:8888 0.0.0.0:0 LISTENING 18912'",
+          "Get-NetTCPConnection -State Listen -OwningProcess 18912 -> ['127.0.0.1:8889','192.168.1.211:8888']"
+        ]
+      },
+      "cross_host_test_from": "gx10-85f3 / 192.168.1.10 (enP7s7, 与 geekpro 同在 192.168.1.0/24)",
+      "cross_host_results": [
+        {
+          "target": "192.168.1.211:8888",
+          "tcp": "OPEN (5ms)",
+          "http": "GET /api/health -> 200"
+        },
+        {
+          "target": "192.168.1.211:8889",
+          "tcp": "超时 6002ms (rc=124)",
+          "http": "curl rc=28",
+          "note": "该端口无人监听且防火墙无 8889 入站规则 -> 被 drop（不是 refused）"
+        }
+      ],
+      "port_8888_not_8889": {
+        "finding": "上一轮 attest（unsloth-openapi-2026-12-03.json listener.binds）记的 LAN '192.168.1.211:8889' 是错的：8889 只在 127.0.0.1 上监听，LAN 口是 8888。",
+        "why": "utils/lan_access_settings.py:23-24 DEFAULT_LAN_ACCESS_PORT=8888 / LAST_LAN_ACCESS_PORT=8908；lan_access_port_candidates() 在无自定义端口时返回 range(8888,8909)，lan_access_settings.py:635-643 把它交给 start_lan_listener(ports[0], ports[1:]) 取第一个可 bind 的端口。app_settings 里没有 lan_access_port 条目，所以本机落在 8888。",
+        "consequence": "LAN 端口是从 8888..8908 里挑出来的，随端口争用漂移，任何一侧都不能硬编码 8889，必须探测。"
+      },
+      "persistent_flag": {
+        "key": "lan_access_auto_start",
+        "value": true,
+        "updated_at": "2026-11-09T14:39:22.533860+00:00",
+        "meaning": "每次启动都会自动重开 LAN 监听",
+        "changed_by_me": false
+      },
+      "firewall": {
+        "profiles": "Domain / Private / Public 三个 profile 全 Enabled=True，DefaultInboundAction=NotConfigured",
+        "allow_rules_for_8888_or_8889": 0,
+        "honest_gap": "没有定位到那条实际放行了 192.168.1.211:8888 的入站规则（python.exe/node.exe 类 ApplicationFilter 命中 45 条，但 PS 5.1 取不回关联规则属性）。跨机连通是实测事实，授权来源未查明 —— 见 limitations。"
+      },
+      "unauth_reachable_from_lan": {
+        "http_200": [
+          "/api/health",
+          "/api/auth/status",
+          "/ (SPA index, 13471B)",
+          "/openapi.json (1213872B，完整 API 契约)"
+        ],
+        "http_401": [
+          "/api/train/status",
+          "/api/train/runs",
+          "/api/train/progress",
+          "/v1/models",
+          "/v1/fine_tuning/jobs",
+          "/api/models/local",
+          "/api/inference/loaded-models",
+          "/props",
+          "/version",
+          "/api/auth/api-keys",
+          "/api/settings/lan-access"
+        ],
+        "note": "同一批路径在 loopback 口的鉴权表现与 LAN 口完全一致（都是 401），说明 LAN 口没有被单独放宽。"
+      },
+      "leak_via_unauth_endpoints": {
+        "/api/health": [
+          "service",
+          "studio_root_id(64hex)",
+          "chat_only",
+          "desktop_protocol_version",
+          "desktop_manageability_version",
+          "supports_desktop_auth",
+          "supports_desktop_backend_ownership",
+          "native_path_leases_supported",
+          "hf_endpoint",
+          "hf_datasets_server",
+          "hub_source",
+          "hub_proxy(含能力 token)",
+          "datasets_server_proxy",
+          "timestamp"
+        ],
+        "/api/auth/status": {
+          "initialized": true,
+          "default_username": "unsloth",
+          "login_mode": "single",
+          "full_access": true,
+          "requires_password_change": false,
+          "bootstrap_deadline_seconds": null
+        },
+        "/openapi.json": "1,213,872 字节、605 条 path、全部 requestBody/response schema 免鉴权可取 —— 攻击者可直接枚举训练端点",
+        "assessment": "免鉴权面把'这是不是一个 Unsloth Studio、有几个账号形态、走哪个 Hub 源、Hub 中继 token 是什么'全说完了。"
+      },
+      "unauth_hub_relay": {
+        "source": "measured",
+        "route": "GET|HEAD /api/hub/proxy/{token}/{path}，openapi security = null（免鉴权）",
+        "token_delivery": "免鉴权的 /api/health 直接回 hub_proxy='/api/hub/proxy/dbf2ddcca850' —— 任何能打到这个服务的主机可自取能力 token",
+        "measured": [
+          {
+            "call": "GET /api/hub/proxy/dbf2ddcca850/  无 key",
+            "result": "200，18651 字节，内容是 hf-mirror.com 首页 HTML（'HF-Mirror … 加速访问Hugging Face的门户'）"
+          },
+          {
+            "call": "GET /api/hub/proxy/dbf2ddcca850/api/models/unsloth  无 key",
+            "result": "401 {\"error\":\"Sign in again to browse the Hub.\"}（这是上游 HF 的 401，不是 Studio 拦的）"
+          },
+          {
+            "call": "GET /api/hub/proxy/deadbeef123456/api/models/unsloth",
+            "result": "409 {\"error\":\"The Hub endpoint changed. Reload to browse it.\"} —— token 确实被校验，不是纯装饰"
+          },
+          {
+            "call": "GET /api/hub/proxy/dbf2ddcca850/../../../../etc/passwd",
+            "result": "200 SPA HTML（路径被规范化，无穿越）"
+          }
+        ],
+        "assessment": "免鉴权出网中继，转发目标限定在配置好的 HF endpoint（本机 https://hf-mirror.com）。可被 LAN 主机当匿名 HF 代理用，并可能带来带宽/合规问题。判黄偏红；不是零鉴权训练面。"
+      },
+      "keyless_zero_auth": {
+        "source": "measured + reported",
+        "db_evidence": "app_settings 只有 10 个键：hub_source / image_generation_presets / lan_access_auto_start / last_local_model_load:92e9… / model_picker_pinned / openai_api_auto_switch_overrides / remote_access_auto_start / video_generation_presets / vram_budget_fraction / xet_notice_shown_count —— 没有 keyless_api_access_scope，也没有 keyless_api_access_tools",
+        "code_default": "utils/keyless_api_access.py:19-23 DEFAULT_KEYLESS_API_ACCESS_SCOPE='off' / DEFAULT_KEYLESS_API_TOOLS_ENABLED=False；读不到设置或 DB 异常一律 fail-closed 到 off（L115-119, L122-135）；存在受管账号或 COLAB 也一律拒绝；full 作用域还要求 Origin 缺失 + Sec-Fetch-Site: same-origin + Host 是字面 loopback（DNS-rebind 防线）",
+        "differential_probe": "若 scope=inference，_INFERENCE_ROUTES 里的 GET /props、GET /version、GET /api/inference/loaded-models 应当免鉴权 200。实测这三条在 loopback 与 LAN 两个口都是 401 ⇒ 作用域确为 off（tools 也必然 False）。",
+        "verdict": "不是零鉴权 LAN 可达。LAN 上任意人可拿到 UI / health / auth-status / openapi，但训练与推理控制面仍必须带 Bearer key。",
+        "ui_only_gates": [
+          "GET /api/settings/lan-access -> 403 'Remote access requires a UI session.'",
+          "GET /api/settings/remote-access -> 403 同上",
+          "GET /api/settings/keyless-api-access -> 403 'Keyless API access can only be changed from the Unsloth UI.'",
+          "GET /api/settings/mcp-access -> 403 'Agent access (MCP) can only be changed from the Unsloth UI.'"
+        ],
+        "ui_only_gates_meaning": "拿着 API key 也读不到、更改不了这几个暴露开关 —— 对插件是好消息（无法被 API key 侧误开），对取证是坏消息（只能靠抄 studio.db）。"
+      },
+      "cloudflare_tunnel": {
+        "source": "measured",
+        "running": false,
+        "evidence": [
+          "Get-Process -Name cloudflared -> NONE",
+          "Get-CimInstance Win32_Process | ? CommandLine -match 'cloudflared|trycloudflare|--secure' -> 0 条命中（只有无关的 WorkBuddy / SodaMusic chromium 辅助进程）",
+          "PID 18912 启动命令行含 --no-cloudflare --no-secure",
+          "鉴权 /api/health -> cloudflare_url=null, secure=false",
+          "app_settings.remote_access_auto_start=false（2026-11-09T11:35:33Z 写入）"
+        ],
+        "code_path_exists_but_off": [
+          "cloudflare_tunnel.py:23 _URL_RE = re.compile(r'https://(?!api\\.)[A-Za-z0-9-]+\\.trycloudflare\\.com')",
+          "cloudflare_tunnel.py:57 _EDGE_HOST='trycloudflare.com'",
+          "run.py:1614 'trycloudflare.com URL for wildcard binds, set by run_server; None without a tunnel'",
+          "/api/export/logs 描述原文提到 '--secure 模式用的 Cloudflare quick tunnels (*.trycloudflare.com)'"
+        ],
+        "conclusion": "Cloudflare 隧道路径在代码里存在（--secure 模式），本机未启用，无 cloudflared 进程。"
+      },
+      "policy_compliance": [
+        "ACE-Step PID 11848 未动",
+        "ComfyUI PID 36848 未动，:8188 未发过任何请求",
+        "未 pip 安装任何东西（已用 dist-info 清单反证）",
+        "未改任何持久配置（app_settings 10 键的取值与 mtime 均未被我改动，见 commandLog）",
+        "未 kill 任何进程",
+        "未删除任何他人文件（只删了自己建的 dsh_forensic_mini.jsonl）"
+      ]
+    }
+  },
+  "environment_findings": {
+    "why_this_section": "训练跑不完（item 2）的根因有两种互相冲突的说法：一方指 'Studio 自己往进程环境注入 CUDA 路径导致 torch 混合加载 / undefined symbol: cudnnGetLibConfig'，另一方（我）指 gbk 解码。这一节把两边都按实测摊开，不替任何一方圆场。",
+    "log_error_tally": {
+      "source": "measured",
+      "file": "E:\\Unsloth\\studio\\logs\\server\\server-20261203-181024-pid18912.log",
+      "counts": {
+        "UnicodeDecodeError": 10,
+        "Failed to import ML libraries": 2,
+        "undefined symbol": 0,
+        "cudnnGetLibConfig": 0,
+        "c10_cuda": 0,
+        "dll load failed": 0,
+        "OSError": 0,
+        "ImportError": 0
+      },
+      "reading": "当前这轮 server 进程（18912，2026-12-03 18:10 起）的日志里，导入期失败只有 gbk 解码这一种，共 10 次；CUDA/cuDNN 混合加载的全部特征词都是 0 命中。"
+    },
+    "cuda_path_injection_claim": {
+      "source": "measured",
+      "verdict": "'进程 env 被注入过' 这一半是真的；'注入的是 torch/lib 导致混合加载' 这一半没有证据。",
+      "measured": {
+        "pid_18912_PATH_contains": [
+          "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v12.8\\bin",
+          "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v12.8\\libnvvp",
+          "C:\\Program Files\\NVIDIA Corporation\\Nsight Compute 2025.1.0\\"
+        ],
+        "machine_PATH_contains_CUDA_v12_8_bin": false,
+        "user_PATH_contains_CUDA_v12_8_bin": false,
+        "machine_or_user_PATH_contains_torch": false,
+        "pid_18912_PATH_contains_torch_lib": false,
+        "CUDA_PATH": "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v12.8",
+        "CUDA_HOME": "",
+        "PYTHONUTF8": "",
+        "PYTHONIOENCODING": "",
+        "TORCH_CUDA_ARCH_LIST": ""
+      },
+      "conclusion": "CUDA v12.8 的 bin/libnvvp 出现在 18912 的进程 PATH 里，却既不在 Machine PATH 也不在 User PATH ⇒ 这个进程的 PATH 确实是启动方（桌面/Tauri 启动器，父进程 33620）在拉起时改过的，不是系统配置带的。但全机（Machine/User/进程）PATH 里没有任何 torch 目录，Studio 源码里的 DLL 目录注入（main.py:216 / core/training/worker.py:1304 os.add_dll_directory，main.py:228 与 worker.py:4590 的 os.environ['PATH'] 前置）都是 **ROCm 专用分支**（注释原文 'replicate main.py's ROCm DLL setup'，找的是 amdhip64.dll），本机是 CUDA 平台不会走到。所以'混合加载 cudnn'在证据上不成立，torch 自身在父进程里加载正常（/api/train/hardware 回 backend='cuda'、有真实显存读数）。"
+    },
+    "uv_base_interpreter_junction": {
+      "source": "measured",
+      "severity": "AMBER（已降级，见 self_correction）",
+      "finding": "Studio 的基础解释器目录是一个 junction；从我的 ssh 网络登录上下文无法遍历它，但真实解释器文件存在且可用。这是对我取证能力的限制，不是 Studio 坏了。",
+      "evidence": [
+        "E:\\Unsloth\\uv-python\\cpython-3.13-windows-x86_64-none 的 Attributes = Directory, **ReparsePoint**；Get-ChildItem child_count=0；cmd dir 报 '找不到文件'",
+        "fsutil reparsepoint query：重分析标记 0xa0000003（Microsoft / Name Surrogate / 装入点），替换名称 \\??\\E:\\Unsloth\\uv-python\\cpython-3.13.17-windows-x86_64-none，打印名称同名（目标完好，14 个子项）",
+        "同级 cpython-3.12-windows-x86_64-none 是同样形态的 junction -> cpython-3.12.15-windows-x86_64-none",
+        "junction 的 CreationTime/LastWriteTime = 2026-11-10 23:54:26；ACL：Administrators/SYSTEM FullControl，Authenticated Users Modify，Users ReadAndExecute"
+      ],
+      "spawn_tests": [
+        {
+          "cmd": "E:\\Unsloth\\uv-python\\cpython-3.13-windows-x86_64-none\\python.exe -c \"print(1+1)\"   # junction 路径",
+          "result": "无法遍历该路径，因为它包含不受信任的装入点。(ERROR_UNTRUSTED_MOUNT_POINT) rc=1"
+        },
+        {
+          "cmd": "E:\\Unsloth\\uv-python\\cpython-3.13.17-windows-x86_64-none\\python.exe -c \"print(2+2)\"   # 绕过 junction 直接走目标",
+          "result": "输出 4，rc=0  —— 解释器本身完全健康"
+        },
+        {
+          "cmd": "E:\\Unsloth\\studio\\unsloth_studio\\Scripts\\python.exe -c \"print(3+3)\"   # venv shim（uv trampoline，按 pyvenv.cfg home 走 junction）",
+          "result": "error: uv trampoline failed to spawn Python child process / entity not found (os error 2) rc=1"
+        },
+        {
+          "cmd": "E:\\Unsloth\\uv-python\\cpython-3.12.15-windows-x86_64-none\\python.exe -c \"print(4+4)\"   # 对照组",
+          "result": "输出 8，rc=0"
+        }
+      ],
+      "self_correction": "我一度把它报成 AMBER-RED 'Studio 重启可能拉不回来'，**这个推断过头了，现已降级**。nvidia-smi --query-compute-apps 把 PID 18912 的镜像解析成 **E:\\Unsloth\\uv-python\\cpython-3.13.17-windows-x86_64-none\\python.exe**（也就是 junction 的真实目标），而直接跑那个文件在我这个上下文里 rc=0 成功。所以：文件在、能起、桌面启动方（2026-12-03 18:10）也确实是经由 junction 成功拉起的。ERROR_UNTRUSTED_MOUNT_POINT 只是挡了我这个 ssh 网络登录令牌，不代表交互会话或重启会失败。",
+      "what_this_actually_means": [
+        "对取证：它封掉了我唯一能做的决定性实验 —— 用 Studio 自己的解释器在子进程里分别跑 import unsloth（不带/带 -X utf8），来判定'修好编码之后是否就撞上 cudnnGetLibConfig'。所以 CUDA/cuDNN 那条假设我只能说'当前日志无支持证据'，不能说'已排除'。",
+        "对运维（有价值的真结论）：任何**经由 ssh/远程**去操作 Studio 解释器的自动化都会撞上这堵墙（junction 路径不可遍历 + venv Scripts shim 起不来），必须改用 junction 目标 cpython-3.13.17-windows-x86_64-none\\python.exe 的绝对路径；桌面/交互上下文不受影响。",
+        "对进程识别（fleet 线可用）：Win32_Process.ExecutablePath / Get-Process .Path 给的是 **junction 路径** cpython-3.13-windows-x86_64-none\\python.exe，而真实镜像是 cpython-3.13.17-...；且 ACE-Step(11848) 与 ComfyUI(36848) 用的是**另一套** Python（C:\\Users\\jianz\\AppData\\Roaming\\uv\\python\\cpython-3.12.13-windows-x86_64-none\\python.exe，不在 E:\\Unsloth\\uv-python 下）。按可执行文件路径区分这三条服务是可靠的。"
+      ]
+    },
+    "gbk_is_still_the_measured_cause": {
+      "source": "measured",
+      "restated": "本轮训练子进程的第一个也是唯一的失败点，是 torch/_inductor/utils.py:4770 'return f.read()' 在没有 encoding 参数的情况下按系统 ANSI(GBK/cp936) 解码 cutedsl_mm_grouped 模板失败，由 unsloth/models/llama.py:1084 的 @torch.compile 在 import 期触发。同一异常独立出现在 POST /api/train/token-preview（422）与两条 training_runs 的 error 字段里，且日志里重复 10 次。",
+      "attribution": "这是 zh-CN Windows(ACP=GBK) + 未设 PYTHONUTF8 下的 torch 侧缺陷，与我的请求姿势无关：三条独立证据（server 日志 traceback、/api/train/token-preview 422、两条 training_runs.error）指向同一个 byte 0x94 / position 618。"
+    }
+  },
+  "artifacts_left_on_disk": {
+    "note": "训练没有产出任何 checkpoint。本节记录本轮取证在机器上留下的东西与它们的最终处置；处置于 2026-12-04 11:04 +08:00 复核。清理方案由 lead 拍板。",
+    "training_run_rows": {
+      "disposition": "保留（lead 明确指示别删：它们是 gbk 根因的唯一现场，删了就只剩转述）",
+      "location": "E:\\Unsloth\\studio\\studio.db 表 training_runs；对应 /v1/fine_tuning 别名在 openai_fine_tuning_aliases 侧仍 0 行（别名是查询期由前缀推导的）",
+      "verify_via_api": "GET /api/train/runs -> runs_total=2 ；GET /v1/fine_tuning/jobs -> 两条 ftjob_ 别名 status=failed，suffix=dsh-forensic-2026-12-04",
+      "rows": [
+        {
+          "id": "job_20261204_090437_26a8d6a3",
+          "status": "error",
+          "model_name": "unsloth/Qwen2.5-0.5B-Instruct",
+          "project_name": "dsh-forensic-2026-12-04",
+          "output_dir": null,
+          "final_step": 0,
+          "bytes_on_disk": 0,
+          "started_at": "2026-12-04T01:05:32.361121+00:00",
+          "ended_at": "2026-12-04T01:06:15.669579+00:00",
+          "error": "Failed to import ML libraries: 'gbk' codec can't decode byte 0x94 in position 618"
+        },
+        {
+          "id": "job_20261204_091506_29927100",
+          "status": "error",
+          "model_name": "unsloth/Qwen2.5-0.5B-Instruct",
+          "project_name": "dsh-forensic-2026-12-04",
+          "output_dir": null,
+          "final_step": 0,
+          "bytes_on_disk": 0,
+          "error": "同上"
+        }
+      ]
+    },
+    "hf_cache_created": {
+      "disposition": "保留（lead 判定无害，且'权重从没下载'本身就是证据）",
+      "dir": "E:\\Unsloth\\hf\\hub\\models--unsloth--Qwen2.5-0.5B-Instruct",
+      "files": 3,
+      "bytes": 801,
+      "created_at": "2026-12-04 09:04:41 +08:00",
+      "detail": "只有 refs/main(40B) + 一个 blob(761B) + snapshots/ae6168.../config.json(0B)；权重从未下载，因为 worker 死在 import 之前"
+    },
+    "removed_by_me": [
+      {
+        "path": "E:\\Unsloth\\studio\\assets\\datasets\\dsh_forensic_mini.jsonl",
+        "bytes": 372,
+        "created": "2026-12-04 09:01:53 +08:00",
+        "removed": "2026-12-04 09:21:06 +08:00",
+        "removal_verified": "Test-Path -> False",
+        "why_here": "local_datasets 只接受 datasets_root()/dataset_uploads_root()/recipe_datasets_root() 之下的路径（hub/utils/paths.py:222-238），临时目录里的副本被 400 'dataset path must be relative or under a dataset root' 拒了，所以只能落到 datasets root"
+      },
+      {
+        "path": "C:\\Users\\jianz\\AppData\\Local\\Temp\\dsh-forensic\\**",
+        "removed": "2026-12-04 11:03 +08:00",
+        "removal_verified": "Test-Path -> False",
+        "pre_delete_inventory": "41 个文件 / 4,065,403 字节，含 train\\*.ps1 + orch*_transcript.txt + openapi.json 副本 + srcdump.zip(420,533B) + core2.zip(34,995B) + ro_studio.db{,-wal,-shm} 只读副本 + body_*.json ×9 + diag{1,2}.ps1",
+        "attribution_check": "删除前先核对归属：全部 41 个文件的 CreationTime 落在 2026-12-04 08:03:47–10:11:45（本会话窗口内），且目录内 api-key 命名文件命中 0 个 ⇒ 确认全是我的、且不含密钥",
+        "safety_gates": [
+          "用 [IO.Path]::GetFullPath 核对解析后的绝对目标等于 C:\\Users\\jianz\\AppData\\Local\\Temp\\dsh-forensic 才动手",
+          "CreationTime 早于 2026-12-04 则 ABORT（防删到同名历史目录）",
+          "只删这一个目录：同级的 Studio 自己的 Temp\\unsloth-studio（2026-11-09）与其他 102 个 dsh-* 目录全部复核仍在，未误伤"
+        ],
+        "secrets": "整个目录从未写入过任何密钥"
+      }
+    ],
+    "no_checkpoint_anywhere": "E:\\Unsloth\\studio\\outputs 递归 0 个文件；runs / loras 近 2 小时 0 新增",
+    "final_machine_state_after_cleanup": "11:03 复核：PID 18912 / 11848 / 36848 / 9644 全部存活；无残留训练子进程与 pip；Studio 仍只有 127.0.0.1:8889 与 192.168.1.211:8888 两个监听"
+  },
+  "commandLog": [
+    {
+      "cmd": "ssh -o BatchMode=yes jianz@100.100.140.75 \"echo SSHOK && whoami && hostname\"",
+      "out": "SSHOK / liang-geekpro\\jianz / Liang-GeekPro"
+    },
+    {
+      "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand <base64 utf-16-le>   # 所有远端命令的统一形态",
+      "note": "helper /tmp/studio/ps.sh；取回 stdout 依次试 utf-8 -> gbk -> cp936 -> cp437；退出码用 ___SSH_RC=N___ 标记打印，全程未对 $?'接管道"
+    },
+    {
+      "cmd": "Get-Item E:\\Unsloth\\api-key.json ; (Get-Content -Raw | ConvertFrom-Json) 的结构描述（只打属性名+长度+前4字符）",
+      "out": "SIZE=241 MTIME=2026-11-09 18:43:08 / key <redacted:len=43 prefix4=sk-u> / api_key.id len=1 / api_key.name len=12 / api_key.key_prefix len=8 / is_active True / expires_at <empty>"
+    },
+    {
+      "cmd": "GET http://127.0.0.1:8889/openapi.json -> C:\\...\\dsh-forensic\\openapi.json ; scp 回本地",
+      "out": "SIZE=1213872 SHA256=E33508312B42DCCEEEF2AC8534C225E32296E9D058B80B9EA26A29FE2F70390C；openapi 3.1.0 / paths 605 / version 2026.11.4"
+    },
+    {
+      "cmd": "GET /api/health  无 key 与带 key 各一次（字段差分）",
+      "out": "未鉴权 15 字段；鉴权 28 字段，多出 version/studio_version/cloudflare_url/server_url/secure/chat_only_reason/chat_only_detail/chat_only_hint/cpu_training/device_type/…"
+    },
+    {
+      "cmd": "GET /api/health?detect_hardware=true  无 key",
+      "out": "401 {\"detail\":\"Authentication required\"}"
+    },
+    {
+      "cmd": "bulk 探针 probes1..probes6（约 90 次 GET/POST，全部只读）",
+      "out": "结果分散在 items.3 / items.5 / items.6 / items.7 / security_forensics"
+    },
+    {
+      "cmd": "Get-NetTCPConnection -State Listen -OwningProcess 18912 ; netstat -ano | findstr :8888 / :8889",
+      "out": "127.0.0.1:8889 与 192.168.1.211:8888 归 18912；全机无 192.168.1.211:8889；另有 100.100.140.75:8888 与 0.0.0.0:8188 属 PID 9644/36848（未动）"
+    },
+    {
+      "cmd": "(本机 192.168.1.10) /dev/tcp/192.168.1.211/{8888,8889} 连通测试 + curl http://192.168.1.211:8888/{14 个路径}",
+      "out": "8888 OPEN 5ms + /api/health 200；8889 rc=124/28 超时；免鉴权只有 /api/health /api/auth/status / /openapi.json 为 200，其余 401"
+    },
+    {
+      "cmd": "Get-NetFirewallProfile ; Get-NetFirewallPortFilter ; Get-NetFirewallApplicationFilter",
+      "out": "三 profile 全 Enabled；8888/8889 端口规则 0 条；python/node ApplicationFilter 45 条（规则属性未取回）"
+    },
+    {
+      "cmd": "Get-Process -Name cloudflared ; Get-CimInstance Win32_Process | ? CommandLine -match 'cloudflared|trycloudflare|--secure'",
+      "out": "cloudflared NONE；命令行匹配 0 条"
+    },
+    {
+      "cmd": "(Get-CimInstance Win32_Process -Filter 'ProcessId=18912').CommandLine",
+      "out": "... run.py --host 127.0.0.1 --port 8889 --parallel 4 --frontend ...\\frontend\\dist --no-cloudflare --no-secure"
+    },
+    {
+      "cmd": "Copy-Item E:\\Unsloth\\studio\\studio.db{,-wal,-shm} 到 temp -> scp 回本地 -> sqlite3 'file:...?mode=ro'",
+      "out": "app_settings 10 键（lan_access_auto_start=true / remote_access_auto_start=false / 无 keyless_*）；training_runs 取证前 0 行；openai_fine_tuning_aliases 0 行"
+    },
+    {
+      "cmd": "Get-ChildItem studio\\backend -Recurse -Include *.py | Select-String 'CHAT_ONLY|chat_only|api/train/stream|0\\.0\\.0\\.0|lan_access'",
+      "out": "997 个 py：CHAT_ONLY 108 hits/9 files；api/train/stream 0 hits；lan_access 173 hits/5 files"
+    },
+    {
+      "cmd": "Get-ChildItem site-packages\\{studio,unsloth_cli,unsloth,unsloth_zoo} -Recurse -Include *.py,*.ts,*.tsx,*.js,*.rs,*.json,*.md | Select-String 'allow_pip_install|allowPipInstall|ALLOW_PIP_INSTALL|pip_install|pipInstall'",
+      "out": "1611 个文件；前四个模式全 0 命中；'pip_install' 77 命中全在 install_python_stack.py"
+    },
+    {
+      "cmd": "Get-Content E:\\ComfyUI\\user\\__manager\\config.ini -Raw ; Select-String E:\\ComfyUI\\custom_nodes\\ComfyUI-Manager -Recurse 'allow_pip_install|is_loopback|is_dedicated_install_allowed'",
+      "out": "allow_pip_install=False 等 18 键；manager_server.py:1695 / :92-100 / manager_util.py:60-61 / manager_server.py:41 双闸门"
+    },
+    {
+      "cmd": "POST /api/train/start {} ; {model_name,training_type:'lora',format_type} ; {training_type:'LoRA/QLoRA',format_type:'bogus-xyz'}",
+      "out": "422 missing×3 ；422 literal_error（暴露 training_type 是三值 Literal）；404 hf_model_verification_failed"
+    },
+    {
+      "cmd": "POST /api/train/start（真跑 3 次；start_request_id 依次 dshf-1796345824 / dshf2-1796346221 / dshf3-1796346891）",
+      "out": "#1 400 'dataset path must be relative or under a dataset root'（43ms）；#2 200 queued job_20261204_090437_26a8d6a3（55.4s）；#3 200 queued job_20261204_091506_29927100（12.3s）"
+    },
+    {
+      "cmd": "acknowledge 竞速：Windows 侧 Start-Job 后台发 POST /start，主线程在 t+1.6/2.9/4.1/5.3s 各发一次 acknowledge，start 返回后再发一次",
+      "out": "409 'not ready to acknowledge' ×4 -> start 返回 -> state=accepted -> acknowledge 200 {\"status\":\"ok\"}"
+    },
+    {
+      "cmd": "POST /api/train/stop 四种 body（真实 id+save:true / 不存在 id / 缺 expected_job_id / 空对象）",
+      "out": "200 stopped / 200 idle / 422 / 422"
+    },
+    {
+      "cmd": "nvidia-smi --query-gpu=memory.used --format=csv,noheader 轮询 + --query-compute-apps=pid,process_name,used_memory",
+      "out": "baseline 6258 MiB（SodaMusic/dwm/11848/36848 常驻）；configuring 期 6441 MiB；无训练峰值"
+    },
+    {
+      "cmd": "POST /api/inference/install-latest-transformers {version:'0.0.0-dsh-forensic-nonexistent',force_cancel_active:false} ；以及无 key 版",
+      "out": "400 'Could not verify the latest transformers release on PyPI.' / 401；site-packages 无新增 dist 目录（未装）"
+    },
+    {
+      "cmd": "Remove-Item E:\\Unsloth\\studio\\assets\\datasets\\dsh_forensic_mini.jsonl -Force ; Test-Path 复核",
+      "out": "REMOVED OK（Test-Path -> False）"
+    },
+    {
+      "cmd": "删除前归属核对：Get-ChildItem C:\\Users\\jianz\\AppData\\Local\\Temp\\dsh-forensic -Recurse -File -> 41 文件 / 4,065,403B，CreationTime 全部落在 08:03:47-10:11:45；api-key 命名文件命中 0",
+      "out": "确认全是我本轮建的且不含密钥"
+    },
+    {
+      "cmd": "Remove-Item C:\\Users\\jianz\\AppData\\Local\\Temp\\dsh-forensic -Recurse -Force（前置两道闸：GetFullPath 全等 + CreationTime>=2026-12-04，否则 ABORT）",
+      "out": "AFTER Test-Path=False REMOVED_OK；同级 Temp\\unsloth-studio 与其余 102 个 dsh-* 目录复核仍在；18912/11848/36848/9644 全部存活"
+    },
+    {
+      "cmd": "GET /api/train/runs 与 GET /v1/fine_tuning/jobs（复核 lead 要求保留的两条 run 仍在）",
+      "out": "runs_total=2 均 status=error / output_dir=null / final_step=0；两条 ftjob_ 别名 status=failed suffix=dsh-forensic-2026-12-04"
+    }
+  ],
+  "limitations": [
+    "item 7 没做成'置位前后逐端点行为清单'：chat_only 是硬件探测的运行时判定，要回到 true 必须重启 PID 18912（破坏性、未获授权）。本轮只交付 (a) '未探测 -> 硬编码 True' 的源码+日志实证、(b) 首次调用 true -> 探测后 false 的自然实验、(c) 鉴权/未鉴权字段差分、(d) 本机 DEVICE=cuda 时它不 gate 任何 train 端点的源码定位。",
+    "item 2 未闭合：训练子进程在 import 阶段死于 torch/_inductor/utils.py:4770 的 GBK UnicodeDecodeError，从未产生 step 或 output_dir，所以 'stop{save:true} 真落 checkpoint' 既不能证实也不能证伪。要闭合需 (a) 以 PYTHONUTF8=1 重启 Studio，或 (b) 由人在交互会话里跑 import unsloth 对照实验。lead 已裁定：(a) 不批（venv trampoline 坏 + GUI 拉起的服务，重启失败代价不可接受），改走 (b) 并由 lead 升级给用户拍；我这边不会自行重启。",
+    "显存释放耗时不可测：同上原因，没有训练显存峰值；baseline 6258 MiB 里还含别人的常驻。",
+    "acknowledge 的相邻情形未测：对不存在的 start_request_id 发 acknowledge（只测了 GET -> 404 'Training start request not found'）；并发双 start 抢同一 pending 槽（源码说会 409 'Training start already pending'，未实测）。",
+    "allow_pip_install 的 loopback 真实放开路径仍未做开启实验：ComfyUI-Manager 侧只做到 config.ini 实值 + 源码双闸门（flag AND loopback --listen）；没停机重启 ComfyUI，所以'把 flag 改 true 且 --listen 127.0.0.1 之后 pip 是否真放行'依旧是未验证项。",
+    "Windows 防火墙里那条实际放行 192.168.1.211:8888 的入站规则没定位到（跨机连通是实测事实，授权来源未查明）。",
+    "/api/hub/proxy 只测了 token 校验与 HF 首页可达，没有穷举它是否会把请求转发到任意非 HF host（未做 SSRF 越界尝试）。",
+    "未向 ComfyUI(:8188) / ACE-Step 发任何请求，因此 ComfyUI-Manager 那条结论的 source=measured 指的是'文件与源码读取实测'，不是端点行为实测。",
+    "训练只跑了 LoRA/QLoRA 一条训练类型；'Full Finetuning' / 'Continued Pretraining' 与整个 diffusion 训练面（/api/train/diffusion/* 13 条 path、start 43 字段）本轮未触达。",
+    "Tailscale 面未测：Studio 未绑 100.100.140.75，从 Tailscale 侧不可达（这也是上一轮取证要用 ssh -L 隧道的缘故）。",
+    "CUDA/cuDNN 混合加载那条假设我只做到'当前日志 0 支持证据 + 进程 PATH 里无 torch 目录 + Studio 的 DLL 注入是 ROCm 专用分支'，没有做到'排除'：我本想用 Studio 自己的解释器在子进程里跑 import unsloth（带/不带 -X utf8）来判定修好编码后是否撞上 cudnnGetLibConfig，但 E:\\Unsloth\\uv-python\\cpython-3.13-windows-x86_64-none\\python.exe 与 venv Scripts\\python.exe 在我的 ssh 上下文里都起不来（不受信任的装入点 / uv trampoline entity not found）。要跑通这条决定性实验，需要在交互会话里执行（lead 已裁定不许自动化重启 18912）。",
+    "没有做任何持久配置写入，因此不存在'改了就还原'的证据需求；同时也就无法测 chat_only 置位后与 keyless scope 置位后的行为（两者都需要写配置或重启）。",
+    "chat_only / keyless scope 的 DB 证据来自 studio.db 的只读副本（含 -wal），非事务内一致性快照。"
+  ]
+}

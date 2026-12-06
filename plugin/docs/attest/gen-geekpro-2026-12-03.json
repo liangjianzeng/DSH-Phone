@@ -1,0 +1,723 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T20:20:00+08:00",
+  "purpose": "First real generation on GeekPro; fills the §12.4 vramProfile slot that previously had to be null (source: measured).",
+  "host": {
+    "name": "GeekPro",
+    "adbTarget": null,
+    "sshTarget": "jianz@100.100.140.75",
+    "os": "Windows 10.0.26300.9974 (win32)",
+    "gpu": "NVIDIA GeForce RTX 5060 Ti",
+    "vramTotalMiB": 16311,
+    "driver": "610.60 (CUDA UMD 13.3)",
+    "comfyUiArgv": "E:\\ComfyUI\\main.py --listen 0.0.0.0 --port 8188 --preview-method none --enable-manager",
+    "coTenants": "ACE-Step (PID 11848) and Studio (PID 18912) left untouched; no node installs; config.ini untouched"
+  },
+  "comfy": {
+    "baseUrl": "http://100.100.140.75:8188",
+    "version": "0.46.0",
+    "commit": "a20552b5efd844ddf4da9dce4f55e313333a9ef9",
+    "describe": "v0.46.0-14-ga20552b5e",
+    "gitWorktreeOwn": true,
+    "python": "3.12.13",
+    "pytorch": "2.11.0+cu128",
+    "managerMode": "bare-path V3.44 (Manager 967de883 / 3.44-25-g967de883); /v2/* returns 404; getlist needs ?mode=cache",
+    "device": "cuda:0 : cudaMallocAsync"
+  },
+  "recipe": {
+    "sha16": "0695a1463425471f",
+    "hashDefinition": "sha256 over the API-format workflow JSON (nodes dict, sort_keys=True, separators=(',',':'), ensure_ascii=False), first 16 hex chars",
+    "comfyCommit": "a20552b5efd844ddf4da9dce4f55e313333a9ef9",
+    "customNodeVersions": {
+      "ComfyUI-GGUF": {
+        "sha": "9ecc3c4",
+        "ownGit": true,
+        "providedNodesUsed": [
+          "UnetLoaderGGUF"
+        ]
+      },
+      "ComfyUI-Manager": {
+        "sha": "967de88",
+        "ownGit": true,
+        "providedNodesUsed": []
+      }
+    },
+    "customNodeVersionMethod": "per-directory Test-Path <dir>\\.git first, then git -C <dir> rev-parse --short=7 HEAD; avoids walking up into the parent ComfyUI repo",
+    "coreNodesUsed": [
+      "CLIPLoader",
+      "VAELoader",
+      "TextEncodeQwenImage21",
+      "EmptyLatentImage",
+      "KSampler",
+      "VAEDecode",
+      "SaveImage"
+    ],
+    "weights": {
+      "diffusion": {
+        "file": "qwen-image-2.1-turbo-Q5_K_M.gguf",
+        "dir": "E:\\Unsloth\\models (extra_model_paths.yaml xtheater_weights -> diffusion_models/unet/vae)",
+        "sizeMiB": 5141,
+        "loader": "UnetLoaderGGUF"
+      },
+      "textEncoder": {
+        "file": "qwen3vl_8b_int8_convrot.safetensors",
+        "dir": "E:\\ComfyUI\\models\\text_encoders",
+        "sizeMiB": 8917,
+        "loader": "CLIPLoader type=qwen_image device=cpu",
+        "hiddenSize": 4096
+      },
+      "vae": {
+        "file": "qwen_image_2.1_vae_bf16_comfyorg.safetensors",
+        "dir": "E:\\ComfyUI\\models\\vae",
+        "sizeMiB": 644,
+        "loader": "VAELoader"
+      },
+      "downloadedDuringRun": false,
+      "note": "No weights fetched; >200 MB download ban respected. No checkpoint exists on this box (models/checkpoints is empty), so the GGUF-UNET path is the only viable out-image route."
+    },
+    "sampling": {
+      "steps": 8,
+      "cfg": 1.0,
+      "sampler": "euler",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "batch": 1,
+      "shift": "auto from supported_models.QwenImage21.sampling_settings (multiplier 1.0, shift 0.69 @1024) - no ModelSamplingSD3 node needed"
+    },
+    "graphNote": "node 4n (CLIPTextEncode) was in the submitted graph but never executed - the KSampler negative is wired to TextEncodeQwenImage21 output 1. It is kept verbatim so recipe.sha16 reproduces the exact POST /prompt body.",
+    "workflow": {
+      "1": {
+        "class_type": "UnetLoaderGGUF",
+        "inputs": {
+          "unet_name": "qwen-image-2.1-turbo-Q5_K_M.gguf"
+        }
+      },
+      "2": {
+        "class_type": "CLIPLoader",
+        "inputs": {
+          "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+          "type": "qwen_image",
+          "device": "cpu"
+        }
+      },
+      "3": {
+        "class_type": "VAELoader",
+        "inputs": {
+          "vae_name": "qwen_image_2.1_vae_bf16_comfyorg.safetensors"
+        }
+      },
+      "4": {
+        "class_type": "TextEncodeQwenImage21",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "prompt": "A small red fox wearing a tiny yellow raincoat standing on a wet cobblestone street in the rain, cozy street lamp glow, puddle reflections, shallow depth of field, cinematic photography, sharp focus",
+          "negative_prompt": "blurry, low quality, text, watermark",
+          "resolution": 512,
+          "images": []
+        }
+      },
+      "4n": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "text": "blurry, low quality, text, watermark"
+        }
+      },
+      "5": {
+        "class_type": "EmptyLatentImage",
+        "inputs": {
+          "width": 512,
+          "height": 512,
+          "batch_size": 1
+        }
+      },
+      "7": {
+        "class_type": "VAEDecode",
+        "inputs": {
+          "samples": [
+            "6",
+            0
+          ],
+          "vae": [
+            "3",
+            0
+          ]
+        }
+      },
+      "8": {
+        "class_type": "SaveImage",
+        "inputs": {
+          "images": [
+            "7",
+            0
+          ],
+          "filename_prefix": "attest/g512c"
+        }
+      },
+      "6": {
+        "class_type": "KSampler",
+        "inputs": {
+          "model": [
+            "1",
+            0
+          ],
+          "positive": [
+            "4",
+            0
+          ],
+          "negative": [
+            "4",
+            1
+          ],
+          "latent_image": [
+            "5",
+            0
+          ],
+          "seed": 20261203,
+          "steps": 8,
+          "cfg": 1.0,
+          "sampler_name": "euler",
+          "scheduler": "simple",
+          "denoise": 1.0
+        }
+      }
+    }
+  },
+  "attested": {
+    "recipe_sha16": "0695a1463425471f",
+    "usage": {
+      "gpuMs": 59126,
+      "vramPeakMiB": 7807,
+      "wallMs": 59451
+    },
+    "vramProfile": {
+      "peakMiB": 7807,
+      "warmMs": 37072,
+      "wallMs": 59451,
+      "source": "measured"
+    },
+    "evidence": {
+      "host": "GeekPro/100.100.140.75",
+      "externalId": "07339089-5166-49d6-90cf-04511865f9b8",
+      "out": "e7e3541f4e04a7aa776262da58c0defef0ff5829bbc1a92900085d3c3bd02fc0"
+    },
+    "resolution": "512x512",
+    "measurementNotes": [
+      "wallMs = client-side submit->history-visible for the first successful 512 run (59.5 s; the 8.7 GB int8 Qwen3-VL-8B text encoder was still cold, so loader node 2 executed).",
+      "warmMs = identical 512 recipe with a new seed (20261204) so the KSampler genuinely re-ran; all three loaders were cached, i.e. weights resident (37.1 s).",
+      "vramPeakMiB = max memory.used sampled at 500 ms across the recipe's genuine runs on a shared GPU; absolute floor was ~387 MiB idle (dwm + SodaMusic + ACE-Step) and other tenants may add load.",
+      "gpuMs is the server's own /api/jobs execution_end_time - execution_start_time; it agrees with wallMs within 273 ms (HTTP + 200 ms poll granularity).",
+      "A second 512 pass (g512warm, identical seed) returned in 282 ms with EVERY node including the KSampler cached: that is a cache re-save, not a generation, so it is excluded from usage and from artifacts. fakeArtifactCount stays 0.",
+      "vramPeakMiB is now the max memory.used strictly inside ComfyUI's own execution_start_time..execution_end_time for the recipe's genuine runs (the earlier whole-loop figure is retained per run as rawPeakOverWholeLoopMiB; the 500 ms sampler loop ran to its 420 s cap and could otherwise bleed into a neighbouring run)."
+    ]
+  },
+  "profiles": [
+    {
+      "resolution": "512x512",
+      "peakMiB": 7807,
+      "wallMs": 59451,
+      "warmMs": 37072,
+      "gpuMs": 59126,
+      "source": "measured",
+      "promptIds": [
+        "07339089-5166-49d6-90cf-04511865f9b8",
+        "22e75a13-3d7d-4bca-b5c5-7d4dcefe32ce"
+      ]
+    },
+    {
+      "resolution": "1024x1024",
+      "peakMiB": 7893,
+      "wallMs": 48446,
+      "warmMs": 48446,
+      "gpuMs": 48183,
+      "source": "measured",
+      "promptIds": [
+        "90366a57-31e5-4a06-ab40-a381b1d1b982"
+      ],
+      "note": "first 1024 attempt, already warm (loaders cached); 1.26x the 512 wall time at 4x the pixels - the 8-step turbo sampler is not pixel-bound, text-encoder + GGUF dequant dominate"
+    }
+  ],
+  "runs": [
+    {
+      "tag": "g512c",
+      "role": "first-success (512, weights partially resident)",
+      "prompt_id": "07339089-5166-49d6-90cf-04511865f9b8",
+      "resolution": "512x512",
+      "steps": 8,
+      "cfg": 1.0,
+      "seed": 20261203,
+      "status": "success",
+      "wsEvents": [
+        "execution_start",
+        "execution_cached",
+        "execution_success"
+      ],
+      "cachedNodes": [
+        "1",
+        "3",
+        "5"
+      ],
+      "wallMs": 59451,
+      "submitHttpMs": 12,
+      "serverExecStartMs": 1796299522077,
+      "serverExecEndMs": 1796299581203,
+      "gpuMs": 59126,
+      "vramPeakMiB": 7197,
+      "vramSamples": 120,
+      "preSubmitFreeMiB": 10474,
+      "preSubmitUsedMiB": 5577,
+      "genuineArtifact": true,
+      "artifact": {
+        "file": "artifacts/g512c_e7e3541f.png",
+        "remote": "attest/g512c_00001_.png",
+        "sha256": "e7e3541f4e04a7aa776262da58c0defef0ff5829bbc1a92900085d3c3bd02fc0",
+        "bytes": 409348,
+        "width": 512,
+        "height": 512,
+        "contentType": "image/png"
+      },
+      "vramRecomputed": {
+        "windowDefinition": "nvidia-smi samples inside ComfyUI's own execution_start_time..execution_end_time (±1500 ms padded variant)",
+        "executionWindow": {
+          "samples": 116,
+          "peakMiB": 7197,
+          "medianMiB": 5577,
+          "minMiB": 5577
+        },
+        "paddedWindow": {
+          "samples": 122,
+          "peakMiB": 7197,
+          "medianMiB": 5577,
+          "minMiB": 5577
+        },
+        "loopSpanMs": 65277,
+        "rawPeakOverWholeLoopMiB": 7197
+      }
+    },
+    {
+      "tag": "g512warm",
+      "role": "EXCLUDED-cache-hit (identical seed: KSampler cached, not a generation)",
+      "prompt_id": "cab94d03-0fb3-4820-b7d4-69f7573e9cd7",
+      "resolution": "512x512",
+      "steps": 8,
+      "cfg": 1.0,
+      "seed": 20261203,
+      "status": "success",
+      "wsEvents": [
+        "execution_start",
+        "execution_cached",
+        "execution_success"
+      ],
+      "cachedNodes": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7"
+      ],
+      "wallMs": 282,
+      "submitHttpMs": 8,
+      "serverExecStartMs": 1796299626144,
+      "serverExecEndMs": 1796299626177,
+      "gpuMs": 33,
+      "vramPeakMiB": 6261,
+      "vramSamples": 5,
+      "preSubmitFreeMiB": 9790,
+      "preSubmitUsedMiB": 6261,
+      "genuineArtifact": false,
+      "artifact": null,
+      "vramRecomputed": {
+        "windowDefinition": "nvidia-smi samples inside ComfyUI's own execution_start_time..execution_end_time (±1500 ms padded variant)",
+        "executionWindow": null,
+        "paddedWindow": {
+          "samples": 6,
+          "peakMiB": 6261,
+          "medianMiB": 6261,
+          "minMiB": 6261
+        },
+        "loopSpanMs": 6645,
+        "rawPeakOverWholeLoopMiB": 6261
+      }
+    },
+    {
+      "tag": "g512w2",
+      "role": "warm repeat (512, new seed, all weights resident)",
+      "prompt_id": "22e75a13-3d7d-4bca-b5c5-7d4dcefe32ce",
+      "resolution": "512x512",
+      "steps": 8,
+      "cfg": 1.0,
+      "seed": 20261204,
+      "status": "success",
+      "wsEvents": [
+        "execution_start",
+        "execution_cached",
+        "execution_success"
+      ],
+      "cachedNodes": [
+        "1",
+        "2",
+        "3"
+      ],
+      "wallMs": 37072,
+      "submitHttpMs": 9,
+      "serverExecStartMs": 1796299767915,
+      "serverExecEndMs": 1796299804714,
+      "gpuMs": 36799,
+      "vramPeakMiB": 7807,
+      "vramSamples": 77,
+      "preSubmitFreeMiB": 9788,
+      "preSubmitUsedMiB": 6263,
+      "genuineArtifact": true,
+      "artifact": {
+        "file": "artifacts/g512w2_279ec54a.png",
+        "remote": "attest/g512w2_00001_.png",
+        "sha256": "279ec54ac592201231482649af1728ffe04a5fb62e97b6ab634945f90e6727ee",
+        "bytes": 421170,
+        "width": 512,
+        "height": 512,
+        "contentType": "image/png"
+      },
+      "vramRecomputed": {
+        "windowDefinition": "nvidia-smi samples inside ComfyUI's own execution_start_time..execution_end_time (±1500 ms padded variant)",
+        "executionWindow": {
+          "samples": 72,
+          "peakMiB": 7807,
+          "medianMiB": 6263,
+          "minMiB": 6263
+        },
+        "paddedWindow": {
+          "samples": 78,
+          "peakMiB": 7807,
+          "medianMiB": 6263,
+          "minMiB": 6263
+        },
+        "loopSpanMs": 45929,
+        "rawPeakOverWholeLoopMiB": 7807
+      }
+    },
+    {
+      "tag": "g1024a",
+      "role": "high-res (1024, all weights resident)",
+      "prompt_id": "90366a57-31e5-4a06-ab40-a381b1d1b982",
+      "resolution": "1024x1024",
+      "steps": 8,
+      "cfg": 1.0,
+      "seed": 20261203,
+      "status": "success",
+      "wsEvents": [
+        "execution_start",
+        "execution_cached",
+        "execution_success"
+      ],
+      "cachedNodes": [
+        "1",
+        "2",
+        "3"
+      ],
+      "wallMs": 48446,
+      "submitHttpMs": 11,
+      "serverExecStartMs": 1796299634838,
+      "serverExecEndMs": 1796299683021,
+      "gpuMs": 48183,
+      "vramPeakMiB": 7893,
+      "vramSamples": 98,
+      "preSubmitFreeMiB": 9790,
+      "preSubmitUsedMiB": 6261,
+      "genuineArtifact": true,
+      "artifact": {
+        "file": "artifacts/g1024a_2526023f.png",
+        "remote": "attest/g1024a_00001_.png",
+        "sha256": "2526023f66ad918942927cc724f75a505964013c464808306b0eed06402825ec",
+        "bytes": 1543241,
+        "width": 1024,
+        "height": 1024,
+        "contentType": "image/png"
+      },
+      "vramRecomputed": {
+        "windowDefinition": "nvidia-smi samples inside ComfyUI's own execution_start_time..execution_end_time (±1500 ms padded variant)",
+        "executionWindow": {
+          "samples": 94,
+          "peakMiB": 7893,
+          "medianMiB": 6261,
+          "minMiB": 6261
+        },
+        "paddedWindow": {
+          "samples": 100,
+          "peakMiB": 7893,
+          "medianMiB": 6261,
+          "minMiB": 6261
+        },
+        "loopSpanMs": 54227,
+        "rawPeakOverWholeLoopMiB": 7893
+      }
+    }
+  ],
+  "apiContract": {
+    "submission": "POST /prompt {\"prompt\": {...}, \"client_id\": <tag>} -> 200 {prompt_id, number, node_errors:{}}; validation errors come back here with node_errors populated (never observed: our two failures were runtime)",
+    "jobs": {
+      "endpoint": "GET /api/jobs?offset=&limit= -> {jobs:[...], pagination:{offset,limit,total,has_more}}",
+      "statusVocabulary": [
+        "in_progress",
+        "completed",
+        "failed"
+      ],
+      "fields": [
+        "id (= prompt_id)",
+        "status",
+        "priority",
+        "create_time",
+        "execution_start_time",
+        "execution_end_time",
+        "outputs_count",
+        "previewable_outputs_count",
+        "preview_output",
+        "execution_error"
+      ],
+      "strengths": [
+        "one flat list for pending+running+history (no positional inference)",
+        "server-side ms timestamps -> gpuMs without a websocket",
+        "preview_output{filename,subfolder,type,metadata{kind,width,height},nodeId,mediaType} gives the artifact pointer directly",
+        "execution_error{node_id,node_type,exception_type,exception_message,traceback} is machine-readable failure classification",
+        "paginated"
+      ],
+      "gaps": [
+        "limit/offset only, no filter by status",
+        "no per-node progress",
+        "timestamps are wall-clock ms, no queue-wait breakdown beyond create_time vs execution_start_time"
+      ]
+    },
+    "queue": {
+      "endpoint": "GET /queue -> {queue_running:[...], queue_pending:[...]}",
+      "shape": "positional 5-tuple per item: [number:int, prompt_id:str, <full workflow dict>, {client_id, create_time}, [output_node_ids]]",
+      "strengths": [
+        "shows the whole queue order and the full graph of what is running (useful for multi-tenant forensics)",
+        "number = queue position"
+      ],
+      "gaps": [
+        "no status string - state is inferred from which array the item sits in",
+        "no execution timestamps at all -> cannot derive gpuMs",
+        "no preview/artifact pointer",
+        "echoes the entire 1.4 KB+ workflow per item, and history is absent entirely",
+        "no pagination"
+      ]
+    },
+    "history": {
+      "endpoint": "GET /history/<prompt_id> -> {prompt:[number, prompt_id, workflow, extra_data, output_ids], outputs:{nodeId:{images:[...]}}, status:{status_str, completed, messages:[...]}, meta}",
+      "role": "authoritative for final outputs and for the node-level event stream (execution_start / execution_cached / execution_error / execution_success)",
+      "notes": "execution_cached lists the node ids skipped via cache - the ONLY signal that distinguishes a real generation from a cache re-save; both our failures were visible here as status_str=error with an execution_error message before /api/jobs was consulted"
+    },
+    "verdict": "Provider contract should poll /api/jobs as the single source of truth for state + timing + artifact pointer, keep /history for per-node outputs and cache diagnostics, and treat /queue as a debug-only cross-check (positional, timestamp-free, graph-echoing)."
+  },
+  "guardrails": {
+    "preSubmitFreeVramMiB": [
+      {
+        "tag": "g512a",
+        "freeMiB": 15664
+      },
+      {
+        "tag": "g512b",
+        "freeMiB": 15664
+      },
+      {
+        "tag": "g512c",
+        "freeMiB": 10474
+      },
+      {
+        "tag": "g512warm",
+        "freeMiB": 9790
+      },
+      {
+        "tag": "g1024a",
+        "freeMiB": 9790
+      },
+      {
+        "tag": "g512w2",
+        "freeMiB": 9788
+      }
+    ],
+    "minimumObservedFreeMiB": 9788,
+    "thresholdMiB": 1500,
+    "allSubmitsPassed": true,
+    "submissions": 6,
+    "note": "free was read via nvidia-smi before every submission; the 1500 MiB floor was never approached (lowest observed 9790 MiB). Two runtime failures were weight-recipe errors, not resource errors, so they are classified RECIPE_DRIFT; no OOM occurred and no retry storm was issued (a source-code read-only diagnosis sat between attempts 2 and 3)."
+  },
+  "failures": [
+    {
+      "prompt_id": "9924ac3b-6607-4fd5-872a-c79c7018df50",
+      "classification": "RECIPE_DRIFT",
+      "node": "3/VAELoader",
+      "exception": "RuntimeError: size mismatch for encoder.conv_in.weight: copying [96,4,3,3] ... expected [128,3,3,3]",
+      "cause": "E:\\Unsloth\\models\\qwen_image_2.1_vae_bf16.safetensors is a diffusers AutoencodingEngine (4-channel) and is not loadable as a ComfyUI Qwen-Image VAE, despite appearing in the VAELoader combo.",
+      "wallMs": 616,
+      "gpuMs": 285,
+      "fix": "use qwen_image_2.1_vae_bf16_comfyorg.safetensors"
+    },
+    {
+      "prompt_id": "dd791eb8-7c47-4db5-854d-74c54d0d4f63",
+      "classification": "RECIPE_DRIFT",
+      "node": "6/KSampler",
+      "exception": "RuntimeError: Given normalized_shape=[4096], expected input with shape [*4096], but got input of size[1, 46, 3584]",
+      "cause": "Qwen-Image-2.1 GGUF expects 4096-d conditioning; qwen_2.5_vl_7b_fp8_scaled.safetensors emits 3584 (Qwen2.5-VL-7B). comfy/sd.py:2128 gates the Qwen-Image-2.1 clip target on CLIPType.QWEN_IMAGE + TEModel.QWEN3VL_8B, so the TE must be a Qwen3-VL-8B.",
+      "wallMs": 51153,
+      "gpuMs": 50741,
+      "fix": "clip_name=qwen3vl_8b_int8_convrot.safetensors with type=qwen_image (and TextEncodeQwenImage21, whose tokenizer/TE are hardcoded model_type=qwen3vl_8b)"
+    }
+  ],
+  "verification": {
+    "fakeArtifactCount": 0,
+    "pixelStats": {
+      "artifacts/g512c_e7e3541f.png": {
+        "mode": "RGB",
+        "size": [
+          512,
+          512
+        ],
+        "meanRGB": [
+          66.1,
+          69.8,
+          66.7
+        ],
+        "stdRGB": [
+          44.1,
+          42.0,
+          44.2
+        ],
+        "minRGB": [
+          0,
+          0,
+          0
+        ],
+        "maxRGB": [
+          255,
+          255,
+          251
+        ],
+        "contrastRange": [
+          255,
+          255,
+          251
+        ],
+        "lumaEntropyBits": 7.25,
+        "distinctLumaValues": 254,
+        "blankCheck": "non-blank"
+      },
+      "artifacts/g512w2_279ec54a.png": {
+        "mode": "RGB",
+        "size": [
+          512,
+          512
+        ],
+        "meanRGB": [
+          70.9,
+          71.3,
+          66.1
+        ],
+        "stdRGB": [
+          44.4,
+          43.3,
+          46.5
+        ],
+        "minRGB": [
+          0,
+          0,
+          0
+        ],
+        "maxRGB": [
+          255,
+          252,
+          251
+        ],
+        "contrastRange": [
+          255,
+          252,
+          251
+        ],
+        "lumaEntropyBits": 7.32,
+        "distinctLumaValues": 252,
+        "blankCheck": "non-blank"
+      },
+      "artifacts/g1024a_2526023f.png": {
+        "mode": "RGB",
+        "size": [
+          1024,
+          1024
+        ],
+        "meanRGB": [
+          72.6,
+          68.1,
+          55.6
+        ],
+        "stdRGB": [
+          49.0,
+          44.8,
+          43.1
+        ],
+        "minRGB": [
+          0,
+          0,
+          0
+        ],
+        "maxRGB": [
+          255,
+          255,
+          255
+        ],
+        "contrastRange": [
+          255,
+          255,
+          255
+        ],
+        "lumaEntropyBits": 7.29,
+        "distinctLumaValues": 256,
+        "blankCheck": "non-blank"
+      }
+    },
+    "artifactChecks": [
+      {
+        "file": "artifacts/g512c_e7e3541f.png",
+        "sha256": "e7e3541f4e04a7aa776262da58c0defef0ff5829bbc1a92900085d3c3bd02fc0",
+        "bytes": 409348,
+        "contentType": "image/png",
+        "resolution": "512x512"
+      },
+      {
+        "file": "artifacts/g512w2_279ec54a.png",
+        "sha256": "279ec54ac592201231482649af1728ffe04a5fb62e97b6ab634945f90e6727ee",
+        "bytes": 421170,
+        "contentType": "image/png",
+        "resolution": "512x512"
+      },
+      {
+        "file": "artifacts/g1024a_2526023f.png",
+        "sha256": "2526023f66ad918942927cc724f75a505964013c464808306b0eed06402825ec",
+        "bytes": 1543241,
+        "contentType": "image/png",
+        "resolution": "1024x1024"
+      }
+    ],
+    "visualAssessment": "All three artifacts inspected by eye and via PIL. Each shows a coherent photographic scene matching the prompt: a red fox in a yellow raincoat on wet cobblestones with warm street-lamp bokeh and puddle reflections. Not black, not noise, not mode-collapsed; the 1024 version is sharply detailed with specular water and no banding. Cross-check on determinism: the warm run (seed 20261204) produced a visibly different composition (side view, brick wall, potted plant) than the first run (seed 20261203, head-on view) - proving the KSampler really re-executed; the excluded cache-hit pass was pixel-equivalent to the first run apart from PNG metadata, confirming it was a re-save rather than a generation. Quantitative non-blank gate: luma entropy 7.25-7.32 bits, per-channel std 42-49, full 0-255 contrast range on all three.",
+    "excluded": [
+      {
+        "tag": "g512warm",
+        "reason": "every node including the KSampler was cache-hit; 282 ms output is a re-save of a previously computed latent, not a generation",
+        "sha256": "0f8e5a4be5b11975adb84f1aa4393f5f84a4c6371a47a3411acf1953efac82e3",
+        "copiedToArtifacts": false
+      }
+    ],
+    "nonBlankCount": 3,
+    "warmRunDifferential": "g512c (seed 20261203) and g512w2 (seed 20261204) are distinct images with distinct sha256 - the warm number is a real generation, not a cache replay."
+  },
+  "openQuestions": [
+    "No true cold-start number exists for this recipe: ComfyUI was already running as a shared service (other tenants' models resident), and restarting it is out of scope on a shared box. wallMs above is 'first run of this graph', warmMs is 'all three loaders cached'. A provider contract that bills cold starts needs a dedicated, restartable worker.",
+    "8.7 GB int8 Qwen3-VL-8B text encoder loading is the single biggest cost in the 512 first run (~22 s of the 59.5 s); a KV-cache/QwenImage21Cache node may cut warm text-encode further - untested.",
+    "512x512 is below Qwen-Image-2.1's trained sweet spot; both resolutions produced valid images, so 1024 is the recommended attest resolution for quality-sensitive admission."
+  ]
+}

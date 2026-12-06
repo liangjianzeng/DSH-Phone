@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-05T09:33:13.718Z",
+  "purpose": "M2-01 t2m 真生成取证：music provider（DGX ACE-Step 原生 API）→ :8900 → 30s/BPM80 WAV → 时长实测 ±5%",
+  "host": "gx10-85f3（DGX Spark · GB10 统一内存）",
+  "adjudication": "lead 2026-12-05 裁：音乐走 DGX ACE-Step 原生 API（release_task/query_result/v1/audio），不走已离线且动用需授权的 GeekPro :8190 壳",
+  "service": {
+    "baseUrl": "http://127.0.0.1:8900",
+    "engine": "ACE-Step-1.5 native api_server（vendor/ACE-Step-1.5）",
+    "model": "acestep-v15-turbo",
+    "provider": "dsh-media-provider-music",
+    "providerVersion": "0.2.0-m2"
+  },
+  "t2m": {
+    "requested": {
+      "duration_s": 30,
+      "bpm": 80,
+      "audio_format": "wav",
+      "thinking": false
+    },
+    "externalId": "f60f3e6e-6a08-42b6-80de-9f13c0fbe3bf",
+    "measuredDurationSec": 30,
+    "selfReportedDuration": 30,
+    "driftPct": 0,
+    "wallMs": 15119,
+    "sha256": "sha256:77a2cf563d9db461f4e15eb499f36945ced477dd62b5a11062ed7ee0044d5d9c",
+    "contentType": "audio/wav",
+    "pass": true,
+    "measureMethod": "WAV RIFF/fmt+data 头解析（不依赖 ffprobe）"
+  },
+  "notes": "时长实测＝下载 WAV 后解析 data 块字节/byteRate；对端 metas.duration 自报 30.0 与实测 30.00 一致；drift 0.00% 在 ±5% 内。音频产物在引擎盘 .cache/acestep/tmp/api_audio/<externalId>.wav（对端白名单通道 v1/audio 可取）。"
+}

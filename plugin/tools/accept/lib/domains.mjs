@@ -1,0 +1,43 @@
+// 六张域的声明（照 design-implementation.md §2.6 域清单，一字不差地落成代码）
+// ────────────────────────────────────────────────────────────────────────────
+// 判据脚本用它开"每用例独立 DSH_HOME"下的两本账 + 四张辅助域。宿主真实现里换成
+// `ctx.storageDomain.defineDomain(...)` 即可，**spec 形状一致**（name/version/layout/
+// global/tables），所以这份声明可以直接被 Lane 抄进 core。
+'use strict';
+import path from 'node:path';
+import { openDomain } from './store_fake.mjs';
+
+export const DOMAIN_SPECS = {
+  runs: { name: 'media_runs', version: 1, layout: 'per-record', global: { seq: 0, lastReconcileAt: 0 }, tables: ['runs', 'archive'] },
+  stats: { name: 'media_stats', version: 1, layout: 'per-record', global: { seq: 0 }, tables: ['events', 'agg'] },
+  assets: { name: 'media_assets', version: 1, layout: 'per-record', global: { indexVersion: 0 }, tables: ['manifests', 'bySession', 'deleted'] },
+  models: { name: 'media_models', version: 1, layout: 'per-record', global: { lastProbeAt: 0 }, tables: ['refs', 'origins'] },
+  services: { name: 'media_services', version: 1, layout: 'single', global: { bootId: '' }, tables: ['services', 'egress_log'] },
+  quota: { name: 'media_quota', version: 1, layout: 'single', global: { day: '' }, tables: ['sessions', 'hosts'] },
+};
+
+/** §23.3-5 的 15 个 StatEvent.kind（M0-05 断言"全部可写"就吃这份清单）。 */
+export const STAT_KINDS = [
+  'submit', 'start', 'firstbyte', 'settle', 'cancel', 'queue_wait', 'vram_grant', 'quota',
+  'egress', 'card_shown', 'card_act', 'acl_denied', 'consent', 'publish', 'purge',
+];
+
+/** §2.2/M0-06 的 19 个 FailureCode（NVML_UNAVAILABLE 是观测态，**不在**此列）。 */
+export const FAILURE_CODES = [
+  'NODE_MISSING', 'MODEL_MISSING', 'RECIPE_DRIFT', 'OOM', 'VRAM_DENIED', 'TIMEOUT', 'AUTH', 'RATE_LIMIT',
+  'MANAGER_DENIED', 'MANAGER_DISABLED', 'PROXY_TLS', 'BAD_SPEC', 'DEPENDENCY_MISSING', 'EGRESS_DENIED',
+  'NO_CONTROLLER', 'CONSENT_MISSING', 'GHOST_ASSET', 'PUBLISH_BLOCKED', 'QUOTA',
+];
+
+export const OBSERVATION_STATES = ['NVML_UNAVAILABLE'];
+
+/** 打开一个 home 下的六张域。 */
+export function makeDomains(home, { dir } = {}) {
+  const root = dir || path.join(home.data, 'domains');
+  const out = {};
+  for (const [k, spec] of Object.entries(DOMAIN_SPECS)) {
+    out[k] = openDomain({ ...spec, dir: path.join(root, spec.name) });
+  }
+  out.__root = root;
+  return out;
+}

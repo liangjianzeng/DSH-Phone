@@ -1,0 +1,7 @@
+{
+  "__note": "GeekPro /api/jobs 返回形态（job_id == prompt_id，含 cancelled 终态）。取消通路断言以此为形。",
+  "jobs": [
+    { "job_id": "3f2a1c9e-6d0b-4c1a-9d2e-1a2b3c4d5e6f", "prompt_id": "3f2a1c9e-6d0b-4c1a-9d2e-1a2b3c4d5e6f", "status": "success", "created": 1764752001, "completed": 1764752063 },
+    { "job_id": "7b0c2d1e-1111-4222-8333-444455556666", "prompt_id": "7b0c2d1e-1111-4222-8333-444455556666", "status": "cancelled", "created": 1764752101, "completed": 1764752114 }
+  ]
+}

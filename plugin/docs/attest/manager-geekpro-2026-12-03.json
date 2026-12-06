@@ -1,0 +1,189 @@
+{
+ "purpose": "B2 取证：GeekPro 上安装 ComfyUI-Manager 并验证路由前缀 / Security-Level 头",
+ "host": "Liang-GeekPro",
+ "endpoint": "http://100.100.140.75:8188",
+ "channel": "Tailscale",
+ "probedBy": "ops-geekpro / ssh(jianz)+PowerShell EncodedCommand + HTTP from gx10-85f3",
+ "probedAt": "2026-12-03T18:17:12+08:00",
+ "install": {
+  "method": "git clone https://github.com/ltdrdata/ComfyUI-Manager.git E:\\ComfyUI\\custom_nodes\\ComfyUI-Manager",
+  "git_version": "git version 2.55.0.windows.2",
+  "repo_remote_resolved": "ltdrdata/ComfyUI-Manager (GitHub, 现由 Comfy-Org 维护)",
+  "commit": "967de883db87b4da4be310b90b654d4f573adda7",
+  "branch": "main",
+  "manager_reported_version": "V3.44  (GET /manager/version)",
+  "pip_comfyui_manager": "NOT INSTALLED —— `python -m pip show comfyui-manager comfyui_manager` → WARNING: Package(s) not found",
+  "comfyui_shipped_manager_requirements": "E:\\ComfyUI\\manager_requirements.txt 内容 = `comfyui_manager==4.2.2`（ComfyUI 0.46 期望的是 pip 包 V4；未安装，见 notes）",
+  "pre_state": "见 docs/attest/manager-before.json；custom_nodes 原来只有 ComfyUI-GGUF@9ecc3c4",
+  "restart": "按 PID 停 28688/4548（两条命令行同为 E:\\ComfyUI\\main.py，venv trampoline + uv base python），再用原参数 + --enable-manager 重启",
+  "launch_cmd": "E:\\ComfyUI\\venv\\Scripts\\python.exe E:\\ComfyUI\\main.py --listen 0.0.0.0 --port 8188 --preview-method none --enable-manager",
+  "comfy_commit": "a20552b5efd844ddf4da9dce4f55e313333a9ef9",
+  "comfyui_version": "0.46.0"
+ },
+ "manager_config_ini": {
+  "path": "E:\\ComfyUI\\user\\__manager\\config.ini",
+  "security_level": "normal",
+  "network_mode": "public",
+  "db_mode": "cache",
+  "channel_url": "https://raw.githubusercontent.com/ltdrdata/ComfyUI-Manager/main",
+  "allow_git_url_install": false,
+  "allow_pip_install": false,
+  "allow_flagged_nodepack_install": false,
+  "update_policy": "stable-comfyui",
+  "component_policy": "workflow",
+  "model_download_by_agent": false
+ },
+ "routes": {
+  "/system_stats": {
+   "status": 200,
+   "snippet": "{\"system\": {\"os\": \"win32\", \"ram_total\": 50868064256, \"ram_free\": 34560069632, \"comfyui_version\": \"0.46.0\", \"required_frontend_version\": \"1.59.10\", \"installed_templates_version\": \"0.11.112\", \"required_templates_version\": \"0.11.112\", \"comfy_package_versions\": [{"
+  },
+  "/manager/version": {
+   "status": 200,
+   "snippet": "V3.44"
+  },
+  "/v2/manager/version": {
+   "status": 404,
+   "snippet": ""
+  },
+  "/customnode/getlist": {
+   "status": 500,
+   "snippet": "500 Internal Server Error  Server got itself in trouble"
+  },
+  "/customnode/getlist?mode=cache": {
+   "status": 200,
+   "snippet": "{\"channel\": \"default\", \"node_packs\": {\"comfyui-simple-float-slider\": {\"author\": \"Carasibana\", \"description\": \"ComfyUI custom nodes providing styled draggable float and integer slider widgets\", \"files\": [\"https://github.com/Carasibana/ComfyUI-SimpleFloatSlider\""
+  },
+  "/externalmodel/getlist": {
+   "status": 500,
+   "snippet": "500 Internal Server Error  Server got itself in trouble"
+  },
+  "/externalmodel/getlist?mode=cache": {
+   "status": 200,
+   "snippet": "{\"models\": [{\"base\": \"FLUX.1\", \"description\": \"(FLUX.1 Verison) To view the preview in high quality while running samples in ComfyUI, you will need this model.\", \"filename\": \"taef1_decoder.pth\", \"name\": \"TAEF1 Decoder\", \"reference\": \"https://github.com/madebyo"
+  },
+  "/manager/queue/status": {
+   "status": 200,
+   "snippet": "{\"total_count\": 0, \"done_count\": 0, \"in_progress_count\": 0, \"is_processing\": false}"
+  },
+  "/v2/manager/queue/status": {
+   "status": 404,
+   "snippet": ""
+  },
+  "/customnode/installed": {
+   "status": 200,
+   "snippet": "{\"ComfyUI-GGUF\": {\"ver\": \"9ecc3c48e7ec48ec6fee95de90197ae7aee6644e\", \"cnr_id\": \"\", \"aux_id\": \"ComfyUI-GGUF.git\", \"enabled\": true}, \"ComfyUI-Manager\": {\"ver\": \"967de883db87b4da4be310b90b654d4f573adda7\", \"cnr_id\": \"comfyui-manager\", \"aux_id\": \"ltdrdata/ComfyUI-M"
+  },
+  "/v2/customnode/installed": {
+   "status": 404,
+   "snippet": ""
+  },
+  "/customnode/getmappings?mode=cache": {
+   "status": 200,
+   "snippet": "{\"https://gist.githubusercontent.com/alkemann/7361b8eb966f29c8238fd323409efb68/raw/f9605be0b38d38d3e3a2988f89248ff557010076/alkemann.py\": [[\"Int to Text\", \"Save A1 Image\", \"Seed With Text\"], {\"title_aux\": \"alkemann nodes\"}], \"sd-webui-color-enhance\": [[\"MMaker"
+  },
+  "/snapshot/get_current": {
+   "status": 200,
+   "snippet": "{\"comfyui\": \"a20552b5efd844ddf4da9dce4f55e313333a9ef9\", \"git_custom_nodes\": {\"https://gitcode.com/gh_mirrors/co/ComfyUI-GGUF.git\": {\"hash\": \"9ecc3c48e7ec48ec6fee95de90197ae7aee6644e\", \"disabled\": false}, \"https://github.com/ltdrdata/ComfyUI-Manager.git\": {\"has"
+  },
+  "/snapshot/getlist?mode=cache": {
+   "status": 200,
+   "snippet": "{\"items\": []}"
+  },
+  "/comfyui_manager/comfyui_versions": {
+   "status": 200,
+   "snippet": "{\"versions\": [\"nightly\", \"v0.46.0-14-ga20552b5e\", \"v0.47.1\", \"v0.47.0\", \"v0.46.4\", \"v0.46.3\"], \"current\": \"v0.46.0-14-ga20552b5e\"}"
+  },
+  "/v2/comfyui_manager/comfyui_versions": {
+   "status": 404,
+   "snippet": ""
+  },
+  "/manager/db_mode": {
+   "status": 200,
+   "snippet": "cache"
+  },
+  "/v2/manager/db_mode": {
+   "status": 404,
+   "snippet": ""
+  },
+  "/manager/notice": {
+   "status": 200,
+   "snippet": "                 <p><b>Keywords: security</b></p> <hr> <p>Issue News:</p> <ul> <li>[security] Compromised litellm PyPI packages (v1.82.7, v1.82.8) have been added to ComfyUI-Manager's security scanner blacklist. These packages were part of a supply chain attac"
+  },
+  "/manager/policy/component": {
+   "status": 200,
+   "snippet": "workflow"
+  },
+  "/manager/preview_method": {
+   "status": 200,
+   "snippet": "DISABLED"
+  },
+  "/api/manager/version": {
+   "status": 200,
+   "snippet": "V3.44"
+  },
+  "/manager/channel_url_list": {
+   "status": 200,
+   "snippet": "{\"selected\": \"default\", \"list\": [\"default::https://raw.githubusercontent.com/ltdrdata/ComfyUI-Manager/main\", \"recent::https://raw.githubusercontent.com/ltdrdata/ComfyUI-Manager/main/node_db/new\", \"legacy::https://raw.githubusercontent.com/ltdrdata/ComfyUI-Mana"
+  },
+  "/v2/manager/is_legacy_manager_ui": {
+   "status": 404,
+   "snippet": ""
+  }
+ },
+ "security_level_header_probe": {
+  "method": "对声明了 security 的 POST 端点，只发注定在校验阶段失败/在入队前抛错的 body（空 body 或指向不存在的 model），确认零副作用：未 install/delete 任何东西，未碰 /queue 的写语义",
+  "results": {
+   "POST /manager/queue/install_model  body=non-whitelisted .safetensors | no header": {
+    "status": 500,
+    "body": "500 Internal Server Error  Server got itself in trouble"
+   },
+   "POST /manager/queue/install_model  body=non-whitelisted .safetensors | Security-Level: strong": {
+    "status": 500,
+    "body": "500 Internal Server Error  Server got itself in trouble"
+   },
+   "POST /manager/queue/install_model  body=non-whitelisted .safetensors | Security-Level: weak": {
+    "status": 500,
+    "body": "500 Internal Server Error  Server got itself in trouble"
+   },
+   "POST /manager/queue/uninstall  body={} (KeyError before any queue) | no header": {
+    "status": 500,
+    "body": "500 Internal Server Error  Server got itself in trouble"
+   },
+   "POST /manager/queue/uninstall  body={} (KeyError before any queue) | Security-Level: strong": {
+    "status": 500,
+    "body": "500 Internal Server Error  Server got itself in trouble"
+   },
+   "POST /manager/queue/uninstall  body={} (KeyError before any queue) | Security-Level: weak": {
+    "status": 500,
+    "body": "500 Internal Server Error  Server got itself in trouble"
+   }
+  },
+  "source_evidence": [
+   "findstr /S /I /N \"Security-Level\" E:\\ComfyUI\\custom_nodes\\ComfyUI-Manager\\*.py → 0 命中：服务端代码从不读这个头",
+   "glob/manager_server.py:127 `def is_allowed_security_level(level)` → 只读 `core.get_config()['security_level']`（config.ini [default] security_level）",
+   "glob/manager_server.py:36-42 的告警原文：`security_level is read once at ComfyUI startup, so changing it needs a restart ... STOP ComfyUI, edit config.ini, then start it again`",
+   "glob/manager_core.py:2099 合法取值 ('normal','strong','normal-','weak')，:2178 默认 'normal'",
+   "openapi 的 components.securitySchemes.securityLevel = {type: apiKey, in: header, name: Security-Level} 只是文档声明，实现里没有对应中间件"
+  ],
+  "verdict": "Security-Level 请求头**不被读取**。授权与否完全由 config.ini 的 security_level（进程启动时读一次）决定；带不带该头、取 strong/weak，同一请求状态码完全一致（见 results）。OpenAPI 里那 13 个（main）/6 个（v4）标了 security 的 op，是 spec 装饰，不是网关校验。"
+ },
+ "verdict": {
+  "which_prefix_alive": "裸路径（main 分支 V3.44）：/manager/* + /customnode/* + /externalmodel/* + /snapshot/* + /comfyui_manager/* 全部 200；/v2/* 全部 404",
+  "why": "跑起来的是 custom_nodes clone（main = V3.44），不是 pip 包 comfyui_manager 4.x；/v2 路由只在 V4 pip 包里注册。且 --enable-manager 只是打开 ComfyUI 侧的 Manager 集成，HTTP API 由 custom node 自己注册，未装 pip 包也能全量工作（日志里打了 pip 提示但路由照样通）",
+  "doc_negotiation_order": "文档里「先 /v2/… 再裸路径」的顺序**能work但浪费一次往返**：本机 /v2 恒 404。建议改成先 GET /manager/version（或 /api/manager/version）判定 V3/V4——V4 才有 /v2；或按 pip 包存在性判定。另外 ComfyUI 会把整套路由再挂一份到 /api 前缀（/api/manager/version 200），做健康判定时二选一即可",
+  "must_fix": "GET /customnode/getlist、/externalmodel/getlist、/customnode/getmappings **不带 mode 会 500**（源码 request.rel_url.query[\"mode\"] 直接下标取，KeyError）。必须带 ?mode=cache|latest|local，mode=cache 是本地缓存最稳（latest 在 raw.githubusercontent 不通时返回空 dict）",
+  "network": "机器到 raw.githubusercontent.com 不稳定（日志出现 ClientConnectorError: 指定的网络名不再可用），db_mode=cache 下 getlist 仍可用；插件不要把 getlist 当硬依赖"
+ },
+ "health_after": {
+  "system_stats": 200,
+  "queue_status": {
+   "total_count": 0,
+   "done_count": 0,
+   "in_progress_count": 0,
+   "is_processing": false
+  },
+  "note": "ComfyUI 已带 --enable-manager 正常提供服务；ACE-Step(uvicorn :8190, PID 11848) 全程未动"
+ },
+ "rollback_discipline": "未触发回滚：/system_stats=200。已删除用于脱离 SSH 会话的三个计划任务（DSH_COMFY_MGR/DSH_COMFY_ORIG/DSH_STUDIO，schtasks 方式启动）以免 23:59 二次拉起；E:\\ComfyUI\\.dsh-attest\\ 下留了 before.json/comfy-mgr-out.log 等证据"
+}

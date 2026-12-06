@@ -1,0 +1,24 @@
+{
+  "__note": "GeekPro 真机路由实况（2026-12-03 本机 curl 逐条实测，--enable-manager 开着）。三条实测结论，实现侧照抄别再猜：① /api/jobs 200 ⇒ 取消通路走 /api/jobs（/interrupt 404）。② Manager 协商顺序＝先 GET /manager/version（200，裸文本 V3.44）判版本再选族；/v2/manager/version 恒 404 —— 把 /v2 放前面会把装好的 Manager 误判成\"没装\"。③ getlist 必须带 ?mode=cache：不带 500（Manager 源码 query[\"mode\"] 是硬下标），带了 200。",
+  "endpoint": "http://100.100.140.75:8188",
+  "routes": {
+    "/system_stats": 200,
+    "/object_info": 200,
+    "/queue": 200,
+    "/history": 200,
+    "/prompt": 200,
+    "/api/jobs": 200,
+    "/api/jobs/{id}/cancel": 404,
+    "/interrupt": 404,
+    "/manager/version": 200,
+    "/v2/manager/version": 404,
+    "/customnode/getlist": 500,
+    "/customnode/getlist?mode=cache": 200,
+    "/externalmodel/getlist": 500,
+    "/externalmodel/getlist?mode=cache": 200
+  },
+  "bodies": {
+    "/manager/version": "V3.44"
+  },
+  "probedAt": "2026-12-03T12:58:00Z"
+}

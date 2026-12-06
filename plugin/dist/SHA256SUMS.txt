@@ -1,1 +1,2 @@
-78cf29e5979a7dd1d5ca0f97599d2d40c1b8327e1398e11957a11e7bca938a17  dsh-device-manager-0.1.6.tar.gz
+22c4a911ae506ee71ab8df37df801343fb402b107fed280e07f2008967f1b815  dsh-media-core-0.0.0.tar.gz
+2a00f1f40a6fc14ba669df0d3b191b5ccf1f2cb3c15474b7346bcc3e2ea95e5c  dsh-skill-media-studio-0.0.0.tar.gz

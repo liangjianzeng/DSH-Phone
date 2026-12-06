@@ -1,0 +1,13 @@
+// Provider 侧的唯一对外出口（§1.2 单向依赖：scene-* → core → seam types ← provider-*）
+// ────────────────────────────────────────────────────────────────────────────
+// core 只从这里拿东西，不许 `import` 具体 provider 文件；provider 只吃注入的 `ProviderCtx`。
+'use strict';
+
+export { createCloudProvider, PROVIDER_NAME, RECIPE_SHA16 } from './cloud-provider.mjs'; // 夹具指纹常量已删：modelSha 只能由 media_models 注入
+export { DIRECT_CAPABILITY, QUEUE_CAPABILITY, normalizeAuthKind, assertNoDangerHeader } from './capabilities.mjs';
+export { observeJobs, observeCloudJob } from './observation.mjs';
+export { perr, requireHttp, assertDeclaredParams, lineageBits, mapSubmitStatus } from './common.mjs';
+
+// 音乐通道（DGX ACE-Step 原生 API：release_task/query_result/v1/audio；lead 2026-12-05 裁决改道，
+// 不再走已离线的 GeekPro :8190 壳；破坏性路由在 deny 表、声纹走 release_task 字段需 consent）
+export { createMusicProvider, PROVIDER_NAME as MUSIC_PROVIDER_NAME, DENIED_ROUTES as MUSIC_DENIED_ROUTES, APPROVAL_FOR_DENIED as MUSIC_UNLOAD_APPROVAL, NOT_ADVERTISED as MUSIC_NOT_ADVERTISED } from './music/provider.mjs';

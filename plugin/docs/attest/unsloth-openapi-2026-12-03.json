@@ -1,0 +1,8365 @@
+{
+ "purpose": "B3 取证：Unsloth Studio 实跑 + OpenAPI schema（只读，未发起任何训练/导出）",
+ "host": "Liang-GeekPro",
+ "root": "E:\\Unsloth",
+ "probedBy": "ops-geekpro / ssh 隧道(ssh -L 18889:127.0.0.1:8889) from gx10-85f3",
+ "probedAt": "2026-12-03T18:18:16+08:00",
+ "running": true,
+ "how_started": {
+  "official_exe_failed": "Start-Process E:\\Unsloth\\app\\unsloth-studio.exe 会自己退出：它最终调用 E:\\Unsloth\\studio\\unsloth_studio\\Scripts\\python.exe，而该 exe 是 uv trampoline，pyvenv.cfg home 指向空目录 E:\\Unsloth\\uv-python\\cpython-3.13-windows-x86_64-none（`dir` 返回「找不到文件」）→ `error: uv trampoline failed to spawn Python child process / entity not found (os error 2)`。unsloth-studio.exe 走同一 venv，故同样失败。**这是用户机器上既有的安装损坏，不是本次操作造成的**",
+  "second_failure": "脱离 SSH 会话的第二个坑：Start-Process 起的子进程会在 sshd 结束会话时被连带杀掉（用 180s sleeper 验证：会话结束后 PID 消失）。改用 schtasks 计划任务（cmd /c bat）拉起，进程树归属 Task Scheduler 才存活。wmic 在本机已被移除，不能用 wmic process call create",
+  "third_failure": "计划任务默认工作目录是 C:\\Windows\\System32，unsloth_cli 直接拒绝运行：「Unsloth cannot run from C:\\Windows\\System32」。bat 里必须先 cd /d C:\\Users\\jianz",
+  "working_cmdline": "E:\\Unsloth\\uv-python\\cpython-3.13.17-windows-x86_64-none\\python.exe -X utf8 E:\\ComfyUI\\.dsh-attest\\studio_run.py studio -p 8889  （studio_run.py 就是官方 trampoline 的那段 `from unsloth_cli import app; sys.exit(app())`；env: PYTHONPATH=E:\\Unsloth\\studio\\unsloth_studio\\Lib\\site-packages, VIRTUAL_ENV=同目录, UNSLOTH_STUDIO_HOME=E:\\Unsloth\\studio）",
+  "note": "绕开损坏的 venv trampoline 的方式=用可用解释器 E:\\Unsloth\\uv-python\\cpython-3.13.17-windows-x86_64-none\\python.exe + PYTHONPATH 指到 venv 的 site-packages；没有改动用户的 venv/config"
+ },
+ "listener": {
+  "pid": 18912,
+  "binds": [
+   "127.0.0.1:8889",
+   "192.168.1.211:8889 (LAN access auto-started)"
+  ],
+  "requested": "-p 8889",
+  "why_not_8888": "8888 已被 PID 9644 占用（100.100.140.75:8888，HTTPS，另有同 PID 的 80/443/8443），Studio 的 LAN access 想绑 100.100.140.75:8888 时 WinError 10048 跳过",
+  "remote_access": "Tailscale 地址上不通（只绑 127.0.0.1 + 192.168.1.211），取证走 ssh -L 18889:127.0.0.1:8889"
+ },
+ "health_evidence": {
+  "GET /api/health": {
+   "status": 200,
+   "body": {
+    "status": "healthy",
+    "timestamp": "2026-12-03T18:18:11.671410",
+    "service": "Unsloth UI Backend",
+    "chat_only": true,
+    "desktop_protocol_version": 1,
+    "desktop_manageability_version": 2,
+    "supports_desktop_auth": true,
+    "supports_desktop_backend_ownership": true,
+    "studio_root_id": "27f6563c863b642a36d1d72d4718d7848579364bb65a444b43e2c928915b1ff9",
+    "native_path_leases_supported": false,
+    "hf_endpoint": "https://hf-mirror.com",
+    "hf_datasets_server": "https://datasets-server.huggingface.co",
+    "hub_source": "huggingface",
+    "hub_proxy": "/api/hub/proxy/dbf2ddcca850",
+    "datasets_server_proxy": null,
+    "hardware_detecting": true,
+    "hardware_detection_deferred": true
+   }
+  },
+  "criterion": "status==healthy 且 service=='Unsloth UI Backend'（与 colab.py:380-384 / install.ps1 Test-StudioHealth 判据一致）"
+ },
+ "openapi": {
+  "url": "/openapi.json (1,213,872 bytes)",
+  "alt": "/api/openapi.json → 404",
+  "title": "Unsloth UI Backend",
+  "version": "2026.11.4",
+  "openapi": "3.1.0",
+  "total_paths": 605
+ },
+ "auth": {
+  "verdict": "训练/导出类端点**必须鉴权**：GET /api/train/status、/api/train/runs 无 token → 401 {\"detail\":\"Not authenticated\"}。/api/health 与 /openapi.json 免鉴权。openapi components.securitySchemes 只有一个 HTTPBearer；683 个 op 显式标 HTTPBearer，含 /api/train/start、/api/train/stop",
+  "status_body": {
+   "initialized": true,
+   "default_username": "unsloth",
+   "login_mode": "single",
+   "full_access": true,
+   "requires_password_change": false
+  },
+  "token_flow": {
+   "POST /api/auth/login": {
+    "request": {
+     "username": "required",
+     "password": "required"
+    },
+    "response200": [
+     "access_token",
+     "refresh_token",
+     "token_type=bearer",
+     "must_change_password"
+    ]
+   },
+   "POST /api/auth/refresh": {
+    "request": {
+     "refresh_token": "required"
+    },
+    "response200": [
+     "access_token",
+     "refresh_token",
+     "token_type"
+    ]
+   },
+   "POST /api/auth/api-keys": {
+    "request": {
+     "name": "required",
+     "expires_in_days": "optional"
+    },
+    "response200": [
+     "key (只回显一次)",
+     "api_key"
+    ],
+    "note": "长期 API key 的正确来源，比 session token 更适合插件持有"
+   },
+   "GET /api/auth/api-keys": "列出（不含明文）",
+   "DELETE /api/auth/api-keys/{key_id}": "吊销",
+   "POST /api/auth/desktop-initial-password": {
+    "request": {
+     "new_password": "required, minLength 8"
+    }
+   },
+   "GET /api/auth/identity": "免密可读身份",
+   "credential_source": "E:\\Unsloth\\api-key.json 存在（**本次未读取内容**，属用户凭据）；也可 POST /api/auth/api-keys 由用户授权后mint。未做任何口令试探"
+  }
+ },
+ "key_paths": {
+  "/api/auth/identity": {
+   "get": {
+    "summary": "Identity",
+    "operationId": "identity_api_auth_identity_get",
+    "tags": [
+     "auth"
+    ],
+    "parameters": [
+     {
+      "name": "nonce",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Nonce"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Response Identity Api Auth Identity Get"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/auth/status": {
+   "get": {
+    "summary": "Auth Status",
+    "operationId": "auth_status_api_auth_status_get",
+    "tags": [
+     "auth"
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AuthStatusResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/auth/login": {
+   "post": {
+    "summary": "Login",
+    "operationId": "login_api_auth_login_post",
+    "tags": [
+     "auth"
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AuthLoginRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Token"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/auth/logout": {
+   "post": {
+    "summary": "Logout",
+    "operationId": "logout_api_auth_logout_post",
+    "tags": [
+     "auth"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ]
+   }
+  },
+  "/api/auth/desktop-login": {
+   "post": {
+    "summary": "Desktop Login",
+    "operationId": "desktop_login_api_auth_desktop_login_post",
+    "tags": [
+     "auth"
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DesktopLoginRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Token"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/auth/refresh": {
+   "post": {
+    "summary": "Refresh",
+    "operationId": "refresh_api_auth_refresh_post",
+    "tags": [
+     "auth"
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RefreshTokenRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Token"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/auth/desktop-initial-password": {
+   "post": {
+    "summary": "Set Desktop Initial Password",
+    "operationId": "set_desktop_initial_password_api_auth_desktop_initial_password_post",
+    "tags": [
+     "auth"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DesktopInitialPasswordRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Token"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/auth/change-password": {
+   "post": {
+    "summary": "Change Password",
+    "operationId": "change_password_api_auth_change_password_post",
+    "tags": [
+     "auth"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangePasswordRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Token"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/auth/api-keys": {
+   "get": {
+    "summary": "List Api Keys",
+    "operationId": "list_api_keys_api_auth_api_keys_get",
+    "tags": [
+     "auth"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApiKeyListResponse"
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Create Api Key",
+    "operationId": "create_api_key_api_auth_api_keys_post",
+    "tags": [
+     "auth"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CreateApiKeyRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CreateApiKeyResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/auth/api-keys/{key_id}": {
+   "delete": {
+    "summary": "Revoke Api Key",
+    "operationId": "revoke_api_key_api_auth_api_keys__key_id__delete",
+    "tags": [
+     "auth"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "key_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Key Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "title": "Response Revoke Api Key Api Auth Api Keys  Key Id  Delete"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/hardware": {
+   "get": {
+    "summary": "Get Hardware Utilization",
+    "operationId": "get_hardware_utilization_api_train_hardware_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/offload": {
+   "get": {
+    "summary": "Get Offload State",
+    "operationId": "get_offload_state_api_train_offload_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/drafter-capability": {
+   "get": {
+    "summary": "Get Drafter Capability",
+    "operationId": "get_drafter_capability_api_train_drafter_capability_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "model_name",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Model Name"
+      }
+     },
+     {
+      "name": "X-Unsloth-HF-Token",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "maxLength": 512
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Unsloth-Hf-Token"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/hardware/visible": {
+   "get": {
+    "summary": "Get Visible Hardware Utilization",
+    "operationId": "get_visible_hardware_utilization_api_train_hardware_visible_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/token-preview": {
+   "post": {
+    "summary": "Token Preview",
+    "operationId": "token_preview_api_train_token_preview_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "X-Unsloth-HF-Token",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string",
+         "maxLength": 512
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Unsloth-Hf-Token"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TokenPreviewRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/start-requests/{start_request_id}": {
+   "get": {
+    "summary": "Get Training Start Request",
+    "operationId": "get_training_start_request_api_train_start_requests__start_request_id__get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "start_request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 128,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+       "title": "Start Request Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingStartRequestStatus"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/start-requests/{start_request_id}/acknowledge": {
+   "post": {
+    "summary": "Acknowledge Training Start Request",
+    "operationId": "acknowledge_training_start_request_api_train_start_requests__start_request_id__acknowledge_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "start_request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 128,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+       "title": "Start Request Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/start-requests/{start_request_id}/cancel": {
+   "post": {
+    "summary": "Cancel Training Start Request",
+    "operationId": "cancel_training_start_request_api_train_start_requests__start_request_id__cancel_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "start_request_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 128,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+       "title": "Start Request Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingStartRequestStatus"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/start": {
+   "post": {
+    "summary": "Start Training",
+    "operationId": "start_training_api_train_start_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingStartRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/stop": {
+   "post": {
+    "summary": "Stop Training",
+    "operationId": "stop_training_api_train_stop_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingStopRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingStopResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/reset": {
+   "post": {
+    "summary": "Reset Training",
+    "operationId": "reset_training_api_train_reset_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": null,
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/TrainingResetRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/status": {
+   "get": {
+    "summary": "Get Training Status",
+    "operationId": "get_training_status_api_train_status_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/metrics": {
+   "get": {
+    "summary": "Get Training Metrics",
+    "operationId": "get_training_metrics_api_train_metrics_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "expected_job_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Expected Job Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingMetricsResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/progress": {
+   "post": {
+    "summary": "Stream Training Progress",
+    "operationId": "stream_training_progress_api_train_progress_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "expected_job_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Expected Job Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/start": {
+   "post": {
+    "summary": "Start Diffusion Training",
+    "operationId": "start_diffusion_training_api_train_diffusion_start_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionTrainingStartRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionTrainingStartResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/stop": {
+   "post": {
+    "summary": "Stop Diffusion Training",
+    "operationId": "stop_diffusion_training_api_train_diffusion_stop_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": null,
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/DiffusionTrainingStopRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/status": {
+   "get": {
+    "summary": "Diffusion Training Status",
+    "operationId": "diffusion_training_status_api_train_diffusion_status_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionTrainingStatusResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/runs": {
+   "get": {
+    "summary": "List Diffusion Training Runs",
+    "operationId": "list_diffusion_training_runs_api_train_diffusion_runs_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "default": 20,
+       "title": "Limit"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionTrainingRunsResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/runs/{job_id}": {
+   "get": {
+    "summary": "Get Diffusion Training Run",
+    "operationId": "get_diffusion_training_run_api_train_diffusion_runs__job_id__get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionTrainingRunDetail"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/runs/{job_id}/sample": {
+   "get": {
+    "summary": "Get Diffusion Training Sample",
+    "operationId": "get_diffusion_training_sample_api_train_diffusion_runs__job_id__sample_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job Id"
+      }
+     },
+     {
+      "name": "path",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Path"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/info": {
+   "get": {
+    "summary": "Diffusion Training Info",
+    "operationId": "diffusion_training_info_api_train_diffusion_info_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionTrainingInfoResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/dataset": {
+   "post": {
+    "summary": "Upload Diffusion Dataset",
+    "operationId": "upload_diffusion_dataset_api_train_diffusion_dataset_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_upload_diffusion_dataset_api_train_diffusion_dataset_post"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionDatasetUploadResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/dataset/{name}/images": {
+   "get": {
+    "summary": "List Diffusion Dataset Images",
+    "operationId": "list_diffusion_dataset_images_api_train_diffusion_dataset__name__images_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionDatasetImagesResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/dataset/{name}/image/{filename}": {
+   "get": {
+    "summary": "Get Diffusion Dataset Image",
+    "operationId": "get_diffusion_dataset_image_api_train_diffusion_dataset__name__image__filename__get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     },
+     {
+      "name": "filename",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Filename"
+      }
+     },
+     {
+      "name": "thumb",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Thumb"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Delete Diffusion Dataset Image",
+    "operationId": "delete_diffusion_dataset_image_api_train_diffusion_dataset__name__image__filename__delete",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     },
+     {
+      "name": "filename",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Filename"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/dataset/{name}/caption/{filename}": {
+   "put": {
+    "summary": "Set Diffusion Dataset Caption",
+    "operationId": "set_diffusion_dataset_caption_api_train_diffusion_dataset__name__caption__filename__put",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     },
+     {
+      "name": "filename",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Filename"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionCaptionUpdateRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionDatasetImageRecord"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/dataset-examples": {
+   "get": {
+    "summary": "List Diffusion Dataset Examples",
+    "operationId": "list_diffusion_dataset_examples_api_train_diffusion_dataset_examples_get",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionDatasetExamplesResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/diffusion/dataset/import-example": {
+   "post": {
+    "summary": "Import Diffusion Dataset Example",
+    "operationId": "import_diffusion_dataset_example_api_train_diffusion_dataset_import_example_post",
+    "tags": [
+     "training"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionDatasetImportRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DiffusionDatasetImportResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/models/checkpoints": {
+   "get": {
+    "summary": "List Checkpoints",
+    "operationId": "list_checkpoints_api_models_checkpoints_get",
+    "tags": [
+     "models"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "outputs_dir",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "description": "Directory to scan for checkpoints",
+       "default": "E:\\Unsloth\\studio\\outputs",
+       "title": "Outputs Dir"
+      },
+      "description": "Directory to scan for checkpoints"
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CheckpointListResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/models/export-size": {
+   "get": {
+    "summary": "Get Export Size",
+    "operationId": "get_export_size_api_models_export_size_get",
+    "tags": [
+     "models"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "model",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "description": "Base model id or local model path to size",
+       "title": "Model"
+      },
+      "description": "Base model id or local model path to size"
+     },
+     {
+      "name": "X-HF-Token",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Hf-Token"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportSizeResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/fine_tuning/jobs": {
+   "post": {
+    "summary": "Create Fine Tuning Job",
+    "operationId": "create_fine_tuning_job_v1_fine_tuning_jobs_post",
+    "tags": [
+     "openai-compat"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FineTuningJobCreate"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   },
+   "get": {
+    "summary": "List Fine Tuning Jobs",
+    "operationId": "list_fine_tuning_jobs_v1_fine_tuning_jobs_get",
+    "tags": [
+     "openai-compat"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "after",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "After"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 100,
+       "minimum": 1,
+       "default": 20,
+       "title": "Limit"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/v1/fine_tuning/jobs/{job_id}": {
+   "get": {
+    "summary": "Retrieve Fine Tuning Job",
+    "operationId": "retrieve_fine_tuning_job_v1_fine_tuning_jobs__job_id__get",
+    "tags": [
+     "openai-compat"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/v1/fine_tuning/jobs/{job_id}/events": {
+   "get": {
+    "summary": "List Fine Tuning Events",
+    "operationId": "list_fine_tuning_events_v1_fine_tuning_jobs__job_id__events_get",
+    "tags": [
+     "openai-compat"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job Id"
+      }
+     },
+     {
+      "name": "after",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "After"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 1000,
+       "minimum": 1,
+       "default": 20,
+       "title": "Limit"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/v1/fine_tuning/jobs/{job_id}/checkpoints": {
+   "get": {
+    "summary": "List Fine Tuning Checkpoints",
+    "operationId": "list_fine_tuning_checkpoints_v1_fine_tuning_jobs__job_id__checkpoints_get",
+    "tags": [
+     "openai-compat"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job Id"
+      }
+     },
+     {
+      "name": "after",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "After"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 100,
+       "minimum": 1,
+       "default": 10,
+       "title": "Limit"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/v1/fine_tuning/jobs/{job_id}/cancel": {
+   "post": {
+    "summary": "Cancel Fine Tuning Job",
+    "operationId": "cancel_fine_tuning_job_v1_fine_tuning_jobs__job_id__cancel_post",
+    "tags": [
+     "openai-compat"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/v1/fine_tuning/jobs/{job_id}/resume": {
+   "post": {
+    "summary": "Pause Or Resume Fine Tuning Job",
+    "operationId": "pause_or_resume_fine_tuning_job_v1_fine_tuning_jobs__job_id__resume_post",
+    "tags": [
+     "openai-compat"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/v1/fine_tuning/jobs/{job_id}/pause": {
+   "post": {
+    "summary": "Pause Or Resume Fine Tuning Job",
+    "operationId": "pause_or_resume_fine_tuning_job_v1_fine_tuning_jobs__job_id__pause_post",
+    "tags": [
+     "openai-compat"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "job_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/settings/generation-presets/training": {
+   "get": {
+    "summary": "Get Training Preset Settings",
+    "operationId": "get_training_preset_settings_api_settings_generation_presets_training_get",
+    "tags": [
+     "settings"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingPresetSettings"
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "summary": "Update Training Preset Settings",
+    "operationId": "update_training_preset_settings_api_settings_generation_presets_training_put",
+    "tags": [
+     "settings"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingPresetState"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": {
+         "type": "boolean"
+        },
+        "type": "object",
+        "title": "Response Update Training Preset Settings Api Settings Generation Presets Training Put"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/settings/generation-presets/training/custom": {
+   "put": {
+    "summary": "Upsert Custom Training Preset",
+    "operationId": "upsert_custom_training_preset_api_settings_generation_presets_training_custom_put",
+    "tags": [
+     "settings"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingPreset"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "additionalProperties": {
+         "type": "boolean"
+        },
+        "type": "object",
+        "title": "Response Upsert Custom Training Preset Api Settings Generation Presets Training Custom Put"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/datasets/upload": {
+   "post": {
+    "summary": "Upload Dataset",
+    "operationId": "upload_dataset_api_datasets_upload_post",
+    "tags": [
+     "datasets"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": null,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_upload_dataset_api_datasets_upload_post"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/models__datasets__UploadDatasetResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/load-checkpoint": {
+   "post": {
+    "summary": "Load Checkpoint",
+    "operationId": "load_checkpoint_api_export_load_checkpoint_post",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LoadCheckpointRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportOperationResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/cleanup": {
+   "post": {
+    "summary": "Cleanup Export Memory",
+    "operationId": "cleanup_export_memory_api_export_cleanup_post",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportOperationResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/cancel": {
+   "post": {
+    "summary": "Cancel Export",
+    "operationId": "cancel_export_api_export_cancel_post",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": null,
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ExportCancelRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportOperationResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/status": {
+   "get": {
+    "summary": "Get Export Status",
+    "operationId": "get_export_status_api_export_status_get",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportStatusResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/logs": {
+   "get": {
+    "summary": "Get Export Logs",
+    "operationId": "get_export_logs_api_export_logs_get",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "since",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Return log entries with seq strictly greater than this cursor.",
+       "title": "Since"
+      },
+      "description": "Return log entries with seq strictly greater than this cursor."
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/export/decision-info": {
+   "get": {
+    "summary": "Get Decision Export Info",
+    "operationId": "get_decision_export_info_api_export_decision_info_get",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "checkpoint_path",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "description": "Local checkpoint folder",
+       "title": "Checkpoint Path"
+      },
+      "description": "Local checkpoint folder"
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportDecisionInfoResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/moe-info": {
+   "get": {
+    "summary": "Get Moe Info",
+    "operationId": "get_moe_info_api_export_moe_info_get",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "model",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "maxLength": 4096,
+       "description": "Local checkpoint / model folder or Hub id",
+       "title": "Model"
+      },
+      "description": "Local checkpoint / model folder or Hub id"
+     },
+     {
+      "name": "X-HF-Token",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "X-Hf-Token"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MoeInfoResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/export/merged": {
+   "post": {
+    "summary": "Export Merged Model",
+    "operationId": "export_merged_model_api_export_export_merged_post",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportMergedModelRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportOperationResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/llm-compressor-probe": {
+   "get": {
+    "summary": "Probe Llm Compressor Export",
+    "operationId": "probe_llm_compressor_export_api_export_llm_compressor_probe_get",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LlmCompressorExportProbeResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/export/base": {
+   "post": {
+    "summary": "Export Base Model",
+    "operationId": "export_base_model_api_export_export_base_post",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportBaseModelRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportOperationResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/export/gguf": {
+   "post": {
+    "summary": "Export Gguf",
+    "operationId": "export_gguf_api_export_export_gguf_post",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportGGUFRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportOperationResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/convert/q4nx": {
+   "post": {
+    "summary": "Convert Q4Nx",
+    "operationId": "convert_q4nx_api_export_convert_q4nx_post",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ConvertQ4NXRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportOperationResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/export/diffusion-lora": {
+   "post": {
+    "summary": "Export Diffusion Lora",
+    "operationId": "export_diffusion_lora_api_export_export_diffusion_lora_post",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportDiffusionLoRARequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportOperationResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/export/lora": {
+   "post": {
+    "summary": "Export Lora Adapter",
+    "operationId": "export_lora_adapter_api_export_export_lora_post",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportLoRAAdapterRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportOperationResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/export/logs/stream": {
+   "post": {
+    "summary": "Stream Export Logs",
+    "operationId": "stream_export_logs_api_export_logs_stream_post",
+    "tags": [
+     "export"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "since",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Return log entries with seq strictly greater than this cursor.",
+       "title": "Since"
+      },
+      "description": "Return log entries with seq strictly greater than this cursor."
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
+  "/api/train/runs": {
+   "get": {
+    "summary": "List Training Runs",
+    "operationId": "list_training_runs_api_train_runs_get",
+    "tags": [
+     "training-history"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 200,
+       "minimum": 1,
+       "default": 50,
+       "title": "Limit"
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0,
+       "title": "Offset"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingRunListResponse"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/train/runs/{run_id}": {
+   "get": {
+    "summary": "Get Training Run Detail",
+    "operationId": "get_training_run_detail_api_train_runs__run_id__get",
+    "tags": [
+     "training-history"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingRunDetailResponse"
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "summary": "Update Training Run",
+    "operationId": "update_training_run_api_train_runs__run_id__patch",
+    "tags": [
+     "training-history"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingRunUpdateRequest"
+       }
+      }
+     }
+    },
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingRunSummary"
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Delete Training Run",
+    "operationId": "delete_training_run_api_train_runs__run_id__delete",
+    "tags": [
+     "training-history"
+    ],
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     },
+     {
+      "name": "delete_artifacts",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "description": "Also delete the run's output directory on disk",
+       "default": false,
+       "title": "Delete Artifacts"
+      },
+      "description": "Also delete the run's output directory on disk"
+     }
+    ],
+    "response200": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TrainingRunDeleteResponse"
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components_schemas_subset": {
+  "AuthStatusResponse": {
+   "properties": {
+    "initialized": {
+     "type": "boolean",
+     "title": "Initialized",
+     "description": "True if the auth database contains a login user"
+    },
+    "default_username": {
+     "type": "string",
+     "title": "Default Username",
+     "description": "Default admin username for first-boot UI prefill.",
+     "default": "unsloth"
+    },
+    "login_mode": {
+     "type": "string",
+     "title": "Login Mode",
+     "description": "'single' when one account exists, so the form posts default_username without asking; 'multi' when a username has to be entered. Never lists accounts.",
+     "default": "single"
+    },
+    "full_access": {
+     "type": "boolean",
+     "title": "Full Access",
+     "description": "Legacy pre-login hint: false whenever another account exists, active or not. Signed-in clients offer Full access only to the installation owner.",
+     "default": true
+    },
+    "requires_password_change": {
+     "type": "boolean",
+     "title": "Requires Password Change",
+     "description": "True if the seeded admin must still change the default password"
+    },
+    "bootstrap_deadline_seconds": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Bootstrap Deadline Seconds",
+     "description": "Seconds until this instance shuts down for leaving the default password unchanged, or null when the launch is not time-boxed."
+    }
+   },
+   "type": "object",
+   "required": [
+    "initialized",
+    "requires_password_change"
+   ],
+   "title": "AuthStatusResponse",
+   "description": "Indicate whether the seeded admin auth flow is ready."
+  },
+  "AuthLoginRequest": {
+   "properties": {
+    "username": {
+     "type": "string",
+     "title": "Username",
+     "description": "Username"
+    },
+    "password": {
+     "type": "string",
+     "title": "Password",
+     "description": "Password"
+    }
+   },
+   "type": "object",
+   "required": [
+    "username",
+    "password"
+   ],
+   "title": "AuthLoginRequest",
+   "description": "Login payload: username/password to obtain a JWT."
+  },
+  "Token": {
+   "properties": {
+    "access_token": {
+     "type": "string",
+     "title": "Access Token",
+     "description": "Session access credential used for authenticated API requests"
+    },
+    "refresh_token": {
+     "type": "string",
+     "title": "Refresh Token",
+     "description": "Session refresh credential used to renew an expired access credential"
+    },
+    "token_type": {
+     "type": "string",
+     "title": "Token Type",
+     "description": "Credential type for the Authorization header, always 'bearer'"
+    },
+    "must_change_password": {
+     "type": "boolean",
+     "title": "Must Change Password",
+     "description": "True when the user must change the seeded default password"
+    },
+    "account_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Account Id",
+     "description": "Immutable id of the signed-in account, the same key storage is partitioned by. Usernames are reusable, so a client that keeps per-account state must compare this instead. Null only when an older server issued the credential."
+    }
+   },
+   "type": "object",
+   "required": [
+    "access_token",
+    "refresh_token",
+    "token_type",
+    "must_change_password"
+   ],
+   "title": "Token",
+   "description": "Authentication response model for session credentials."
+  },
+  "DesktopLoginRequest": {
+   "properties": {
+    "secret": {
+     "type": "string",
+     "title": "Secret",
+     "description": "Desktop local auth secret"
+    }
+   },
+   "type": "object",
+   "required": [
+    "secret"
+   ],
+   "title": "DesktopLoginRequest",
+   "description": "Desktop-only local secret exchange payload."
+  },
+  "RefreshTokenRequest": {
+   "properties": {
+    "refresh_token": {
+     "type": "string",
+     "title": "Refresh Token",
+     "description": "Refresh token from a previous login or refresh"
+    }
+   },
+   "type": "object",
+   "required": [
+    "refresh_token"
+   ],
+   "title": "RefreshTokenRequest",
+   "description": "Refresh token payload to obtain new access + refresh tokens."
+  },
+  "DesktopInitialPasswordRequest": {
+   "properties": {
+    "new_password": {
+     "type": "string",
+     "minLength": 8,
+     "title": "New Password",
+     "description": "Replacement password (minimum 8 characters)"
+    }
+   },
+   "type": "object",
+   "required": [
+    "new_password"
+   ],
+   "title": "DesktopInitialPasswordRequest",
+   "description": "Set the seeded admin's first real password from the desktop app."
+  },
+  "ChangePasswordRequest": {
+   "properties": {
+    "current_password": {
+     "type": "string",
+     "minLength": 8,
+     "title": "Current Password",
+     "description": "Existing password for the authenticated user"
+    },
+    "new_password": {
+     "type": "string",
+     "minLength": 8,
+     "title": "New Password",
+     "description": "Replacement password (minimum 8 characters)"
+    }
+   },
+   "type": "object",
+   "required": [
+    "current_password",
+    "new_password"
+   ],
+   "title": "ChangePasswordRequest",
+   "description": "Change the current user's password, typically on first login."
+  },
+  "ApiKeyListResponse": {
+   "properties": {
+    "api_keys": {
+     "items": {
+      "$ref": "#/components/schemas/ApiKeyResponse"
+     },
+     "type": "array",
+     "title": "Api Keys"
+    }
+   },
+   "type": "object",
+   "required": [
+    "api_keys"
+   ],
+   "title": "ApiKeyListResponse",
+   "description": "List of API keys for the authenticated user."
+  },
+  "ApiKeyResponse": {
+   "properties": {
+    "id": {
+     "type": "integer",
+     "title": "Id"
+    },
+    "name": {
+     "type": "string",
+     "title": "Name"
+    },
+    "key_prefix": {
+     "type": "string",
+     "title": "Key Prefix",
+     "description": "First 8 characters after sk-unsloth- for display"
+    },
+    "created_at": {
+     "type": "string",
+     "title": "Created At"
+    },
+    "last_used_at": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Last Used At"
+    },
+    "expires_at": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Expires At"
+    },
+    "is_active": {
+     "type": "boolean",
+     "title": "Is Active"
+    },
+    "purpose": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Purpose"
+    }
+   },
+   "type": "object",
+   "required": [
+    "id",
+    "name",
+    "key_prefix",
+    "created_at",
+    "is_active"
+   ],
+   "title": "ApiKeyResponse",
+   "description": "Public representation of an API key (never contains the raw key)."
+  },
+  "CreateApiKeyRequest": {
+   "properties": {
+    "name": {
+     "type": "string",
+     "title": "Name",
+     "description": "Human-readable label for this key"
+    },
+    "expires_in_days": {
+     "anyOf": [
+      {
+       "type": "integer",
+       "maximum": 36500.0,
+       "minimum": 1.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Expires In Days",
+     "description": "Number of days until the key expires (None = never)"
+    }
+   },
+   "type": "object",
+   "required": [
+    "name"
+   ],
+   "title": "CreateApiKeyRequest",
+   "description": "Request body to create a new API key."
+  },
+  "CreateApiKeyResponse": {
+   "properties": {
+    "key": {
+     "type": "string",
+     "title": "Key",
+     "description": "Full API key (shown once)"
+    },
+    "api_key": {
+     "$ref": "#/components/schemas/ApiKeyResponse"
+    }
+   },
+   "type": "object",
+   "required": [
+    "key",
+    "api_key"
+   ],
+   "title": "CreateApiKeyResponse",
+   "description": "Returned once when a key is created -- ``key`` is never shown again."
+  },
+  "TokenPreviewRequest": {
+   "properties": {
+    "model_name": {
+     "type": "string",
+     "minLength": 1,
+     "title": "Model Name"
+    },
+    "model_type": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Model Type"
+    },
+    "load_in_4bit": {
+     "type": "boolean",
+     "title": "Load In 4Bit",
+     "default": true
+    },
+    "dataset_name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Dataset Name"
+    },
+    "subset": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Subset"
+    },
+    "train_split": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Train Split"
+    },
+    "dataset_local_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Dataset Local Path"
+    },
+    "dataset_known_cached": {
+     "type": "boolean",
+     "title": "Dataset Known Cached",
+     "default": false
+    },
+    "format_type": {
+     "type": "string",
+     "title": "Format Type",
+     "default": "auto"
+    },
+    "custom_format_mapping": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Custom Format Mapping"
+    },
+    "train_on_completions": {
+     "type": "boolean",
+     "title": "Train On Completions",
+     "default": true
+    },
+    "is_cpt": {
+     "type": "boolean",
+     "title": "Is Cpt",
+     "default": false
+    },
+    "max_seq_length": {
+     "type": "integer",
+     "maximum": 1048576.0,
+     "minimum": 1.0,
+     "title": "Max Seq Length",
+     "default": 2048
+    },
+    "num_samples": {
+     "type": "integer",
+     "maximum": 8.0,
+     "minimum": 1.0,
+     "title": "Num Samples",
+     "default": 3
+    },
+    "seed": {
+     "type": "integer",
+     "title": "Seed",
+     "default": 0
+    },
+    "text": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 200000
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Text"
+    },
+    "final_format": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Final Format"
+    }
+   },
+   "type": "object",
+   "required": [
+    "model_name"
+   ],
+   "title": "TokenPreviewRequest",
+   "description": "How a training run would tokenize and mask a few dataset rows, or ``text`` when given. Only\nthe model's tokenizer is read, never its weights."
+  },
+  "TrainingStartRequestStatus": {
+   "properties": {
+    "start_request_id": {
+     "type": "string",
+     "title": "Start Request Id"
+    },
+    "job_id": {
+     "type": "string",
+     "title": "Job Id"
+    },
+    "state": {
+     "type": "string",
+     "enum": [
+      "pending",
+      "accepted",
+      "rejected"
+     ],
+     "title": "State"
+    },
+    "message": {
+     "type": "string",
+     "title": "Message"
+    },
+    "error": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Error"
+    },
+    "error_code": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Error Code"
+    }
+   },
+   "type": "object",
+   "required": [
+    "start_request_id",
+    "job_id",
+    "state",
+    "message"
+   ],
+   "title": "TrainingStartRequestStatus"
+  },
+  "TrainingStartRequest": {
+   "properties": {
+    "model_name": {
+     "type": "string",
+     "title": "Model Name",
+     "description": "Model identifier (e.g., 'unsloth/llama-3-8b-bnb-4bit')"
+    },
+    "project_name": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 80
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Project Name",
+     "description": "Optional user-defined project name appended to run folders and shown in history"
+    },
+    "start_request_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 128,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Start Request Id",
+     "description": "Opaque client-generated identifier used to reconcile an ambiguous start response"
+    },
+    "training_type": {
+     "type": "string",
+     "enum": [
+      "LoRA/QLoRA",
+      "Full Finetuning",
+      "Continued Pretraining"
+     ],
+     "title": "Training Type",
+     "description": "Training type: 'LoRA/QLoRA', 'Full Finetuning', or 'Continued Pretraining'"
+    },
+    "hf_token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Hf Token",
+     "description": "HuggingFace token"
+    },
+    "load_in_4bit": {
+     "type": "boolean",
+     "title": "Load In 4Bit",
+     "description": "Load model in 4-bit quantization",
+     "default": true
+    },
+    "max_seq_length": {
+     "type": "integer",
+     "title": "Max Seq Length",
+     "description": "Maximum sequence length",
+     "default": 2048
+    },
+    "vision_image_size": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Vision Image Size",
+     "description": "Optional maximum image side length for VLM training. Null uses model default."
+    },
+    "trust_remote_code": {
+     "type": "boolean",
+     "title": "Trust Remote Code",
+     "description": "Allow loading models with custom code (e.g. NVIDIA Nemotron). Only enable for repos you trust.",
+     "default": false
+    },
+    "approved_remote_code_fingerprint": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Approved Remote Code Fingerprint",
+     "description": "sha256 fingerprint from the remote-code scan, pinning user approval of this exact custom-code version."
+    },
+    "model_known_cached": {
+     "type": "boolean",
+     "title": "Model Known Cached",
+     "description": "Whether the selected model is already present in the local HF cache",
+     "default": false
+    },
+    "model_local_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Model Local Path",
+     "description": "Local HF cache path for the selected model, when known"
+    },
+    "model_format": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "gguf",
+        "safetensors",
+        "adapter",
+        "checkpoint",
+        "unknown"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Model Format",
+     "description": "On-disk format of the selected model, when known"
+    },
+    "model_snapshot_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Model Snapshot Path",
+     "description": "Server-verified model snapshot directory pinned for this run"
+    },
+    "hf_dataset": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Hf Dataset",
+     "description": "HuggingFace dataset identifier"
+    },
+    "dataset_known_cached": {
+     "type": "boolean",
+     "title": "Dataset Known Cached",
+     "description": "Whether the selected HF dataset is already present in the local cache",
+     "default": false
+    },
+    "dataset_local_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Dataset Local Path",
+     "description": "Local HF cache path for the selected dataset, when known"
+    },
+    "dataset_snapshot_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Dataset Snapshot Path",
+     "description": "Server-verified dataset snapshot directory pinned for this run"
+    },
+    "local_datasets": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "title": "Local Datasets",
+     "description": "List of local dataset paths"
+    },
+    "local_eval_datasets": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "title": "Local Eval Datasets",
+     "description": "List of local eval dataset paths"
+    },
+    "format_type": {
+     "type": "string",
+     "title": "Format Type",
+     "description": "Dataset format type"
+    },
+    "subset": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Subset"
+    },
+    "train_split": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Train Split",
+     "description": "Training split name",
+     "default": "train"
+    },
+    "eval_split": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Eval Split",
+     "description": "Eval split name. None = auto-detect"
+    },
+    "dataset_streaming": {
+     "type": "boolean",
+     "title": "Dataset Streaming",
+     "description": "Whether to load the Hugging Face dataset in streaming mode",
+     "default": false
+    },
+    "eval_steps": {
+     "type": "number",
+     "title": "Eval Steps",
+     "description": "Fraction of total steps between evals (0-1)",
+     "default": 0.0
+    },
+    "early_stopping_patience": {
+     "type": "integer",
+     "maximum": 1000.0,
+     "minimum": 0.0,
+     "title": "Early Stopping Patience",
+     "description": "Stop after this many evaluations without a lower eval loss and keep the best weights. 0 = off",
+     "default": 0
+    },
+    "drafter": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/DrafterTrainingConfig"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Train a speculative-decoding drafter (MTP head or EAGLE-3) after the fine-tune"
+    },
+    "dataset_slice_start": {
+     "anyOf": [
+      {
+       "type": "integer",
+       "maximum": 1000000000.0,
+       "minimum": 0.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Dataset Slice Start",
+     "description": "Inclusive start row index for dataset slicing"
+    },
+    "dataset_slice_end": {
+     "anyOf": [
+      {
+       "type": "integer",
+       "maximum": 1000000000.0,
+       "minimum": 0.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Dataset Slice End",
+     "description": "Inclusive end row index for dataset slicing"
+    },
+    "custom_format_mapping": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Custom Format Mapping",
+     "description": "User-provided column-to-role mapping, e.g. {'image': 'image', 'caption': 'text'} for VLM or {'instruction': 'user', 'output': 'assistant'} for LLM. Enhanced format includes __system_prompt, __user_template, __assistant_template, __label_mapping metadata keys."
+    },
+    "num_epochs": {
+     "type": "integer",
+     "title": "Num Epochs",
+     "description": "Number of training epochs",
+     "default": 1
+    },
+    "learning_rate": {
+     "type": "string",
+     "title": "Learning Rate",
+     "description": "Learning rate",
+     "default": "2e-4"
+    },
+    "batch_size": {
+     "type": "integer",
+     "title": "Batch Size",
+     "description": "Batch size",
+     "default": 1
+    },
+    "gradient_accumulation_steps": {
+     "type": "integer",
+     "title": "Gradient Accumulation Steps",
+     "description": "Gradient accumulation steps",
+     "default": 1
+    },
+    "warmup_steps": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Warmup Steps",
+     "description": "Warmup steps"
+    },
+    "warmup_ratio": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Warmup Ratio",
+     "description": "Warmup ratio"
+    },
+    "max_steps": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Max Steps",
+     "description": "Maximum training steps"
+    },
+    "save_steps": {
+     "type": "integer",
+     "title": "Save Steps",
+     "description": "Steps between checkpoints",
+     "default": 100
+    },
+    "weight_decay": {
+     "type": "number",
+     "title": "Weight Decay",
+     "description": "Weight decay",
+     "default": 0.001
+    },
+    "max_grad_norm": {
+     "anyOf": [
+      {
+       "type": "number",
+       "minimum": 0.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Max Grad Norm",
+     "description": "Global gradient norm clipping threshold. Unset keeps the training backend's own default; 0 turns global-norm clipping off, which on MLX leaves per-parameter clipping in force unless max_grad_leaf_norm is also 0. Honored on MLX; the CUDA path trains with its own fixed thresholds."
+    },
+    "max_grad_value": {
+     "anyOf": [
+      {
+       "type": "number",
+       "minimum": 0.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Max Grad Value",
+     "description": "MLX-only elementwise gradient value clipping threshold. If unset, MLX uses its runtime default."
+    },
+    "max_grad_leaf_norm": {
+     "anyOf": [
+      {
+       "type": "number",
+       "minimum": 0.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Max Grad Leaf Norm",
+     "description": "MLX-only proportional per-parameter gradient norm cap. Preserves each tensor's gradient direction without global norm clipping's memory overhead."
+    },
+    "cast_norm_output_to_input_dtype": {
+     "type": "boolean",
+     "title": "Cast Norm Output To Input Dtype",
+     "description": "MLX-only: keep norm parameters in fp32 but cast norm outputs back to the incoming activation dtype.",
+     "default": true
+    },
+    "random_seed": {
+     "type": "integer",
+     "maximum": 4294967295.0,
+     "minimum": 0.0,
+     "title": "Random Seed",
+     "description": "Random seed; matches the Unsloth backend / MLX worker default and unsloth's historical recommended value.",
+     "default": 3407
+    },
+    "packing": {
+     "type": "boolean",
+     "title": "Packing",
+     "description": "Enable sequence packing where supported",
+     "default": true
+    },
+    "optim": {
+     "type": "string",
+     "title": "Optim",
+     "description": "Optimizer",
+     "default": "adamw_8bit"
+    },
+    "lr_scheduler_type": {
+     "type": "string",
+     "title": "Lr Scheduler Type",
+     "description": "Learning rate scheduler type",
+     "default": "linear"
+    },
+    "embedding_learning_rate": {
+     "anyOf": [
+      {
+       "type": "number",
+       "exclusiveMaximum": 1.0,
+       "exclusiveMinimum": 0.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Embedding Learning Rate",
+     "description": "Separate learning rate for embedding matrices (CPT). Must be in (0, 1). Should be 2-10x smaller than the main learning rate."
+    },
+    "use_lora": {
+     "type": "boolean",
+     "title": "Use Lora",
+     "description": "Use LoRA (derived from training_type)",
+     "default": true
+    },
+    "lora_r": {
+     "type": "integer",
+     "title": "Lora R",
+     "description": "LoRA rank",
+     "default": 16
+    },
+    "lora_alpha": {
+     "type": "integer",
+     "title": "Lora Alpha",
+     "description": "LoRA alpha",
+     "default": 16
+    },
+    "lora_dropout": {
+     "type": "number",
+     "title": "Lora Dropout",
+     "description": "LoRA dropout",
+     "default": 0.0
+    },
+    "target_modules": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "title": "Target Modules",
+     "description": "Target modules for LoRA"
+    },
+    "gradient_checkpointing": {
+     "type": "string",
+     "title": "Gradient Checkpointing",
+     "description": "Gradient checkpointing setting",
+     "default": ""
+    },
+    "offload_layers": {
+     "anyOf": [
+      {
+       "type": "string",
+       "const": "auto"
+      },
+      {
+       "type": "integer",
+       "maximum": 1024.0,
+       "minimum": 0.0
+      }
+     ],
+     "title": "Offload Layers",
+     "description": "Decoder layers kept in host RAM and streamed to the GPU during training (0 = off, 'auto' = as few as fit)",
+     "default": 0
+    },
+    "offload_vram_gb": {
+     "anyOf": [
+      {
+       "type": "number",
+       "maximum": 4096.0,
+       "exclusiveMinimum": 0.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Offload Vram Gb",
+     "description": "VRAM this run may use, in GiB; offload_layers = 'auto' sizes to it"
+    },
+    "offload_vram_gb_per_device": {
+     "anyOf": [
+      {
+       "items": {
+        "anyOf": [
+         {
+          "type": "number",
+          "maximum": 4096.0,
+          "exclusiveMinimum": 0.0
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array",
+       "maxItems": 64
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Offload Vram Gb Per Device",
+     "description": "Per-GPU VRAM budget in GiB, entry i for the GPU /api/system lists as index i (null = no cap); replaces offload_vram_gb when given"
+    },
+    "prefetch_depth": {
+     "anyOf": [
+      {
+       "type": "string",
+       "const": "auto"
+      },
+      {
+       "type": "integer",
+       "maximum": 8.0,
+       "minimum": 1.0
+      }
+     ],
+     "title": "Prefetch Depth",
+     "description": "Offloaded layers fetched ahead of the one running ('auto' = measured)",
+     "default": 2
+    },
+    "use_rslora": {
+     "type": "boolean",
+     "title": "Use Rslora",
+     "description": "Use RSLoRA",
+     "default": false
+    },
+    "use_loftq": {
+     "type": "boolean",
+     "title": "Use Loftq",
+     "description": "Use LoftQ",
+     "default": false
+    },
+    "use_dora": {
+     "type": "boolean",
+     "title": "Use Dora",
+     "description": "Use DoRA",
+     "default": false
+    },
+    "train_on_completions": {
+     "type": "boolean",
+     "title": "Train On Completions",
+     "description": "Train on assistant completions where supported",
+     "default": true
+    },
+    "finetune_vision_layers": {
+     "type": "boolean",
+     "title": "Finetune Vision Layers",
+     "description": "Finetune vision layers",
+     "default": false
+    },
+    "finetune_language_layers": {
+     "type": "boolean",
+     "title": "Finetune Language Layers",
+     "description": "Finetune language layers",
+     "default": true
+    },
+    "finetune_attention_modules": {
+     "type": "boolean",
+     "title": "Finetune Attention Modules",
+     "description": "Finetune attention modules",
+     "default": true
+    },
+    "finetune_mlp_modules": {
+     "type": "boolean",
+     "title": "Finetune Mlp Modules",
+     "description": "Finetune MLP modules",
+     "default": true
+    },
+    "is_dataset_image": {
+     "type": "boolean",
+     "title": "Is Dataset Image",
+     "description": "Whether the dataset contains image data",
+     "default": false
+    },
+    "is_dataset_audio": {
+     "type": "boolean",
+     "title": "Is Dataset Audio",
+     "description": "Whether the dataset contains audio data",
+     "default": false
+    },
+    "is_embedding": {
+     "type": "boolean",
+     "title": "Is Embedding",
+     "description": "Whether model is an embedding/sentence-transformer model",
+     "default": false
+    },
+    "is_decision": {
+     "type": "boolean",
+     "title": "Is Decision",
+     "description": "Train a decision model: a Laya or Clef checkpoint, or an LLM with a new Clef head",
+     "default": false
+    },
+    "model_subfolder": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Model Subfolder",
+     "description": "Checkpoint subfolder of a decision model repo"
+    },
+    "decision_layout": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "laya",
+        "clef",
+        "llm"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Decision Layout",
+     "description": "Set by the server from the checkpoint files; a caller's value is replaced"
+    },
+    "decision_head": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "clef",
+        "d1"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Decision Head",
+     "description": "What a language model trains into: a Clef head, or a d1 on MLX for LFM3-VL and LFM3-Omni, the default there"
+    },
+    "enable_wandb": {
+     "type": "boolean",
+     "title": "Enable Wandb",
+     "description": "Enable Weights & Biases logging",
+     "default": false
+    },
+    "wandb_token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Wandb Token",
+     "description": "W&B token"
+    },
+    "wandb_project": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Wandb Project",
+     "description": "W&B project name"
+    },
+    "enable_tensorboard": {
+     "type": "boolean",
+     "title": "Enable Tensorboard",
+     "description": "Enable TensorBoard logging",
+     "default": false
+    },
+    "tensorboard_dir": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Tensorboard Dir",
+     "description": "TensorBoard directory"
+    },
+    "resume_from_checkpoint": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resume From Checkpoint",
+     "description": "Saved training output directory to resume from"
+    },
+    "gpu_ids": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Gpu Ids",
+     "description": "Physical GPU indices to use, for example [0, 1]. Omit or pass [] to use automatic selection. Explicit gpu_ids are unsupported when the parent visibility mask uses non-numeric or subdevice entries -- this includes CUDA_VISIBLE_DEVICES with MIG or unresolvable UUID entries on NVIDIA, and ZE_AFFINITY_MASK with subdevice tokens (e.g. '0.0,0.1') or FLAT-hierarchy (default) tile handles on Intel XPU."
+    },
+    "s3_config": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/S3Config"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "S3 bucket configuration. Missing SDK installs on first use; preinstall offline support with: python -m pip install \"unsloth[s3]\""
+    }
+   },
+   "type": "object",
+   "required": [
+    "model_name",
+    "training_type",
+    "format_type"
+   ],
+   "title": "TrainingStartRequest",
+   "description": "Request schema for starting training"
+  },
+  "DrafterTrainingConfig": {
+   "properties": {
+    "enabled": {
+     "type": "boolean",
+     "title": "Enabled",
+     "default": false
+    },
+    "strategy": {
+     "type": "string",
+     "enum": [
+      "auto",
+      "mtp",
+      "eagle3"
+     ],
+     "title": "Strategy",
+     "default": "auto"
+    },
+    "data_source": {
+     "type": "string",
+     "enum": [
+      "dataset",
+      "regenerate"
+     ],
+     "title": "Data Source",
+     "default": "dataset"
+    },
+    "max_examples": {
+     "type": "integer",
+     "maximum": 100000.0,
+     "minimum": 16.0,
+     "title": "Max Examples",
+     "default": 2000
+    },
+    "epochs": {
+     "type": "number",
+     "maximum": 20.0,
+     "minimum": 0.1,
+     "title": "Epochs",
+     "default": 1.0
+    },
+    "learning_rate": {
+     "anyOf": [
+      {
+       "type": "number",
+       "maximum": 1.0,
+       "exclusiveMinimum": 0.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Learning Rate"
+    },
+    "draft_steps": {
+     "type": "integer",
+     "maximum": 8.0,
+     "minimum": 1.0,
+     "title": "Draft Steps",
+     "default": 3
+    }
+   },
+   "type": "object",
+   "title": "DrafterTrainingConfig",
+   "description": "Optional speculative-decoding drafter trained after the fine-tune (omitted or disabled = off)."
+  },
+  "S3Config": {
+   "properties": {
+    "bucket": {
+     "type": "string",
+     "title": "Bucket",
+     "description": "S3 bucket name"
+    },
+    "region": {
+     "type": "string",
+     "title": "Region",
+     "description": "AWS region",
+     "default": "us-east-1"
+    },
+    "prefix": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Prefix",
+     "description": "Optional path prefix within bucket"
+    },
+    "accessKeyId": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Accesskeyid",
+     "description": "AWS access key ID (optional if using IAM role)"
+    },
+    "secretAccessKey": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Secretaccesskey",
+     "description": "AWS secret access key (optional if using IAM role)"
+    },
+    "useIamRole": {
+     "type": "boolean",
+     "title": "Useiamrole",
+     "description": "Use IAM role credentials instead of access keys",
+     "default": false
+    }
+   },
+   "type": "object",
+   "required": [
+    "bucket"
+   ],
+   "title": "S3Config",
+   "description": "S3 bucket configuration for loading datasets from AWS S3"
+  },
+  "TrainingStopRequest": {
+   "properties": {
+    "save": {
+     "type": "boolean",
+     "title": "Save",
+     "default": true
+    },
+    "expected_job_id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1,
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+     "title": "Expected Job Id"
+    }
+   },
+   "type": "object",
+   "required": [
+    "expected_job_id"
+   ],
+   "title": "TrainingStopRequest"
+  },
+  "TrainingStopResponse": {
+   "properties": {
+    "status": {
+     "type": "string",
+     "title": "Status",
+     "description": "Current status: 'stopped' or 'idle'"
+    },
+    "message": {
+     "type": "string",
+     "title": "Message",
+     "description": "Human-readable status message"
+    }
+   },
+   "type": "object",
+   "required": [
+    "status",
+    "message"
+   ],
+   "title": "TrainingStopResponse",
+   "description": "Response for stopping a training job"
+  },
+  "TrainingResetRequest": {
+   "properties": {
+    "expected_job_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 128,
+       "minLength": 1,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Expected Job Id"
+    }
+   },
+   "type": "object",
+   "title": "TrainingResetRequest"
+  },
+  "TrainingMetricsResponse": {
+   "properties": {
+    "job_id": {
+     "type": "string",
+     "title": "Job Id",
+     "description": "Training job identifier"
+    },
+    "loss_history": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array",
+     "title": "Loss History",
+     "description": "Loss values per step"
+    },
+    "lr_history": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array",
+     "title": "Lr History",
+     "description": "Learning rate per step"
+    },
+    "step_history": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array",
+     "title": "Step History",
+     "description": "Step numbers"
+    },
+    "grad_norm_history": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array",
+     "title": "Grad Norm History",
+     "description": "Gradient norm values"
+    },
+    "grad_norm_step_history": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array",
+     "title": "Grad Norm Step History",
+     "description": "Step numbers for gradient norm values"
+    },
+    "current_loss": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Current Loss",
+     "description": "Most recent loss value"
+    },
+    "current_lr": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Current Lr",
+     "description": "Most recent learning rate"
+    },
+    "current_step": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Current Step",
+     "description": "Most recent step number"
+    }
+   },
+   "type": "object",
+   "required": [
+    "job_id"
+   ],
+   "title": "TrainingMetricsResponse",
+   "description": "Response for training metrics history"
+  },
+  "DiffusionTrainingStartRequest": {
+   "properties": {
+    "base_model": {
+     "type": "string",
+     "title": "Base Model",
+     "description": "HF repo id or local path to a trainable base"
+    },
+    "data_dir": {
+     "type": "string",
+     "title": "Data Dir",
+     "description": "Folder of training images (+ captions)"
+    },
+    "output_dir": {
+     "type": "string",
+     "title": "Output Dir",
+     "description": "Directory to write the LoRA .safetensors into"
+    },
+    "model_family": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Model Family",
+     "description": "Explicit trainer family (sdxl / flux.1 / ...); omitted = detect from base_model"
+    },
+    "instance_prompt": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Instance Prompt",
+     "description": "Dreambooth caption applied to images without their own caption"
+    },
+    "resolution": {
+     "type": "integer",
+     "maximum": 2048.0,
+     "minimum": 64.0,
+     "title": "Resolution",
+     "description": "Square training resolution (multiple of 8)",
+     "default": 1024
+    },
+    "train_steps": {
+     "type": "integer",
+     "maximum": 100000.0,
+     "minimum": 1.0,
+     "title": "Train Steps",
+     "default": 500
+    },
+    "num_epochs": {
+     "type": "integer",
+     "maximum": 1000.0,
+     "minimum": 0.0,
+     "title": "Num Epochs",
+     "description": "0 = use train_steps; > 0 overrides train_steps with epochs x ceil(N / (batch x grad_accum)) optimizer steps over the N-image dataset",
+     "default": 0
+    },
+    "learning_rate": {
+     "type": "number",
+     "exclusiveMaximum": 1.0,
+     "exclusiveMinimum": 0.0,
+     "title": "Learning Rate",
+     "default": 0.0001
+    },
+    "train_batch_size": {
+     "type": "integer",
+     "maximum": 64.0,
+     "minimum": 1.0,
+     "title": "Train Batch Size",
+     "default": 1
+    },
+    "gradient_accumulation_steps": {
+     "type": "integer",
+     "maximum": 256.0,
+     "minimum": 1.0,
+     "title": "Gradient Accumulation Steps",
+     "default": 1
+    },
+    "lora_rank": {
+     "type": "integer",
+     "maximum": 320.0,
+     "minimum": 1.0,
+     "title": "Lora Rank",
+     "default": 16
+    },
+    "lora_alpha": {
+     "anyOf": [
+      {
+       "type": "integer",
+       "maximum": 640.0,
+       "minimum": 1.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Lora Alpha",
+     "description": "Defaults to lora_rank"
+    },
+    "lora_dropout": {
+     "type": "number",
+     "exclusiveMaximum": 1.0,
+     "minimum": 0.0,
+     "title": "Lora Dropout",
+     "default": 0.0
+    },
+    "lora_target_modules": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "title": "Lora Target Modules",
+     "description": "U-Net modules to attach LoRA to"
+    },
+    "max_grad_norm": {
+     "type": "number",
+     "minimum": 0.0,
+     "title": "Max Grad Norm",
+     "description": "Gradient clipping max-norm; 0 disables clipping",
+     "default": 1.0
+    },
+    "seed": {
+     "type": "integer",
+     "maximum": 1.8446744073709552e+19,
+     "minimum": -9.223372036854776e+18,
+     "title": "Seed",
+     "default": 42
+    },
+    "mixed_precision": {
+     "type": "string",
+     "enum": [
+      "bf16",
+      "fp16",
+      "no"
+     ],
+     "title": "Mixed Precision",
+     "default": "bf16"
+    },
+    "snr_gamma": {
+     "anyOf": [
+      {
+       "type": "number",
+       "exclusiveMinimum": 0.0
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Snr Gamma",
+     "description": "Min-SNR loss weighting (SDXL only; flow-matching families ignore it); null disables",
+     "default": 5.0
+    },
+    "gradient_checkpointing": {
+     "type": "boolean",
+     "title": "Gradient Checkpointing",
+     "default": true
+    },
+    "lr_scheduler": {
+     "type": "string",
+     "enum": [
+      "linear",
+      "cosine",
+      "cosine_with_restarts",
+      "polynomial",
+      "constant",
+      "constant_with_warmup"
+     ],
+     "title": "Lr Scheduler",
+     "default": "constant"
+    },
+    "lr_warmup_steps": {
+     "type": "integer",
+     "minimum": 0.0,
+     "title": "Lr Warmup Steps",
+     "default": 0
+    },
+    "center_crop": {
+     "type": "boolean",
+     "title": "Center Crop",
+     "default": false
+    },
+    "random_flip": {
+     "type": "boolean",
+     "title": "Random Flip",
+     "description": "Randomly mirror training images left-right (augmentation)",
+     "default": false
+    },
+    "bucketing": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Bucketing",
+     "description": "Aspect-ratio buckets: train each image on the same-area canvas nearest its aspect ratio instead of a square crop. null means on for a new run and, on a resume, what the checkpoint recorded (square for a run from before buckets existed). MiniMax-H3 always trains unbucketed."
+    },
+    "caption_column": {
+     "type": "string",
+     "title": "Caption Column",
+     "default": "text"
+    },
+    "hf_token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Hf Token"
+    },
+    "cache_latents": {
+     "type": "boolean",
+     "title": "Cache Latents",
+     "description": "Precompute VAE latents once and free the VAE for the run",
+     "default": true
+    },
+    "cache_variants": {
+     "type": "integer",
+     "maximum": 16.0,
+     "minimum": 1.0,
+     "title": "Cache Variants",
+     "description": "Frozen crop/flip variants per image in the latent cache",
+     "default": 4
+    },
+    "cond_cache_dir": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Cond Cache Dir",
+     "description": "Directory for the PERSISTENT conditioning cache (latents + text embeddings), reused across runs: a rerun whose images, captions and resolution are unchanged skips loading the VAE and the multi-GB text encoders entirely. Unsloth-relative names are resolved under the Unsloth outputs root and absolute paths must stay inside it. null or blank keeps the in-memory cache, which is rebuilt every run."
+    },
+    "compile_transformer": {
+     "type": "string",
+     "enum": [
+      "off",
+      "on",
+      "auto"
+     ],
+     "title": "Compile Transformer",
+     "description": "Regional torch.compile of the transformer blocks",
+     "default": "auto"
+    },
+    "enable_tf32": {
+     "type": "boolean",
+     "title": "Enable Tf32",
+     "description": "TF32 matmuls + cudnn autotuning (near-lossless speedup)",
+     "default": true
+    },
+    "base_precision": {
+     "type": "string",
+     "enum": [
+      "nf4",
+      "bf16",
+      "int8",
+      "fp8",
+      "mxfp8",
+      "auto"
+     ],
+     "title": "Base Precision",
+     "description": "DiT base transformer precision: nf4 QLoRA (memory floor, default), bf16 dense, int8 torchao weight-only, fp8 float8 training compute (Ada/Hopper/Blackwell), mxfp8 block-scaled float8 compute (Blackwell, best at high resolution/batch), or auto (pick by free VRAM + GPU class). Dense modes need a non-prequant base.",
+     "default": "nf4"
+    },
+    "ema_decay": {
+     "type": "number",
+     "exclusiveMaximum": 1.0,
+     "minimum": 0.0,
+     "title": "Ema Decay",
+     "description": "EMA of the LoRA weights; 0 disables it",
+     "default": 0.0
+    },
+    "cfg_dropout": {
+     "type": "number",
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Cfg Dropout",
+     "description": "Chance of dropping the caption to an empty prompt",
+     "default": 0.0
+    },
+    "weighting_scheme": {
+     "type": "string",
+     "enum": [
+      "none",
+      "bell"
+     ],
+     "title": "Weighting Scheme",
+     "description": "Per-sample loss weighting over the drawn timestep: none (unweighted MSE) or bell (Gaussian bell centered mid-schedule). Timesteps are always logit-normal sampled.",
+     "default": "none"
+    },
+    "flow_shift": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string",
+       "const": "auto"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Flow Shift",
+     "description": "Flow-matching timestep shift, as the effective shift on the unshifted schedule (musubi / kohya discrete_flow_shift; 1.0 trains unshifted). null uses the family default: auto for qwen-image, ltx-2 and minimax-h3, otherwise the model's own scheduler shift (3.0 for Z-Image-Turbo, 6.0 for Z-Image)."
+    },
+    "save_steps": {
+     "type": "integer",
+     "maximum": 100000.0,
+     "minimum": 0.0,
+     "title": "Save Steps",
+     "description": "Write a resumable checkpoint every N optimizer steps. 0 (the default) writes no periodic checkpoints; a stop-and-save always writes one, so Resume stays available either way.",
+     "default": 0
+    },
+    "save_total_limit": {
+     "type": "integer",
+     "maximum": 100.0,
+     "minimum": 0.0,
+     "title": "Save Total Limit",
+     "description": "How many checkpoints to keep; 0 keeps every one",
+     "default": 2
+    },
+    "sample_every": {
+     "type": "integer",
+     "maximum": 100000.0,
+     "minimum": 0.0,
+     "title": "Sample Every",
+     "description": "Render fixed-seed preview images every N optimizer steps (plus a step-0 baseline and the final step). 0 (the default) renders none. Image families only.",
+     "default": 0
+    },
+    "sample_prompts": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "maxItems": 4,
+     "title": "Sample Prompts",
+     "description": "Preview prompts, one image each. Empty uses the instance prompt, else the first caption."
+    },
+    "resume_from_checkpoint": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resume From Checkpoint",
+     "description": "Continue a previous run: its output_dir (the newest complete checkpoint inside it is used) or one explicit checkpoint-<N> directory. Must resolve inside the Unsloth outputs root, and must match this run's family, base model, dataset, LoRA configuration and precision. train_steps is then the TARGET TOTAL, so resuming a checkpoint at step 11 with train_steps=500 trains steps 12..500."
+    },
+    "resumed_from_job_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "pattern": "^[0-9a-f]{32}$"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resumed From Job Id",
+     "description": "The run this one continues, recorded in the history for lineage only"
+    }
+   },
+   "type": "object",
+   "required": [
+    "base_model",
+    "data_dir",
+    "output_dir"
+   ],
+   "title": "DiffusionTrainingStartRequest",
+   "description": "Request to start a diffusion (SDXL) LoRA training job.\n\nField names mirror ``core.training.diffusion_lora_trainer.DiffusionLoraConfig`` so the\nservice can pass ``model_dump()`` straight through. Only the paths are required; the\nrest carry the trainer's defaults."
+  },
+  "DiffusionTrainingStartResponse": {
+   "properties": {
+    "job_id": {
+     "type": "string",
+     "title": "Job Id"
+    },
+    "status": {
+     "type": "string",
+     "title": "Status"
+    }
+   },
+   "type": "object",
+   "required": [
+    "job_id",
+    "status"
+   ],
+   "title": "DiffusionTrainingStartResponse",
+   "description": "Response for starting a diffusion training job."
+  },
+  "DiffusionTrainingStopRequest": {
+   "properties": {
+    "save": {
+     "type": "boolean",
+     "title": "Save",
+     "default": true
+    }
+   },
+   "type": "object",
+   "title": "DiffusionTrainingStopRequest",
+   "description": "Optional body for stopping a diffusion training job. ``save`` mirrors the LLM\ntrainer's stop: True (default) exports the partial adapter, False cancels without\nleaving one behind."
+  },
+  "DiffusionTrainingStatusResponse": {
+   "properties": {
+    "active": {
+     "type": "boolean",
+     "title": "Active"
+    },
+    "job_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Job Id"
+    },
+    "status": {
+     "type": "string",
+     "title": "Status"
+    },
+    "message": {
+     "type": "string",
+     "title": "Message",
+     "default": ""
+    },
+    "step": {
+     "type": "integer",
+     "title": "Step",
+     "default": 0
+    },
+    "total_steps": {
+     "type": "integer",
+     "title": "Total Steps",
+     "default": 0
+    },
+    "loss": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Loss"
+    },
+    "avg_loss": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Avg Loss"
+    },
+    "learning_rate": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Learning Rate"
+    },
+    "grad_norm": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Grad Norm"
+    },
+    "video_loss": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Video Loss"
+    },
+    "audio_loss": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Audio Loss"
+    },
+    "num_images": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Num Images"
+    },
+    "in_model_load": {
+     "type": "boolean",
+     "title": "In Model Load",
+     "default": false
+    },
+    "preparation": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/DiffusionTrainingPreparation"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "model_load_stage": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "conditioning",
+        "transformer",
+        "quantizing"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Model Load Stage"
+    },
+    "model_load_progress": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/DiffusionModelLoadProgress"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "download_progress": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/DiffusionTrainingDownloadProgress"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "output_dir": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Output Dir"
+    },
+    "lora_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Lora Path"
+    },
+    "ema_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Ema Path"
+    },
+    "catalog_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Catalog Path"
+    },
+    "family": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Family"
+    },
+    "base_model": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Base Model"
+    },
+    "samples_per_second": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Samples Per Second"
+    },
+    "peak_memory_gb": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Peak Memory Gb"
+    },
+    "checkpoint_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Checkpoint Path"
+    },
+    "checkpoint_step": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Checkpoint Step"
+    },
+    "resume_blocked_reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resume Blocked Reason"
+    },
+    "resumed_from_step": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resumed From Step"
+    },
+    "started_at": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Started At"
+    },
+    "updated_at": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Updated At"
+    },
+    "metric_history": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/DiffusionMetricHistory"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "samples": {
+     "items": {
+      "$ref": "#/components/schemas/DiffusionSampleImage"
+     },
+     "type": "array",
+     "title": "Samples"
+    }
+   },
+   "type": "object",
+   "required": [
+    "active",
+    "status"
+   ],
+   "title": "DiffusionTrainingStatusResponse",
+   "description": "A snapshot of the current diffusion training job (or idle)."
+  },
+  "DiffusionTrainingPreparation": {
+   "properties": {
+    "stage": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Stage"
+    },
+    "done": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Done"
+    },
+    "total": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Total"
+    }
+   },
+   "type": "object",
+   "title": "DiffusionTrainingPreparation"
+  },
+  "DiffusionModelLoadProgress": {
+   "properties": {
+    "done": {
+     "type": "integer",
+     "minimum": 0.0,
+     "title": "Done"
+    },
+    "total": {
+     "type": "integer",
+     "exclusiveMinimum": 0.0,
+     "title": "Total"
+    },
+    "unit": {
+     "type": "string",
+     "enum": [
+      "tensors",
+      "components",
+      "shards"
+     ],
+     "title": "Unit"
+    },
+    "label": {
+     "type": "string",
+     "title": "Label"
+    }
+   },
+   "type": "object",
+   "required": [
+    "done",
+    "total",
+    "unit",
+    "label"
+   ],
+   "title": "DiffusionModelLoadProgress"
+  },
+  "DiffusionTrainingDownloadProgress": {
+   "properties": {
+    "bytes_done": {
+     "type": "integer",
+     "minimum": 0.0,
+     "title": "Bytes Done",
+     "default": 0
+    },
+    "bytes_total": {
+     "type": "integer",
+     "minimum": 0.0,
+     "title": "Bytes Total",
+     "default": 0
+    },
+    "label": {
+     "type": "string",
+     "title": "Label",
+     "default": "Model files"
+    },
+    "scope": {
+     "type": "string",
+     "title": "Scope",
+     "default": "active_files"
+    }
+   },
+   "type": "object",
+   "title": "DiffusionTrainingDownloadProgress"
+  },
+  "DiffusionMetricHistory": {
+   "properties": {
+    "steps": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array",
+     "title": "Steps"
+    },
+    "loss": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array",
+     "title": "Loss"
+    },
+    "lr": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": "array",
+     "title": "Lr"
+    },
+    "grad_norm": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": "array",
+     "title": "Grad Norm"
+    },
+    "video_loss": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": "array",
+     "title": "Video Loss"
+    },
+    "audio_loss": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": "array",
+     "title": "Audio Loss"
+    }
+   },
+   "type": "object",
+   "title": "DiffusionMetricHistory",
+   "description": "Paired step-indexed history arrays for the live training charts. Every series but\n``loss`` may hold nulls so the sparse ones still align with ``steps`` by index."
+  },
+  "DiffusionSampleImage": {
+   "properties": {
+    "step": {
+     "type": "integer",
+     "title": "Step"
+    },
+    "path": {
+     "type": "string",
+     "title": "Path"
+    },
+    "prompt": {
+     "type": "string",
+     "title": "Prompt",
+     "default": ""
+    },
+    "seed": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Seed"
+    }
+   },
+   "type": "object",
+   "required": [
+    "step",
+    "path"
+   ],
+   "title": "DiffusionSampleImage",
+   "description": "One preview image; ``path`` is relative to the run's output_dir."
+  },
+  "DiffusionTrainingRunsResponse": {
+   "properties": {
+    "runs": {
+     "items": {
+      "$ref": "#/components/schemas/DiffusionTrainingRunSummary"
+     },
+     "type": "array",
+     "title": "Runs"
+    }
+   },
+   "type": "object",
+   "title": "DiffusionTrainingRunsResponse"
+  },
+  "DiffusionTrainingRunSummary": {
+   "properties": {
+    "job_id": {
+     "type": "string",
+     "title": "Job Id"
+    },
+    "status": {
+     "type": "string",
+     "title": "Status"
+    },
+    "message": {
+     "type": "string",
+     "title": "Message",
+     "default": ""
+    },
+    "adapter": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Adapter"
+    },
+    "family": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Family"
+    },
+    "base_model": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Base Model"
+    },
+    "step": {
+     "type": "integer",
+     "title": "Step",
+     "default": 0
+    },
+    "total_steps": {
+     "type": "integer",
+     "title": "Total Steps",
+     "default": 0
+    },
+    "avg_loss": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Avg Loss"
+    },
+    "saved": {
+     "type": "boolean",
+     "title": "Saved",
+     "default": false
+    },
+    "catalog_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Catalog Path"
+    },
+    "instance_prompt": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Instance Prompt"
+    },
+    "started_at": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Started At"
+    },
+    "ended_at": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Ended At"
+    },
+    "output_dir": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Output Dir"
+    },
+    "can_resume": {
+     "type": "boolean",
+     "title": "Can Resume",
+     "default": false
+    },
+    "checkpoint_step": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Checkpoint Step"
+    },
+    "checkpoint_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Checkpoint Path"
+    },
+    "resume_blocked_reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resume Blocked Reason"
+    },
+    "resumed_from_job_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resumed From Job Id"
+    },
+    "resumed_from_step": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resumed From Step"
+    }
+   },
+   "type": "object",
+   "required": [
+    "job_id",
+    "status"
+   ],
+   "title": "DiffusionTrainingRunSummary",
+   "description": "One persisted diffusion training run (terminal), as listed in the Train tab's\nprevious-runs history. The heavy payload (config + metric logs) lives in the detail."
+  },
+  "DiffusionTrainingRunDetail": {
+   "properties": {
+    "job_id": {
+     "type": "string",
+     "title": "Job Id"
+    },
+    "status": {
+     "type": "string",
+     "title": "Status"
+    },
+    "message": {
+     "type": "string",
+     "title": "Message",
+     "default": ""
+    },
+    "adapter": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Adapter"
+    },
+    "family": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Family"
+    },
+    "base_model": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Base Model"
+    },
+    "step": {
+     "type": "integer",
+     "title": "Step",
+     "default": 0
+    },
+    "total_steps": {
+     "type": "integer",
+     "title": "Total Steps",
+     "default": 0
+    },
+    "avg_loss": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Avg Loss"
+    },
+    "saved": {
+     "type": "boolean",
+     "title": "Saved",
+     "default": false
+    },
+    "catalog_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Catalog Path"
+    },
+    "instance_prompt": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Instance Prompt"
+    },
+    "started_at": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Started At"
+    },
+    "ended_at": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Ended At"
+    },
+    "output_dir": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Output Dir"
+    },
+    "can_resume": {
+     "type": "boolean",
+     "title": "Can Resume",
+     "default": false
+    },
+    "checkpoint_step": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Checkpoint Step"
+    },
+    "checkpoint_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Checkpoint Path"
+    },
+    "resume_blocked_reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resume Blocked Reason"
+    },
+    "resumed_from_job_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resumed From Job Id"
+    },
+    "resumed_from_step": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resumed From Step"
+    },
+    "loss": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Loss"
+    },
+    "samples_per_second": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Samples Per Second"
+    },
+    "peak_memory_gb": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Peak Memory Gb"
+    },
+    "num_images": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Num Images"
+    },
+    "lora_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Lora Path"
+    },
+    "ema_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Ema Path"
+    },
+    "config": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Config"
+    },
+    "metric_history": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/DiffusionMetricHistory"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "samples": {
+     "items": {
+      "$ref": "#/components/schemas/DiffusionSampleImage"
+     },
+     "type": "array",
+     "title": "Samples"
+    }
+   },
+   "type": "object",
+   "required": [
+    "job_id",
+    "status"
+   ],
+   "title": "DiffusionTrainingRunDetail",
+   "description": "The full persisted record: summary + scrubbed start config + metric logs."
+  },
+  "DiffusionTrainingInfoResponse": {
+   "properties": {
+    "datasets_root": {
+     "type": "string",
+     "title": "Datasets Root"
+    },
+    "outputs_root": {
+     "type": "string",
+     "title": "Outputs Root"
+    },
+    "datasets": {
+     "items": {
+      "$ref": "#/components/schemas/DiffusionDatasetSummary"
+     },
+     "type": "array",
+     "title": "Datasets"
+    },
+    "dataset_names": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "title": "Dataset Names"
+    },
+    "continuation_dataset_names": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "title": "Continuation Dataset Names"
+    },
+    "families": {
+     "items": {
+      "$ref": "#/components/schemas/DiffusionTrainableFamily"
+     },
+     "type": "array",
+     "title": "Families"
+    }
+   },
+   "type": "object",
+   "required": [
+    "datasets_root",
+    "outputs_root",
+    "datasets"
+   ],
+   "title": "DiffusionTrainingInfoResponse",
+   "description": "lists paths, usable datasets, and UI-facing trainable families for this Unsloth instance."
+  },
+  "DiffusionDatasetSummary": {
+   "properties": {
+    "name": {
+     "type": "string",
+     "title": "Name"
+    },
+    "path": {
+     "type": "string",
+     "title": "Path"
+    },
+    "image_count": {
+     "type": "integer",
+     "title": "Image Count"
+    },
+    "clip_count": {
+     "type": "integer",
+     "title": "Clip Count",
+     "default": 0
+    },
+    "caption_count": {
+     "type": "integer",
+     "title": "Caption Count"
+    }
+   },
+   "type": "object",
+   "required": [
+    "name",
+    "path",
+    "image_count",
+    "caption_count"
+   ],
+   "title": "DiffusionDatasetSummary",
+   "description": "One dataset folder under the Unsloth datasets root: images, clips, or both."
+  },
+  "DiffusionTrainableFamily": {
+   "properties": {
+    "name": {
+     "type": "string",
+     "title": "Name"
+    },
+    "label": {
+     "type": "string",
+     "title": "Label"
+    },
+    "default_base": {
+     "type": "string",
+     "title": "Default Base"
+    },
+    "base_repos": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "title": "Base Repos"
+    },
+    "defaults": {
+     "additionalProperties": true,
+     "type": "object",
+     "title": "Defaults"
+    },
+    "vram_note": {
+     "type": "string",
+     "title": "Vram Note",
+     "default": ""
+    },
+    "params": {
+     "type": "string",
+     "title": "Params",
+     "default": ""
+    },
+    "qlora_vram_gb": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Qlora Vram Gb"
+    },
+    "gated": {
+     "type": "boolean",
+     "title": "Gated",
+     "default": false
+    },
+    "note": {
+     "type": "string",
+     "title": "Note",
+     "default": ""
+    },
+    "precision_modes": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "title": "Precision Modes"
+    },
+    "recommended_precision": {
+     "type": "string",
+     "title": "Recommended Precision",
+     "default": "nf4"
+    },
+    "supports_compile": {
+     "type": "boolean",
+     "title": "Supports Compile",
+     "default": false
+    },
+    "supports_checkpoints": {
+     "type": "boolean",
+     "title": "Supports Checkpoints",
+     "default": true
+    },
+    "supports_samples": {
+     "type": "boolean",
+     "title": "Supports Samples",
+     "default": false
+    },
+    "supports_bucketing": {
+     "type": "boolean",
+     "title": "Supports Bucketing",
+     "default": true
+    },
+    "is_video": {
+     "type": "boolean",
+     "title": "Is Video",
+     "default": false
+    },
+    "max_train_batch_size": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Max Train Batch Size"
+    },
+    "deploy_base": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Deploy Base"
+    },
+    "deploy_bases": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "type": "object",
+     "title": "Deploy Bases"
+    },
+    "base_specs": {
+     "additionalProperties": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "type": "object",
+     "title": "Base Specs"
+    }
+   },
+   "type": "object",
+   "required": [
+    "name",
+    "label",
+    "default_base"
+   ],
+   "title": "DiffusionTrainableFamily",
+   "description": "A base-model family the diffusion trainer supports, with UI-facing metadata."
+  },
+  "Body_upload_diffusion_dataset_api_train_diffusion_dataset_post": {
+   "properties": {
+    "name": {
+     "type": "string",
+     "title": "Name"
+    },
+    "files": {
+     "items": {
+      "type": "string",
+      "contentMediaType": "application/octet-stream"
+     },
+     "type": "array",
+     "title": "Files"
+    },
+    "create_only": {
+     "type": "boolean",
+     "title": "Create Only",
+     "default": false
+    }
+   },
+   "type": "object",
+   "required": [
+    "name",
+    "files"
+   ],
+   "title": "Body_upload_diffusion_dataset_api_train_diffusion_dataset_post"
+  },
+  "DiffusionDatasetUploadResponse": {
+   "properties": {
+    "name": {
+     "type": "string",
+     "title": "Name"
+    },
+    "path": {
+     "type": "string",
+     "title": "Path"
+    },
+    "image_count": {
+     "type": "integer",
+     "title": "Image Count"
+    },
+    "clip_count": {
+     "type": "integer",
+     "title": "Clip Count",
+     "default": 0
+    },
+    "caption_count": {
+     "type": "integer",
+     "title": "Caption Count"
+    },
+    "uploaded": {
+     "type": "integer",
+     "title": "Uploaded"
+    }
+   },
+   "type": "object",
+   "required": [
+    "name",
+    "path",
+    "image_count",
+    "caption_count",
+    "uploaded"
+   ],
+   "title": "DiffusionDatasetUploadResponse",
+   "description": "counts cover the whole folder after the upload, including earlier uploads."
+  },
+  "DiffusionDatasetImagesResponse": {
+   "properties": {
+    "name": {
+     "type": "string",
+     "title": "Name"
+    },
+    "path": {
+     "type": "string",
+     "title": "Path"
+    },
+    "images": {
+     "items": {
+      "$ref": "#/components/schemas/DiffusionDatasetImageRecord"
+     },
+     "type": "array",
+     "title": "Images"
+    }
+   },
+   "type": "object",
+   "required": [
+    "name",
+    "path",
+    "images"
+   ],
+   "title": "DiffusionDatasetImagesResponse",
+   "description": "Every item in a dataset folder (including uncaptioned ones), for the labeling grid."
+  },
+  "DiffusionDatasetImageRecord": {
+   "properties": {
+    "filename": {
+     "type": "string",
+     "title": "Filename"
+    },
+    "caption": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Caption"
+    },
+    "caption_source": {
+     "type": "string",
+     "enum": [
+      "sidecar",
+      "metadata",
+      "none"
+     ],
+     "title": "Caption Source",
+     "default": "none"
+    },
+    "kind": {
+     "type": "string",
+     "enum": [
+      "image",
+      "clip"
+     ],
+     "title": "Kind",
+     "default": "image"
+    },
+    "width": {
+     "type": "integer",
+     "title": "Width"
+    },
+    "height": {
+     "type": "integer",
+     "title": "Height"
+    },
+    "size_bytes": {
+     "type": "integer",
+     "title": "Size Bytes"
+    }
+   },
+   "type": "object",
+   "required": [
+    "filename",
+    "width",
+    "height",
+    "size_bytes"
+   ],
+   "title": "DiffusionDatasetImageRecord",
+   "description": "One image in a training dataset folder, with its resolved caption. ``caption`` is\nnull when no caption exists from any source; ``caption_source`` records where the\nshown caption came from (``metadata`` beats a per-image ``sidecar``; ``none`` when\nuncaptioned) so the labeling UI can highlight images that still need a caption."
+  },
+  "DiffusionCaptionUpdateRequest": {
+   "properties": {
+    "caption": {
+     "type": "string",
+     "title": "Caption",
+     "default": ""
+    }
+   },
+   "type": "object",
+   "title": "DiffusionCaptionUpdateRequest",
+   "description": "Write (or, when blank, clear) the per-image ``.txt`` caption sidecar."
+  },
+  "DiffusionDatasetExamplesResponse": {
+   "properties": {
+    "examples": {
+     "items": {
+      "$ref": "#/components/schemas/DiffusionDatasetExample"
+     },
+     "type": "array",
+     "title": "Examples"
+    }
+   },
+   "type": "object",
+   "required": [
+    "examples"
+   ],
+   "title": "DiffusionDatasetExamplesResponse",
+   "description": "The curated example-dataset registry the Train tab offers for one-click import."
+  },
+  "DiffusionDatasetExample": {
+   "properties": {
+    "id": {
+     "type": "string",
+     "title": "Id"
+    },
+    "label": {
+     "type": "string",
+     "title": "Label"
+    },
+    "repo": {
+     "type": "string",
+     "title": "Repo"
+    },
+    "description": {
+     "type": "string",
+     "title": "Description"
+    },
+    "license": {
+     "type": "string",
+     "title": "License"
+    },
+    "image_cap": {
+     "type": "integer",
+     "title": "Image Cap"
+    },
+    "suggested_trigger": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Suggested Trigger"
+    }
+   },
+   "type": "object",
+   "required": [
+    "id",
+    "label",
+    "repo",
+    "description",
+    "license",
+    "image_cap"
+   ],
+   "title": "DiffusionDatasetExample",
+   "description": "A curated, one-click-importable example image dataset. ``image_cap`` bounds how many\nimages are materialized; ``license`` is shown verbatim so users see the terms before\nimporting; ``suggested_trigger`` seeds the trigger prompt for uncaptioned subject sets."
+  },
+  "DiffusionDatasetImportRequest": {
+   "properties": {
+    "id": {
+     "type": "string",
+     "title": "Id"
+    },
+    "name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Name"
+    }
+   },
+   "type": "object",
+   "required": [
+    "id"
+   ],
+   "title": "DiffusionDatasetImportRequest",
+   "description": "Import a curated example (``id``) into a dataset folder (``name``; defaults to the\nexample id)."
+  },
+  "DiffusionDatasetImportResponse": {
+   "properties": {
+    "name": {
+     "type": "string",
+     "title": "Name"
+    },
+    "path": {
+     "type": "string",
+     "title": "Path"
+    },
+    "image_count": {
+     "type": "integer",
+     "title": "Image Count"
+    },
+    "clip_count": {
+     "type": "integer",
+     "title": "Clip Count",
+     "default": 0
+    },
+    "caption_count": {
+     "type": "integer",
+     "title": "Caption Count"
+    },
+    "imported": {
+     "type": "integer",
+     "title": "Imported"
+    },
+    "license": {
+     "type": "string",
+     "title": "License"
+    },
+    "source_repo": {
+     "type": "string",
+     "title": "Source Repo"
+    }
+   },
+   "type": "object",
+   "required": [
+    "name",
+    "path",
+    "image_count",
+    "caption_count",
+    "imported",
+    "license",
+    "source_repo"
+   ],
+   "title": "DiffusionDatasetImportResponse",
+   "description": "Result of a one-click example import: folder counts plus provenance so the UI can\nshow what was fetched and under what license."
+  },
+  "CheckpointListResponse": {
+   "properties": {
+    "outputs_dir": {
+     "type": "string",
+     "title": "Outputs Dir",
+     "description": "Directory that was scanned"
+    },
+    "models": {
+     "items": {
+      "$ref": "#/components/schemas/ModelCheckpoints"
+     },
+     "type": "array",
+     "title": "Models",
+     "description": "List of training runs with their checkpoints"
+    }
+   },
+   "type": "object",
+   "required": [
+    "outputs_dir"
+   ],
+   "title": "CheckpointListResponse",
+   "description": "Response for listing available checkpoints in an outputs directory."
+  },
+  "ModelCheckpoints": {
+   "properties": {
+    "name": {
+     "type": "string",
+     "title": "Name",
+     "description": "Training run folder name"
+    },
+    "checkpoints": {
+     "items": {
+      "$ref": "#/components/schemas/CheckpointInfo"
+     },
+     "type": "array",
+     "title": "Checkpoints",
+     "description": "List of checkpoints for this training run (final + intermediate)"
+    },
+    "base_model": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Base Model",
+     "description": "Base model name from adapter_config.json or config.json"
+    },
+    "peft_type": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Peft Type",
+     "description": "PEFT type (e.g. LORA) if adapter training, None for full fine-tune"
+    },
+    "lora_rank": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Lora Rank",
+     "description": "LoRA rank (r) if applicable"
+    },
+    "is_quantized": {
+     "type": "boolean",
+     "title": "Is Quantized",
+     "description": "Whether the model uses BNB quantization (e.g. bnb-4bit)",
+     "default": false
+    },
+    "adapter_features": {
+     "anyOf": [
+      {
+       "additionalProperties": {
+        "anyOf": [
+         {
+          "type": "boolean"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Adapter Features",
+     "description": "Compact adapter capabilities parsed from the adapter config (dora / full_state / moe_target_parameters / non_uniform); None for non-adapter runs. A None VALUE means unverified (e.g. full_state without a weight-header probe)."
+    }
+   },
+   "type": "object",
+   "required": [
+    "name"
+   ],
+   "title": "ModelCheckpoints",
+   "description": "A training run and its associated checkpoints."
+  },
+  "ExportSizeResponse": {
+   "properties": {
+    "model": {
+     "type": "string",
+     "title": "Model",
+     "description": "Model id or path the estimate was computed for"
+    },
+    "fp16_bytes": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Fp16 Bytes",
+     "description": "Estimated FP16/BF16-equivalent on-disk size in bytes, or null if unknown"
+    },
+    "total_params": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Total Params",
+     "description": "Estimated total parameter count (fp16_bytes // 2), or null if unknown"
+    },
+    "source": {
+     "type": "string",
+     "title": "Source",
+     "description": "How the estimate was derived (e.g. safetensors, config, local, vllm, unavailable)",
+     "default": "unavailable"
+    }
+   },
+   "type": "object",
+   "required": [
+    "model"
+   ],
+   "title": "ExportSizeResponse",
+   "description": "Model fp16/bf16-equivalent size; size fields are null when unknown."
+  },
+  "FineTuningJobCreate": {
+   "properties": {
+    "model": {
+     "type": "string",
+     "title": "Model"
+    },
+    "training_file": {
+     "type": "string",
+     "title": "Training File"
+    },
+    "validation_file": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Validation File"
+    },
+    "hyperparameters": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Hyperparameters"
+    },
+    "method": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Method"
+    },
+    "suffix": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Suffix"
+    },
+    "seed": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Seed"
+    },
+    "integrations": {
+     "anyOf": [
+      {
+       "items": {},
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Integrations"
+    },
+    "metadata": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Metadata"
+    }
+   },
+   "additionalProperties": true,
+   "type": "object",
+   "required": [
+    "model",
+    "training_file"
+   ],
+   "title": "FineTuningJobCreate"
+  },
+  "TrainingPresetSettings": {
+   "properties": {
+    "activePreset": {
+     "type": "string",
+     "maxLength": 80,
+     "minLength": 1,
+     "title": "Activepreset",
+     "default": "Default"
+    },
+    "currentParams": {
+     "$ref": "#/components/schemas/TrainingPresetParams"
+    },
+    "customPresets": {
+     "items": {
+      "$ref": "#/components/schemas/TrainingPreset"
+     },
+     "type": "array",
+     "title": "Custompresets"
+    },
+    "saved": {
+     "type": "boolean",
+     "title": "Saved",
+     "default": false
+    }
+   },
+   "additionalProperties": false,
+   "type": "object",
+   "title": "TrainingPresetSettings"
+  },
+  "TrainingPresetParams": {
+   "properties": {
+    "familyName": {
+     "type": "string",
+     "maxLength": 80,
+     "title": "Familyname",
+     "default": ""
+    },
+    "baseChoice": {
+     "type": "string",
+     "maxLength": 1024,
+     "title": "Basechoice",
+     "default": ""
+    },
+    "customBase": {
+     "type": "string",
+     "maxLength": 4096,
+     "title": "Custombase",
+     "default": ""
+    },
+    "durationUnit": {
+     "type": "string",
+     "enum": [
+      "steps",
+      "epochs"
+     ],
+     "title": "Durationunit",
+     "default": "steps"
+    },
+    "steps": {
+     "type": "number",
+     "title": "Steps",
+     "default": 500
+    },
+    "epochs": {
+     "type": "number",
+     "title": "Epochs",
+     "default": 10
+    },
+    "learningRate": {
+     "type": "number",
+     "title": "Learningrate",
+     "default": 0.0001
+    },
+    "rank": {
+     "type": "number",
+     "title": "Rank",
+     "default": 16
+    },
+    "resolution": {
+     "type": "number",
+     "title": "Resolution",
+     "default": 768
+    },
+    "batchSize": {
+     "type": "number",
+     "title": "Batchsize",
+     "default": 1
+    },
+    "gradAccum": {
+     "type": "number",
+     "title": "Gradaccum",
+     "default": 1
+    },
+    "seed": {
+     "type": "number",
+     "title": "Seed",
+     "default": 42
+    },
+    "saveSteps": {
+     "type": "number",
+     "title": "Savesteps",
+     "default": 0
+    },
+    "sampleEvery": {
+     "type": "number",
+     "title": "Sampleevery",
+     "default": 0
+    },
+    "saveTotalLimit": {
+     "type": "number",
+     "title": "Savetotallimit",
+     "default": 2
+    },
+    "lrScheduler": {
+     "type": "string",
+     "enum": [
+      "linear",
+      "cosine",
+      "cosine_with_restarts",
+      "polynomial",
+      "constant",
+      "constant_with_warmup"
+     ],
+     "title": "Lrscheduler",
+     "default": "constant"
+    },
+    "lrWarmupSteps": {
+     "type": "number",
+     "title": "Lrwarmupsteps",
+     "default": 0
+    },
+    "gradCheckpoint": {
+     "type": "boolean",
+     "title": "Gradcheckpoint",
+     "default": true
+    },
+    "bucketing": {
+     "type": "boolean",
+     "title": "Bucketing",
+     "default": true
+    },
+    "randomFlip": {
+     "type": "boolean",
+     "title": "Randomflip",
+     "default": false
+    },
+    "cfgDropout": {
+     "type": "number",
+     "title": "Cfgdropout",
+     "default": 0
+    },
+    "loraDropout": {
+     "type": "number",
+     "title": "Loradropout",
+     "default": 0
+    },
+    "flowShiftMode": {
+     "type": "string",
+     "enum": [
+      "default",
+      "custom"
+     ],
+     "title": "Flowshiftmode",
+     "default": "default"
+    },
+    "flowShift": {
+     "type": "number",
+     "title": "Flowshift",
+     "default": 3
+    },
+    "precision": {
+     "type": "string",
+     "enum": [
+      "bf16",
+      "fp16",
+      "no"
+     ],
+     "title": "Precision",
+     "default": "bf16"
+    },
+    "basePrecision": {
+     "type": "string",
+     "enum": [
+      "nf4",
+      "bf16",
+      "int8",
+      "fp8",
+      "mxfp8",
+      "auto"
+     ],
+     "title": "Baseprecision",
+     "default": "auto"
+    },
+    "compileTransformer": {
+     "type": "string",
+     "enum": [
+      "off",
+      "on",
+      "auto"
+     ],
+     "title": "Compiletransformer",
+     "default": "auto"
+    }
+   },
+   "additionalProperties": false,
+   "type": "object",
+   "title": "TrainingPresetParams",
+   "description": "Image LoRA training form. Numbers carry no bounds: the form autosaves mid-edit, and\nDiffusionTrainingStartRequest validates them on Start."
+  },
+  "TrainingPreset": {
+   "properties": {
+    "name": {
+     "type": "string",
+     "maxLength": 80,
+     "minLength": 1,
+     "title": "Name"
+    },
+    "params": {
+     "$ref": "#/components/schemas/TrainingPresetParams"
+    }
+   },
+   "additionalProperties": false,
+   "type": "object",
+   "required": [
+    "name",
+    "params"
+   ],
+   "title": "TrainingPreset"
+  },
+  "TrainingPresetState": {
+   "properties": {
+    "activePreset": {
+     "type": "string",
+     "maxLength": 80,
+     "minLength": 1,
+     "title": "Activepreset",
+     "default": "Default"
+    },
+    "currentParams": {
+     "$ref": "#/components/schemas/TrainingPresetParams"
+    }
+   },
+   "additionalProperties": false,
+   "type": "object",
+   "title": "TrainingPresetState"
+  },
+  "Body_upload_dataset_api_datasets_upload_post": {
+   "properties": {
+    "file": {
+     "anyOf": [
+      {
+       "type": "string",
+       "contentMediaType": "application/octet-stream"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "File"
+    },
+    "nativePathLease": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Nativepathlease"
+    }
+   },
+   "type": "object",
+   "title": "Body_upload_dataset_api_datasets_upload_post"
+  },
+  "models__datasets__UploadDatasetResponse": {
+   "properties": {
+    "filename": {
+     "type": "string",
+     "title": "Filename",
+     "description": "Original filename"
+    },
+    "stored_path": {
+     "type": "string",
+     "title": "Stored Path",
+     "description": "Absolute path stored on backend"
+    }
+   },
+   "type": "object",
+   "required": [
+    "filename",
+    "stored_path"
+   ],
+   "title": "UploadDatasetResponse",
+   "description": "Response with stored dataset path for training."
+  },
+  "LoadCheckpointRequest": {
+   "properties": {
+    "checkpoint_path": {
+     "type": "string",
+     "title": "Checkpoint Path",
+     "description": "Path to the checkpoint directory"
+    },
+    "max_seq_length": {
+     "type": "integer",
+     "maximum": 32768.0,
+     "minimum": 128.0,
+     "title": "Max Seq Length",
+     "description": "Maximum sequence length for loading the model",
+     "default": 2048
+    },
+    "load_in_4bit": {
+     "type": "boolean",
+     "title": "Load In 4Bit",
+     "description": "Whether to load the model in 4-bit quantization",
+     "default": true
+    },
+    "offload_layers": {
+     "anyOf": [
+      {
+       "type": "string",
+       "const": "auto"
+      },
+      {
+       "type": "integer",
+       "maximum": 1024.0,
+       "minimum": 0.0
+      }
+     ],
+     "title": "Offload Layers",
+     "description": "Decoder layers kept in host RAM and streamed to the GPU during export (0 = off; 'auto' = only when a 4-bit load does not fit in GPU memory).",
+     "default": "auto"
+    },
+    "trust_remote_code": {
+     "type": "boolean",
+     "title": "Trust Remote Code",
+     "description": "Allow loading models with custom code. Only enable for checkpoints/base models you trust.",
+     "default": false
+    },
+    "approved_remote_code_fingerprint": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Approved Remote Code Fingerprint",
+     "description": "sha256 fingerprint from the remote-code scan, pinning user approval of this exact custom-code version."
+    },
+    "hf_token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Hf Token",
+     "description": "Hugging Face token used to scan/load gated checkpoints and their base models."
+    },
+    "op_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Op Id",
+     "description": "Caller's id for this operation; POST /api/export/cancel with it as expected_op_id stops only it."
+    }
+   },
+   "type": "object",
+   "required": [
+    "checkpoint_path"
+   ],
+   "title": "LoadCheckpointRequest",
+   "description": "Request for loading a checkpoint into the export backend."
+  },
+  "ExportOperationResponse": {
+   "properties": {
+    "success": {
+     "type": "boolean",
+     "title": "Success",
+     "description": "True if the operation succeeded"
+    },
+    "message": {
+     "type": "string",
+     "title": "Message",
+     "description": "Human-readable status or error message"
+    },
+    "details": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Details",
+     "description": "Optional extra details about the operation"
+    }
+   },
+   "type": "object",
+   "required": [
+    "success",
+    "message"
+   ],
+   "title": "ExportOperationResponse",
+   "description": "Generic response for export operations."
+  },
+  "ExportCancelRequest": {
+   "properties": {
+    "expected_op_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Expected Op Id",
+     "description": "Stop only the operation started with this op_id; one not started yet is refused when it starts."
+    }
+   },
+   "type": "object",
+   "title": "ExportCancelRequest"
+  },
+  "ExportStatusResponse": {
+   "properties": {
+    "current_checkpoint": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Current Checkpoint",
+     "description": "Path to the currently loaded checkpoint, if any"
+    },
+    "is_vision": {
+     "type": "boolean",
+     "title": "Is Vision",
+     "description": "True if the loaded checkpoint is a vision model",
+     "default": false
+    },
+    "is_peft": {
+     "type": "boolean",
+     "title": "Is Peft",
+     "description": "True if the loaded checkpoint is a PEFT (LoRA) model",
+     "default": false
+    },
+    "is_export_active": {
+     "type": "boolean",
+     "title": "Is Export Active",
+     "description": "True while a load / export / cleanup operation is running",
+     "default": false
+    },
+    "active_op_kind": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Active Op Kind",
+     "description": "Kind of the currently running op (load_checkpoint / export_* / cleanup)"
+    },
+    "last_op_seq": {
+     "type": "integer",
+     "title": "Last Op Seq",
+     "description": "Monotonic counter of finished ops; client baseline to detect 'my op finished'",
+     "default": 0
+    },
+    "last_op_kind": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Last Op Kind",
+     "description": "Kind of the most recently finished op"
+    },
+    "last_op_status": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Last Op Status",
+     "description": "Outcome of the most recently finished op: success / error / cancelled"
+    },
+    "last_op_output_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Last Op Output Path",
+     "description": "Output path of the most recently finished op, if it produced one"
+    },
+    "last_op_error": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Last Op Error",
+     "description": "Error message of the most recently finished op, if it failed"
+    },
+    "decision": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Decision",
+     "description": "{layout, adapter_only} when the loaded checkpoint is a decision model"
+    }
+   },
+   "type": "object",
+   "title": "ExportStatusResponse",
+   "description": "Current export backend status."
+  },
+  "ExportDecisionInfoResponse": {
+   "properties": {
+    "checkpoint_path": {
+     "type": "string",
+     "title": "Checkpoint Path"
+    },
+    "decision": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/DecisionExportInfo"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "diffusion_lm": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/DiffusionLmExportInfo"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "type": "object",
+   "required": [
+    "checkpoint_path"
+   ],
+   "title": "ExportDecisionInfoResponse",
+   "description": "Decision-model export info for a checkpoint path; decision is None for any other model."
+  },
+  "DecisionExportInfo": {
+   "properties": {
+    "is_decision": {
+     "type": "boolean",
+     "title": "Is Decision",
+     "description": "True for a decision model checkpoint",
+     "default": true
+    },
+    "layout": {
+     "type": "string",
+     "enum": [
+      "clef",
+      "laya"
+     ],
+     "title": "Layout",
+     "description": "Decision checkpoint layout"
+    },
+    "adapter_only": {
+     "type": "boolean",
+     "title": "Adapter Only",
+     "description": "True for a Clef folder holding LoRA adapters only (merged at export time)",
+     "default": false
+    },
+    "eligible": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Eligible",
+     "description": "False when llama.cpp cannot serve this model; None when only the export can tell"
+    },
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Reason",
+     "description": "Why the checkpoint is not eligible"
+    },
+    "quantizations": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "title": "Quantizations",
+     "description": "Allowed GGUF quantizations, default first"
+    },
+    "default_quantization": {
+     "type": "string",
+     "title": "Default Quantization",
+     "description": "Default GGUF quantization"
+    },
+    "output_dir": {
+     "type": "string",
+     "title": "Output Dir",
+     "description": "Where the GGUF files are written (<run folder>/gguf)"
+    },
+    "existing_export": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Existing Export",
+     "description": "Content of an earlier gguf/export.json, if valid"
+    }
+   },
+   "type": "object",
+   "required": [
+    "layout",
+    "quantizations",
+    "default_quantization",
+    "output_dir"
+   ],
+   "title": "DecisionExportInfo",
+   "description": "GGUF export options for a decision model (Clef or Laya) checkpoint."
+  },
+  "DiffusionLmExportInfo": {
+   "properties": {
+    "profile": {
+     "type": "string",
+     "title": "Profile",
+     "description": "Text-diffusion family of the checkpoint's base model"
+    },
+    "disabled_methods": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "title": "Disabled Methods",
+     "description": "Export methods this checkpoint cannot use"
+    },
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Reason",
+     "description": "Why those methods are unavailable"
+    }
+   },
+   "type": "object",
+   "required": [
+    "profile"
+   ],
+   "title": "DiffusionLmExportInfo",
+   "description": "Export limits for a text-diffusion LM checkpoint (LLaDA, Dream, SDAR, DiffusionGemma, ...)."
+  },
+  "MoeInfoResponse": {
+   "properties": {
+    "model": {
+     "type": "string",
+     "title": "Model"
+    },
+    "num_experts": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Num Experts"
+    },
+    "top_k": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Top K"
+    },
+    "n_group": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "N Group",
+     "description": "Router groups (group-limited routing)."
+    },
+    "topk_group": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Topk Group",
+     "description": "Groups each token may route into."
+    }
+   },
+   "type": "object",
+   "required": [
+    "model"
+   ],
+   "title": "MoeInfoResponse",
+   "description": "Routed-expert counts for a model, or None when it is not a routed MoE."
+  },
+  "ExportMergedModelRequest": {
+   "properties": {
+    "save_directory": {
+     "type": "string",
+     "title": "Save Directory",
+     "description": "Local directory where the exported artifacts will be written"
+    },
+    "push_to_hub": {
+     "type": "boolean",
+     "title": "Push To Hub",
+     "description": "If True, also push the exported model to the Hugging Face Hub",
+     "default": false
+    },
+    "repo_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Repo Id",
+     "description": "Hugging Face Hub repository ID (username/model-name)"
+    },
+    "hf_token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Hf Token",
+     "description": "Hugging Face access token used for Hub operations"
+    },
+    "private": {
+     "type": "boolean",
+     "title": "Private",
+     "description": "If True, create a private repository on the Hub (where applicable)",
+     "default": false
+    },
+    "base_model_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Base Model Id",
+     "description": "HuggingFace model ID of the base model (for model card metadata)"
+    },
+    "expected_checkpoint": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 4096
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Expected Checkpoint",
+     "description": "Export only while this checkpoint is still the loaded one. A client that loads and then exports in two calls sends it so another load in between is refused instead of exported."
+    },
+    "op_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Op Id",
+     "description": "Caller's id for this operation; POST /api/export/cancel with it as expected_op_id stops only it."
+    },
+    "format_type": {
+     "type": "string",
+     "enum": [
+      "16-bit (FP16)",
+      "4-bit (FP4)",
+      "FP8 (compressed-tensors)",
+      "NVFP4 (compressed-tensors)"
+     ],
+     "title": "Format Type",
+     "description": "Export precision / format for the merged model. The compressed-tensors options run llm-compressor for vLLM (FP8 is data-free; NVFP4 calibrates).",
+     "default": "16-bit (FP16)"
+    },
+    "compressed_method": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Compressed Method",
+     "description": "Optional quantized-export alias. Either a compressed-tensors scheme (e.g. 'fp8', 'fp8_static', 'w8a8', 'w4a16', 'mxfp4', 'mxfp8', 'nvfp4' - NVIDIA only) from unsloth.save COMPRESSED_EXPORT_SCHEMES, or a portable torchao alias ('torchao_fp8', 'torchao_int8') from TORCHAO_EXPORT_SCHEMES that needs no NVIDIA GPU. When set, it overrides format_type. Lets the export UI expose the full set of formats beyond the quick buttons."
+    },
+    "install_missing_dependencies": {
+     "type": "boolean",
+     "title": "Install Missing Dependencies",
+     "description": "User consent to install llm-compressor (or its shadow runtime) for compressed-tensors export.",
+     "default": false
+    },
+    "reap": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/ReapOptions"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Prune MoE experts with REAP before exporting (off when omitted)."
+    }
+   },
+   "type": "object",
+   "required": [
+    "save_directory"
+   ],
+   "title": "ExportMergedModelRequest",
+   "description": "Request for exporting a merged PEFT model."
+  },
+  "ReapOptions": {
+   "properties": {
+    "sparsity": {
+     "type": "number",
+     "exclusiveMaximum": 1.0,
+     "exclusiveMinimum": 0.0,
+     "title": "Sparsity",
+     "description": "Fraction of the routed experts to remove in every MoE layer.",
+     "default": 0.25
+    },
+    "num_calibration_samples": {
+     "type": "integer",
+     "maximum": 4096.0,
+     "minimum": 8.0,
+     "title": "Num Calibration Samples",
+     "description": "Calibration conversations used to score the experts.",
+     "default": 512
+    },
+    "dataset": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 200,
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?$"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Dataset",
+     "description": "Hugging Face dataset id for calibration (default mlabonne/open-perfectblend)."
+    }
+   },
+   "type": "object",
+   "title": "ReapOptions",
+   "description": "Opt-in REAP expert pruning (arXiv:2510.13999) applied to an MoE model before it is exported."
+  },
+  "LlmCompressorExportProbeResponse": {
+   "properties": {
+    "ready": {
+     "type": "boolean",
+     "title": "Ready"
+    },
+    "needs_consent": {
+     "type": "boolean",
+     "title": "Needs Consent"
+    },
+    "consent_kind": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "shadow",
+        "workspace"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Consent Kind"
+    },
+    "install_summary": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Install Summary"
+    },
+    "workspace_install_command": {
+     "type": "string",
+     "title": "Workspace Install Command"
+    },
+    "shadow_path": {
+     "type": "string",
+     "title": "Shadow Path"
+    },
+    "autoinstall_disabled": {
+     "type": "boolean",
+     "title": "Autoinstall Disabled"
+    },
+    "shadow_disabled": {
+     "type": "boolean",
+     "title": "Shadow Disabled"
+    },
+    "offline": {
+     "type": "boolean",
+     "title": "Offline"
+    },
+    "blocked_reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Blocked Reason"
+    },
+    "python_executable": {
+     "type": "string",
+     "title": "Python Executable"
+    },
+    "has_pip": {
+     "type": "boolean",
+     "title": "Has Pip"
+    },
+    "has_uv": {
+     "type": "boolean",
+     "title": "Has Uv"
+    }
+   },
+   "type": "object",
+   "required": [
+    "ready",
+    "needs_consent",
+    "workspace_install_command",
+    "shadow_path",
+    "autoinstall_disabled",
+    "shadow_disabled",
+    "offline",
+    "python_executable",
+    "has_pip",
+    "has_uv"
+   ],
+   "title": "LlmCompressorExportProbeResponse"
+  },
+  "ExportBaseModelRequest": {
+   "properties": {
+    "save_directory": {
+     "type": "string",
+     "title": "Save Directory",
+     "description": "Local directory where the exported artifacts will be written"
+    },
+    "push_to_hub": {
+     "type": "boolean",
+     "title": "Push To Hub",
+     "description": "If True, also push the exported model to the Hugging Face Hub",
+     "default": false
+    },
+    "repo_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Repo Id",
+     "description": "Hugging Face Hub repository ID (username/model-name)"
+    },
+    "hf_token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Hf Token",
+     "description": "Hugging Face access token used for Hub operations"
+    },
+    "private": {
+     "type": "boolean",
+     "title": "Private",
+     "description": "If True, create a private repository on the Hub (where applicable)",
+     "default": false
+    },
+    "base_model_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Base Model Id",
+     "description": "HuggingFace model ID of the base model (for model card metadata)"
+    },
+    "expected_checkpoint": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 4096
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Expected Checkpoint",
+     "description": "Export only while this checkpoint is still the loaded one. A client that loads and then exports in two calls sends it so another load in between is refused instead of exported."
+    },
+    "op_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Op Id",
+     "description": "Caller's id for this operation; POST /api/export/cancel with it as expected_op_id stops only it."
+    },
+    "reap": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/ReapOptions"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Prune MoE experts with REAP before exporting (off when omitted)."
+    }
+   },
+   "type": "object",
+   "required": [
+    "save_directory"
+   ],
+   "title": "ExportBaseModelRequest",
+   "description": "Request for exporting a non-PEFT (base) model."
+  },
+  "ExportGGUFRequest": {
+   "properties": {
+    "expected_checkpoint": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 4096
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Expected Checkpoint",
+     "description": "Export only while this checkpoint is still the loaded one. A client that loads and then exports in two calls sends it so another load in between is refused instead of exported."
+    },
+    "op_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Op Id",
+     "description": "Caller's id for this operation; POST /api/export/cancel with it as expected_op_id stops only it."
+    },
+    "save_directory": {
+     "type": "string",
+     "title": "Save Directory",
+     "description": "Directory where GGUF files will be saved"
+    },
+    "quantization_method": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     ],
+     "title": "Quantization Method",
+     "description": "GGUF quantization method(s). A single method (e.g. \"Q4_K_M\") or a list (e.g. [\"Q4_K_M\", \"Q8_0\"]) to produce multiple GGUFs from one model load.",
+     "default": "Q4_K_M"
+    },
+    "push_to_hub": {
+     "type": "boolean",
+     "title": "Push To Hub",
+     "description": "If True, also push GGUF artifacts to the Hugging Face Hub",
+     "default": false
+    },
+    "repo_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Repo Id",
+     "description": "Hugging Face Hub repository ID for GGUF upload"
+    },
+    "hf_token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Hf Token",
+     "description": "Hugging Face token for GGUF upload"
+    },
+    "imatrix": {
+     "type": "boolean",
+     "title": "Imatrix",
+     "description": "Use an importance matrix (auto-downloads the upstream unsloth GGUF imatrix). Required for the IQ low-bit quants such as iq2_xxs / iq4_xs.",
+     "default": false
+    },
+    "imatrix_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Imatrix Path",
+     "description": "Path to a custom imatrix file; overrides the auto-download when set."
+    },
+    "private": {
+     "type": "boolean",
+     "title": "Private",
+     "description": "If True, create a private Hugging Face Hub repository",
+     "default": false
+    },
+    "npu_q4nx": {
+     "type": "boolean",
+     "title": "Npu Q4Nx",
+     "description": "Also convert one Q4_0 / Q4_1 / Q4_K_M GGUF to FastFlowLM's Q4NX for the AMD Ryzen AI NPU, written to <save_directory>/npu-q4nx.",
+     "default": false
+    },
+    "reap": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/ReapOptions"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Prune MoE experts with REAP before converting (off when omitted)."
+    }
+   },
+   "type": "object",
+   "required": [
+    "save_directory"
+   ],
+   "title": "ExportGGUFRequest",
+   "description": "Request for exporting the current model to GGUF format."
+  },
+  "ConvertQ4NXRequest": {
+   "properties": {
+    "save_directory": {
+     "type": "string",
+     "title": "Save Directory",
+     "description": "Directory the Q4NX folder is written into"
+    },
+    "gguf_path": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Gguf Path",
+     "description": "A local .gguf file"
+    },
+    "repo_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Repo Id",
+     "description": "Hub repo holding the GGUF, with filename"
+    },
+    "filename": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Filename",
+     "description": "GGUF file in repo_id"
+    },
+    "base_model": {
+     "type": "string",
+     "title": "Base Model",
+     "description": "The original (non-GGUF) Hub repo or local model folder; FastFlowLM needs its config.json and tokenizer files."
+    },
+    "hf_token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Hf Token",
+     "description": "Hugging Face token for gated repos"
+    }
+   },
+   "type": "object",
+   "required": [
+    "save_directory",
+    "base_model"
+   ],
+   "title": "ConvertQ4NXRequest",
+   "description": "Convert a GGUF that already exists to FastFlowLM Q4NX, without loading a model."
+  },
+  "ExportDiffusionLoRARequest": {
+   "properties": {
+    "lora_id": {
+     "type": "string",
+     "title": "Lora Id",
+     "description": "Local adapter id as listed by /api/models/diffusion-loras"
+    },
+    "save_directory": {
+     "type": "string",
+     "title": "Save Directory",
+     "description": "Directory the adapter is copied into"
+    }
+   },
+   "type": "object",
+   "required": [
+    "lora_id",
+    "save_directory"
+   ],
+   "title": "ExportDiffusionLoRARequest",
+   "description": "Copy an image-generation LoRA from the Images catalog into an export folder."
+  },
+  "ExportLoRAAdapterRequest": {
+   "properties": {
+    "save_directory": {
+     "type": "string",
+     "title": "Save Directory",
+     "description": "Local directory where the exported artifacts will be written"
+    },
+    "push_to_hub": {
+     "type": "boolean",
+     "title": "Push To Hub",
+     "description": "If True, also push the exported model to the Hugging Face Hub",
+     "default": false
+    },
+    "repo_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Repo Id",
+     "description": "Hugging Face Hub repository ID (username/model-name)"
+    },
+    "hf_token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Hf Token",
+     "description": "Hugging Face access token used for Hub operations"
+    },
+    "private": {
+     "type": "boolean",
+     "title": "Private",
+     "description": "If True, create a private repository on the Hub (where applicable)",
+     "default": false
+    },
+    "base_model_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Base Model Id",
+     "description": "HuggingFace model ID of the base model (for model card metadata)"
+    },
+    "expected_checkpoint": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 4096
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Expected Checkpoint",
+     "description": "Export only while this checkpoint is still the loaded one. A client that loads and then exports in two calls sends it so another load in between is refused instead of exported."
+    },
+    "op_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 128
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Op Id",
+     "description": "Caller's id for this operation; POST /api/export/cancel with it as expected_op_id stops only it."
+    },
+    "adapter_format": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "mlx",
+        "peft"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Adapter Format",
+     "description": "On-disk adapter format. Omitted resolves per platform (Apple-silicon MLX servers write the native MLX format, CUDA servers write the native PEFT format — omission always preserves the platform's native output), except with gguf=True, where the adapter files are always PEFT (GGUF LoRA files are built from that format). Explicit 'peft' on an MLX server converts the adapter; explicit 'mlx' on a non-MLX server — or combined with gguf=True — is an error."
+    },
+    "gguf": {
+     "type": "boolean",
+     "title": "Gguf",
+     "description": "If True, also convert the adapter to a GGUF LoRA file (llama.cpp convert_lora_to_gguf.py), loadable with `llama-cli --lora ...`.",
+     "default": false
+    },
+    "gguf_outtype": {
+     "type": "string",
+     "enum": [
+      "q8_0",
+      "f16",
+      "bf16",
+      "f32"
+     ],
+     "title": "Gguf Outtype",
+     "description": "GGUF LoRA output float type (only used when gguf=True). Q8_0 falls back to F16 per tensor for dims not divisible by the block size (32).",
+     "default": "q8_0"
+    }
+   },
+   "type": "object",
+   "required": [
+    "save_directory"
+   ],
+   "title": "ExportLoRAAdapterRequest",
+   "description": "Request for exporting only the LoRA adapter (not merged)."
+  },
+  "TrainingRunListResponse": {
+   "properties": {
+    "runs": {
+     "items": {
+      "$ref": "#/components/schemas/TrainingRunSummary"
+     },
+     "type": "array",
+     "title": "Runs"
+    },
+    "total": {
+     "type": "integer",
+     "title": "Total"
+    }
+   },
+   "type": "object",
+   "required": [
+    "runs",
+    "total"
+   ],
+   "title": "TrainingRunListResponse",
+   "description": "Response for listing training runs."
+  },
+  "TrainingRunSummary": {
+   "properties": {
+    "id": {
+     "type": "string",
+     "title": "Id"
+    },
+    "status": {
+     "type": "string",
+     "enum": [
+      "running",
+      "completed",
+      "stopped",
+      "error"
+     ],
+     "title": "Status"
+    },
+    "model_name": {
+     "type": "string",
+     "title": "Model Name"
+    },
+    "project_name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Project Name"
+    },
+    "dataset_name": {
+     "type": "string",
+     "title": "Dataset Name"
+    },
+    "display_name": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Display Name"
+    },
+    "started_at": {
+     "type": "string",
+     "title": "Started At"
+    },
+    "ended_at": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Ended At"
+    },
+    "total_steps": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Total Steps"
+    },
+    "final_step": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Final Step"
+    },
+    "final_loss": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Final Loss"
+    },
+    "output_dir": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Output Dir"
+    },
+    "duration_seconds": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Duration Seconds"
+    },
+    "error_message": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Error Message"
+    },
+    "loss_sparkline": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Loss Sparkline"
+    },
+    "can_resume": {
+     "type": "boolean",
+     "title": "Can Resume",
+     "default": false
+    },
+    "resume_blocked_reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Resume Blocked Reason"
+    },
+    "resumed_later": {
+     "type": "boolean",
+     "title": "Resumed Later",
+     "default": false
+    },
+    "artifacts_available": {
+     "type": "boolean",
+     "title": "Artifacts Available",
+     "default": false
+    },
+    "has_preview_model": {
+     "type": "boolean",
+     "title": "Has Preview Model",
+     "default": false
+    },
+    "preview_ref": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Preview Ref"
+    },
+    "preview_sig": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Preview Sig"
+    }
+   },
+   "type": "object",
+   "required": [
+    "id",
+    "status",
+    "model_name",
+    "dataset_name",
+    "started_at"
+   ],
+   "title": "TrainingRunSummary",
+   "description": "Summary of a training run for list views."
+  },
+  "TrainingRunDetailResponse": {
+   "properties": {
+    "run": {
+     "$ref": "#/components/schemas/TrainingRunSummary"
+    },
+    "config": {
+     "additionalProperties": true,
+     "type": "object",
+     "title": "Config"
+    },
+    "metrics": {
+     "$ref": "#/components/schemas/TrainingRunMetrics"
+    }
+   },
+   "type": "object",
+   "required": [
+    "run",
+    "config",
+    "metrics"
+   ],
+   "title": "TrainingRunDetailResponse",
+   "description": "Response for a single training run with config and metrics."
+  },
+  "TrainingRunMetrics": {
+   "properties": {
+    "step_history": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array",
+     "title": "Step History"
+    },
+    "loss_history": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array",
+     "title": "Loss History"
+    },
+    "loss_step_history": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array",
+     "title": "Loss Step History"
+    },
+    "lr_history": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array",
+     "title": "Lr History"
+    },
+    "lr_step_history": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array",
+     "title": "Lr Step History"
+    },
+    "grad_norm_history": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array",
+     "title": "Grad Norm History"
+    },
+    "grad_norm_step_history": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array",
+     "title": "Grad Norm Step History"
+    },
+    "eval_loss_history": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array",
+     "title": "Eval Loss History"
+    },
+    "eval_step_history": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array",
+     "title": "Eval Step History"
+    },
+    "final_epoch": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Final Epoch"
+    },
+    "final_num_tokens": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Final Num Tokens"
+    }
+   },
+   "type": "object",
+   "title": "TrainingRunMetrics",
+   "description": "Metrics arrays for a training run, using paired step arrays per metric."
+  },
+  "TrainingRunUpdateRequest": {
+   "properties": {
+    "display_name": {
+     "anyOf": [
+      {
+       "type": "string",
+       "maxLength": 120
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Display Name"
+    }
+   },
+   "additionalProperties": false,
+   "type": "object",
+   "title": "TrainingRunUpdateRequest",
+   "description": "Mutable fields on a training run."
+  },
+  "TrainingRunDeleteResponse": {
+   "properties": {
+    "status": {
+     "type": "string",
+     "title": "Status"
+    },
+    "message": {
+     "type": "string",
+     "title": "Message"
+    },
+    "artifacts_deleted": {
+     "type": "boolean",
+     "title": "Artifacts Deleted",
+     "default": false
+    },
+    "artifacts_kept_reason": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "shared_output_dir",
+        "purge_failed"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Artifacts Kept Reason"
+    }
+   },
+   "type": "object",
+   "required": [
+    "status",
+    "message"
+   ],
+   "title": "TrainingRunDeleteResponse",
+   "description": "Response for deleting a training run."
+  }
+ },
+ "trim_note": "原始 openapi.json 1.2 MB 未整体落盘：paths 去掉了 description/example/tags 以外的噪声并保留 requestBody/response200 的 $ref 原样；components.schemas 只收录了 /api/train*、/api/export*、/api/auth*、/api/datasets/upload、/api/models/checkpoints、/api/models/export-size、/api/settings/generation-presets/training、/v1/fine_tuning 这些路径递归引用到的模型。要全量请重跑 GET /openapi.json",
+ "security_note": "Studio 自己把 LAN access 自动打开了（192.168.1.211:8889，同机任意人可用；日志原文「anyone who reaches this machine can use Unsloth」），加上源码里还有 Cloudflare 隧道暴露路径。插件接管时必须检测 LAN/tunnel 开启态并警示，不得静默接受公网或局域网可达的训练端点",
+ "left_running": "按授权让 Studio 继续运行（PID 18912，127.0.0.1:8889）。用于拉起的计划任务已删除，避免 23:59 二次拉起；ACE-Step 未动"
+}

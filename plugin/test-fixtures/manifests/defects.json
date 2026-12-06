@@ -1,0 +1,477 @@
+{
+  "__note": "AssetManifest 反例表：判据脚本对 base.valid.json 深拷贝后按 mutate 逐条变形（op: set|delete，path 用点号），再按 expect 断言 core 闸门的行为。**每条都是一条独立断言**，`__` 前缀字段是给人看的说明，不参与变形。新增反例只加条目，不要在脚本里硬编码。",
+  "defects": [
+    {
+      "id": "bytes-core-computed",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "bytes"
+        }
+      ],
+      "expect": {
+        "persist": "accept"
+      },
+      "__": "身份块 R 的生产者是 **core**：申报里没有 bytes 不报错，落库时由 node:crypto 实测补齐（缺字节本身另有断言：persistArtifact 不给字节即 BAD_SPEC）"
+    },
+    {
+      "id": "ghost-parent",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "lineage.parentAssets",
+          "value": [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          ]
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "GHOST_ASSET",
+        "reasonsInclude": "parentAssets"
+      },
+      "__": "引用已回收 assetId → 幂等缓存命中墓碑判红（M1-09）。该 assetId 由 persist-gate 用例预先写进 media_assets.deleted"
+    },
+    {
+      "id": "missing-mime",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "mime"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "mime"
+      },
+      "__": "身份块 R"
+    },
+    {
+      "id": "missing-width",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "width"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "width"
+      },
+      "__": "实测块 R(image)"
+    },
+    {
+      "id": "missing-lineage-toolCallId",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "lineage.toolCallId"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "lineage.toolCallId"
+      },
+      "__": "血缘 R：断链＝不可追溯"
+    },
+    {
+      "id": "missing-recipeSha16",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "lineage.recipeSha16"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "lineage.recipeSha16"
+      },
+      "__": "三重锁之一"
+    },
+    {
+      "id": "missing-parentAssets",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "lineage.parentAssets"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "lineage.parentAssets"
+      },
+      "__": "R（可空数组）：数组可空，字段不可缺"
+    },
+    {
+      "id": "missing-truth",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "truth"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "truth"
+      },
+      "__": "诚实块 R"
+    },
+    {
+      "id": "missing-usage",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "usage"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "usage"
+      },
+      "__": "用量块 R"
+    },
+    {
+      "id": "missing-evidence",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "evidence"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "evidence"
+      },
+      "__": "取证块 R(image)：允许字段为 null，不允许整块缺失"
+    },
+    {
+      "id": "missing-delivery",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "delivery"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "delivery"
+      },
+      "__": "交付块 R"
+    },
+    {
+      "id": "missing-compliance",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "compliance"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "CONSENT_MISSING",
+        "reasonsInclude": "compliance"
+      },
+      "__": "缺字段＝未授权（fail-closed）"
+    },
+    {
+      "id": "missing-consent",
+      "mutate": [
+        {
+          "op": "delete",
+          "path": "compliance.consent"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "CONSENT_MISSING",
+        "reasonsInclude": "consent"
+      },
+      "__": "Q10：无 consent 不得入库"
+    },
+    {
+      "id": "consent-not-granted",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "compliance.consent.granted",
+          "value": false
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "CONSENT_MISSING",
+        "reasonsInclude": "granted"
+      },
+      "__": "granted:false 与缺字段同义"
+    },
+    {
+      "id": "consent-revoked",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "compliance.consent.revokedAt",
+          "value": 1764800000000
+        }
+      ],
+      "expect": {
+        "persist": "accept",
+        "publish": "block",
+        "publishCode": "PUBLISH_BLOCKED",
+        "workspaceFiles": 0
+      },
+      "__": "已撤回 → 立即 purge 路线，publish 必须拒"
+    },
+    {
+      "id": "modelSha-unknown",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "lineage.modelSha",
+          "value": "sha256:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "MODEL_MISSING",
+        "reasonsInclude": "modelSha"
+      },
+      "__": "与 media_models 对不上 → 拒落"
+    },
+    {
+      "id": "placeholder-usage-zeros",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "usage.gpuMs",
+          "value": 0
+        },
+        {
+          "op": "set",
+          "path": "usage.vramMs",
+          "value": 0
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "PLACEHOLDER_ZERO"
+      },
+      "__": "未观测必须 null，填 0 冒充即判红"
+    },
+    {
+      "id": "placeholder-empty-string",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "lineage.model",
+          "value": ""
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "PLACEHOLDER_EMPTY"
+      },
+      "__": "禁 '' 占位"
+    },
+    {
+      "id": "placeholder-publishedAt-0",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "delivery.publishedAt",
+          "value": 0
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "PLACEHOLDER_ZERO"
+      },
+      "__": "未发布用 null，不用 0"
+    },
+    {
+      "id": "stub-with-evidence",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "truth.stub",
+          "value": true
+        },
+        {
+          "op": "set",
+          "path": "kind",
+          "value": "image-stub"
+        }
+      ],
+      "expect": {
+        "persist": "reject",
+        "code": "BAD_SPEC",
+        "reasonsInclude": "STUB_WITH_EVIDENCE"
+      },
+      "__": "桩产物带 evidence 视为造假 → 回归判红"
+    },
+    {
+      "id": "stub-without-evidence",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "truth.stub",
+          "value": true
+        },
+        {
+          "op": "set",
+          "path": "kind",
+          "value": "image-stub"
+        },
+        {
+          "op": "set",
+          "path": "evidence",
+          "value": null
+        }
+      ],
+      "expect": {
+        "persist": "accept",
+        "publish": "block",
+        "publishCode": "PUBLISH_BLOCKED",
+        "workspaceFiles": 0
+      },
+      "__": "对照正例：桩必须显式自证（kind *-stub + evidence null），但不得 publish"
+    },
+    {
+      "id": "reported-mismatch",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "reported.bytes",
+          "value": 999001
+        }
+      ],
+      "expect": {
+        "persist": "accept",
+        "truthMismatchNonEmpty": true,
+        "publish": "block",
+        "publishCode": "PUBLISH_BLOCKED",
+        "workspaceFiles": 0
+      },
+      "__": "自报与实测不符 → 以 core 为准 + publish fail-closed"
+    },
+    {
+      "id": "license-usage-unknown",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "compliance.licenseUsage",
+          "value": "unknown"
+        }
+      ],
+      "expect": {
+        "persist": "accept",
+        "publish": "block",
+        "publishCode": "PUBLISH_BLOCKED",
+        "workspaceFiles": 0
+      },
+      "__": "Q11 缺许可（unknown）"
+    },
+    {
+      "id": "license-usage-missing",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "compliance.licenseUsage",
+          "value": "missing"
+        }
+      ],
+      "expect": {
+        "persist": "accept",
+        "publish": "block",
+        "publishCode": "PUBLISH_BLOCKED",
+        "workspaceFiles": 0
+      },
+      "__": "Q11 缺许可（missing 枚举值必须存在）"
+    },
+    {
+      "id": "no-ai-label",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "compliance.aiLabel",
+          "value": false
+        }
+      ],
+      "expect": {
+        "persist": "accept",
+        "publish": "block",
+        "publishCode": "PUBLISH_BLOCKED",
+        "workspaceFiles": 0
+      },
+      "__": "Q11 无 AI 标识"
+    },
+    {
+      "id": "video-probe-unavailable",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "kind",
+          "value": "video"
+        },
+        {
+          "op": "set",
+          "path": "width",
+          "value": null
+        },
+        {
+          "op": "set",
+          "path": "height",
+          "value": null
+        },
+        {
+          "op": "set",
+          "path": "durationMs",
+          "value": null
+        },
+        {
+          "op": "set",
+          "path": "truth.notes",
+          "value": [
+            "NO_FFMPEG"
+          ]
+        }
+      ],
+      "expect": {
+        "persist": "accept",
+        "publish": "allow"
+      },
+      "__": "对照正例：探针不可用 → null + notes，面板显示未实测，不给假数"
+    },
+    {
+      "id": "usage-unobserved-null",
+      "mutate": [
+        {
+          "op": "set",
+          "path": "usage.gpuMs",
+          "value": null
+        },
+        {
+          "op": "set",
+          "path": "usage.source.gpuMs",
+          "value": null
+        }
+      ],
+      "expect": {
+        "persist": "accept",
+        "publish": "allow"
+      },
+      "__": "对照正例：未观测 → null 而非 0"
+    }
+  ]
+}

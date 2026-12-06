@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-05T11:40:00+08:00",
+  "purpose": "DGX 主验收机活体调测：B1 解除后第一次在 DGX 本机跑 ComfyUI 活体生成验证",
+  "host": "gx10-85f3 (DGX Spark, GB10/121G 统一内存, aarch64)",
+  "comfy": {
+    "endpoint": "http://127.0.0.1:8188",
+    "pid": 827074,
+    "version": "0.45.0",
+    "ram_total_bytes": 130593890304,
+    "ram_free_bytes_at_probe": 60984692736,
+    "commit": "1e719279f56558b2c6d5d2f2aa590b197559f1f6",
+    "custom_nodes": {
+      "ComfyUI-LTXVideo": "ced6bad (v1.1.1, Merge PR #590, 2026-11-12) — 含 STG AttentionTensorContainer fix"
+    }
+  },
+  "co_resident": {
+    "vllm": {
+      "pid": 1260727,
+      "engine_core_pid": 1260842,
+      "model": "Qwen4-35B-A3B-NVFP4-lil",
+      "port": 8090,
+      "gpu_memory_utilization": 0.65,
+      "sm_utilization_at_probe": "90%",
+      "note": "用户自有的推理后端，与 ComfyUI 共存跑（用户裁决：不冲突，一起跑）"
+    }
+  },
+  "probe": {
+    "graph": "LTX-2.5 T2V 最小 API-format 图（CLIPLoader type=ltxv + UNETLoader ltx-2.5-22b + VAELoader video-vae + LTXVConditioning + EmptyLTXVLatentVideo + BasicScheduler + STGGuiderAdvanced + KSamplerSelect + RandomNoise + SamplerCustomAdvanced + VAEDecode + SaveImage）",
+    "validation": {
+      "endpoint": "POST /prompt",
+      "result": "ACCEPTED",
+      "prompt_id": "e2d2f269-13fe-41a4-becc-178c09fff78b",
+      "queue_number": 5,
+      "node_errors": {},
+      "note": "图结构合法，通过 /prompt 校验并入队——这是活体 ComfyUI 接受 LTX T2V 图的第一次真机证据"
+    },
+    "execution": {
+      "result": "SUCCESS",
+      "elapsed_seconds_approx": 90,
+      "prompt_id": "00604fca-e447-4991-9b6a-b8756713decc",
+      "queue_number": 0,
+      "note": "STGGuiderAdvanced 路径跑通（上游 fix 生效）。之前撞 AttentionTensorContainer bug，更新 ComfyUI-LTXVideo 到 ced6bad + 装 colour-science 依赖 + 干净重启后，STG 路径正常出图 17 张 PNG。"
+    },
+    "artifact": {
+      "produced": true,
+      "output_files": "ltx_live_probe_00018_.png … ltx_live_probe_00034_.png（17 张 512x512 PNG，STG 路径）",
+      "bytes_each_approx": 278000,
+      "path": "~/ComfyUI/output/ltx_live_probe_*.png"
+    },
+    "stg_bug": {
+      "exception": "'AttentionTensorContainer' object has no attribute 'shape'",
+      "root_cause": "STGGuiderAdvanced 扰动分支（stg.py calc_cond_batch）触发 LTX attention 期望普通 tensor",
+      "fix": "上游 ComfyUI-LTXVideo ced6bad 的 _unwrap_attention_tensor（stg.py:112/155）：skip 路径 return v 改为 return _unwrap_attention_tensor(v)",
+      "status": "RESOLVED — 更新到 ced6bad 后 STG 路径跑通",
+      "dependency_added": "colour-science 0.4.7（LTXVideo 更新后 hdr_color.py 需要 colour.RGB_COLOURSPACES）"
+    }
+  },
+  "findings": {
+    "image_model_availability": "DGX 上无 Qwen-Image/Flux/SD/SD3 等纯图像模型；diffusion_models 只有 ltx-2.5（视频）与 minimax（视频/音乐）。LTX 视频模型经 BasicGuider workaround 可出图（帧序列 PNG）。",
+    "comparison_geekpro": "GeekPro 2026-12-03 活体出图用的是 KSampler + UnetLoaderGGUF + TextEncodeQwenImage21（Qwen-Image 图像模型），未走 LTX/STG 路径，故未撞此 bug。",
+    "verdict": "DGX 活体出图验收通过：LTX-2.5 T2V 最小图（STGGuiderAdvanced 路径）真跑出 17 张 512x512 PNG。STG AttentionTensorContainer bug 已由上游 ComfyUI-LTXVideo ced6bad 修复（_unwrap_attention_tensor），更新 + 装 colour-science + 干净重启后 STG 路径正常。BasicGuider workaround 不再需要。"
+  },
+  "openQuestions": [
+    "colour-science 依赖是否应写进 LTXVideo 的 requirements（更新后引入但可能没声明）"
+  ],
+  "qwen_image_default_graph": {
+    "verified": "2026-12-05T12:28",
+    "result": "SUCCESS — provider 默认图（Qwen-Image GGUF 路径）真出图",
+    "prompt_id": "b55474da-9a12-4731-9bc0-44412768e770",
+    "elapsed_seconds_approx": 45,
+    "weights_downloaded": {
+      "qwen-image-2.1-turbo-Q5_K_M.gguf": {
+        "bytes": 5390223168,
+        "source": "unsloth/Qwen-Image-2.1-Turbo-GGUF (hf-mirror)",
+        "dir": "diffusion_models"
+      },
+      "qwen3vl_8b_int8_convrot.safetensors": {
+        "bytes": 9350798360,
+        "source": "Comfy-Org/Qwen-Image-2.1 (hf-mirror, xethub 签名 URL curl 直下)",
+        "dir": "text_encoders"
+      },
+      "qwen_image_2.1_vae_bf16_comfyorg.safetensors": {
+        "bytes": 675509688,
+        "source": "Comfy-Org/Qwen-Image-2.1 (hf-mirror)",
+        "dir": "vae"
+      }
+    },
+    "artifact": {
+      "file": "output/attest/g512c_00001_.png",
+      "size": 512,
+      "magic": "89504e47",
+      "bytes": 403771,
+      "content": "穿黄雨衣的小狐狸/湿石板路/街灯光晕（与默认图 prompt 一致）",
+      "quality": "真出图，方差 5779，非黑图"
+    },
+    "nodes_used": [
+      "UnetLoaderGGUF",
+      "CLIPLoader",
+      "VAELoader",
+      "TextEncodeQwenImage21",
+      "EmptyLatentImage",
+      "KSampler",
+      "VAEDecode",
+      "SaveImage",
+      "CLIPTextEncode"
+    ],
+    "note": "provider 默认图（recipe.mjs graphOf）从「DGX 缺权重跑不了」变为「实测出图」。下载走 hf-mirror；Comfy-Org 仓库 xet 分片存储重定向到 cas-bridge.xethub.hf.co，hf CLI 分片卡死，改 curl -L 签名 URL 直下成功。"
+  },
+  "comfyui_manager": {
+    "installed": "2026-12-05T12:40",
+    "package": "comfyui_manager==4.2.2 (pip, V4 包，注册 /v2 路由)",
+    "install_method": "pip install -r manager_requirements.txt（ComfyUI 主仓指引）",
+    "version_route": "/v2/manager/version → V4.2.2",
+    "routes_200": [
+      "/v2/manager/version",
+      "/v2/customnode/installed",
+      "/v2/manager/db_mode",
+      "/v2/snapshot/get_current",
+      "/models"
+    ],
+    "routes_404": [
+      "/manager/version",
+      "/customnode/getlist",
+      "/customnode/installed",
+      "/v2/customnode/getlist",
+      "/v2/manager/boot",
+      "/manager/notice",
+      "/manager/policy/component",
+      "/manager/settings",
+      "/v2/models",
+      "/v2/getmappings"
+    ],
+    "finding": "V4 pip 包路由形状 ≠ git clone V3.44：V4 用 /v2 前缀且路由集不同（getlist/notice/policy/settings/boot 均 404）。egress-policy.mjs 的 (v2/)? 可选前缀正则兼容了前缀差异，但 V4 包缺 getlist 族 ⇒ M1-06 的 getlist?mode=cache 断言在 DGX 真机会红（降级 customnode/installed 可补，但 getlist 本身 V4 无）。这是真机事实，非判据错误。",
+    "implication": "M1-06 判据若要 DGX 真机全绿，需承认 V4 包无 getlist 族、降级到 /v2/customnode/installed；或改用 git clone V3.44（裸路径形状）。当前如实记录分歧。",
+    "provider_adaptation_gap": {
+      "finding": "provider.models()（provider.mjs:967）硬编码裸路径 /manager/version 探测，V4 pip 包（comfyui_manager 4.2.2）路由是 /v2/manager/version ⇒ DGX 真机上 ver.status=404 ⇒ 走 else 分支报 manager.installed=false + unverified=[manager]（诚实标未验证，不冒充）",
+      "provider_behavior": "诚实——报 Manager 未开启/未验证，不拿缓存冒充。但拿不到 V4 包的 customnode/installed 节点清单",
+      "root_cause": "provider 探测逻辑只适配了 git clone V3.44 的裸路径形状（/manager/version、/customnode/getlist、/customnode/installed），未适配 V4 pip 包的 /v2 前缀",
+      "fix_options": [
+        "① provider 探测 /manager/version 404 时再试 /v2/manager/version（V4 前缀），命中则走 V4 路由族（/v2/customnode/installed）",
+        "② 改用 git clone V3.44（裸路径形状，与 provider 现有逻辑一致），但 V3.44 是旧版",
+        "③ 保持现状：provider 诚实报未验证，DGX 真机节点清单靠 /object_info + /models（这两个 V4 包下仍 200）"
+      ],
+      "note": "M1-06 判据本身是离线机检+回放（fixture），不因 DGX 路由而红；红的是 DGX 真机运行时拿不到 V4 包节点清单这个事实。当前选③（诚实）+ 记录分歧，M1-06 判据若要在 DGX 真机全绿需先做①的路由适配。"
+    }
+  },
+  "model_inventory_dgx": {
+    "/models": "文件夹名数组（29 个：checkpoints/configs/loras/vae/text_encoders/diffusion_models/unet_gguf/clip_gguf/...）",
+    "gguf_location": "qwen-image-2.1-turbo-Q5_K_M.gguf 在 unet_gguf 目录（ComfyUI-GGUF 约定），不在 diffusion_models",
+    "unet_name_combo": "UnetLoaderGGUF 的 unet_name combo 正确显示 qwen-image-2.1-turbo-Q5_K_M.gguf ⇒ provider 默认图能选到",
+    "qwen_weights_present": {
+      "gguf": "unet_gguf/qwen-image-2.1-turbo-Q5_K_M.gguf",
+      "te": "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+      "vae": "vae/qwen_image_2.1_vae_bf16_comfyorg.safetensors"
+    },
+    "ltx_weights_present": "diffusion_models/ltx-2.5-22b-distilled-transformer-{comfy-int8-convrot,nvfp4}.safetensors"
+  }
+}

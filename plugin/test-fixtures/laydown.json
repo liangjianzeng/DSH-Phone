@@ -1,0 +1,37 @@
+{
+  "__note": "落盘豁免口径的申报表（读它的代码：tools/accept/lib/laydown.mjs；口径说明：tools/accept/README.md「落盘规则」小节）。artifacts/** 与 spikes/**/runlog/** 能豁免「新文件只准出 tools/accept/fixtures/」的前提是 ①可再生（本表申报再生器）②能自清（跑完不留 temp/）。docs/attest/** 是证据：永久豁免，任何 clean 都不得删。",
+  "regenerators": [
+    {
+      "pattern": "artifacts/*.png",
+      "how": "同配方重跑 GeekPro ComfyUI 生成（seed/steps/size 记录在证据里，可复现）",
+      "script": null,
+      "evidence": "docs/attest/gen-geekpro-2026-12-03.json",
+      "declaredBy": "lane-accept",
+      "note": "三张 PNG 是内容寻址的产物；文件名带内容 hash 前缀。重跑配方见证据 runs[]。"
+    }
+  ],
+  "selfClean": [
+    {
+      "pattern": "spikes/m0-02-egress/runlog/**/temp/**",
+      "owner": "lane-egress",
+      "status": "self-clean",
+      "note": "已完成（2026-12-03 lane-egress）：selfcheck.mjs 每次退出（含 fatal 路径）清 runlog/**/temp/**，实测收掉 22 文件 / 10.3 MiB；另加 --keep-temp（默认关，要留证据时才开）与 --clean。本字段 laydown.mjs 不读、纯记账；判据看的是磁盘实况（scanLaydown 的 NOT_SELF_CLEANED）。"
+    },
+    {
+      "pattern": "spikes/m0-01-jobs/runlog/**/temp/**",
+      "owner": "lane-jobs",
+      "status": "not-applicable",
+      "note": "目前无 temp 残留；一旦产生须按同一条申报 self-clean。"
+    }
+  ],
+  "runtimeState": [
+    {
+      "pattern": "tools/accept/out/**",
+      "owner": "lane-accept",
+      "how": "harness 运行期状态：harness-lock.json 由 harness_lock.mjs --acquire/--release 自管（删了也不影响正确性）；attest.*.json 由 m0_env_attest.mjs 每次跑现生成",
+      "status": "self-clean",
+      "cleanToken": "harness-out",
+      "note": "out/attest.*.json 属证据，与 docs/attest 同级 —— clean 走 harness-out 时必须被 E_REFUSE_EVIDENCE 拒掉（artifact_clean --selfcheck 里有机判那条）。"
+    }
+  ]
+}

@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#111315" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbfbfa" media="(prefers-color-scheme: light)">
+<title>服务工作流端可编程管理接口 — 工程事实清单</title>
+<style>
+:root{--bg:#fbfbfa;--fg:#1c1c1e;--muted:#6b7280;--line:#e5e7eb;--card:#fff;--accent:#2f6feb;
+--code-bg:#f3f4f6;--mark:#fff3c4;--shadow:0 1px 2px rgba(0,0,0,.06)}
+@media (prefers-color-scheme:dark){:root{--bg:#111315;--fg:#e8e8ea;--muted:#9aa0a6;--line:#2a2d31;
+--card:#17191c;--accent:#6ea8fe;--code-bg:#1d2024;--mark:#4a3f14;--shadow:none}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+html,body{margin:0;padding:0;max-width:100%;overflow-x:clip}
+body{background:var(--bg);color:var(--fg);
+font:16px/1.8 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+overflow-wrap:break-word}
+header.bar{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 88%,transparent);
+backdrop-filter:saturate(1.4) blur(10px);border-bottom:1px solid var(--line)}
+.bar-in{max-width:760px;margin:0 auto;padding:8px 14px;display:flex;gap:8px;align-items:center}
+.bar-in .t{font-size:13px;font-weight:600;color:var(--muted);flex:1;min-width:0;
+overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:999px;
+padding:4px 10px;box-shadow:var(--shadow);cursor:pointer;flex:none}
+button:active{transform:translateY(1px)}
+.bar-in a.btn{flex:none;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 10px;box-shadow:var(--shadow);font-size:14px;text-decoration:none}
+#bar{position:fixed;top:0;left:0;height:2px;background:var(--accent);width:0;z-index:40;transition:width .1s linear}
+main{max-width:760px;margin:0 auto;padding:14px 12px 92px}
+h1,h2,h3,h4,p,li,td,th{overflow-wrap:break-word}
+h1{font-size:23px;line-height:1.42;margin:14px 0 4px;letter-spacing:-.2px}
+h2{font-size:20px;line-height:1.4;margin:34px 0 10px;padding-top:14px;border-top:2px solid var(--line)}
+h3{font-size:17px;margin:24px 0 8px;color:var(--fg)}
+h2 .num{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:6px}
+p{margin:10px 0}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+strong{font-weight:700}
+hr{border:0;border-top:1px solid var(--line);margin:26px 0}
+blockquote{margin:14px 0;padding:10px 14px;background:var(--card);border-left:3px solid var(--accent);
+border-radius:0 10px 10px 0;box-shadow:var(--shadow);color:var(--fg)}
+blockquote p{margin:4px 0;font-size:15px}
+code{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;font-size:.86em;
+background:var(--code-bg);padding:.1em .35em;border-radius:5px}
+.code{background:var(--code-bg);border:1px solid var(--line);border-radius:12px;margin:14px 0;position:relative;overflow:hidden}
+.code::before{content:attr(data-lang);position:absolute;top:6px;right:10px;font-size:11px;color:var(--muted);
+letter-spacing:.06em;text-transform:uppercase}
+.code pre{margin:0;padding:12px;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
+.tbl-wrap>table{min-width:0}
+.code code{background:none;padding:0;font-size:13px;line-height:1.65;white-space:pre;display:block}
+.tbl-wrap{margin:14px 0;border:1px solid var(--line);border-radius:12px;background:var(--card);
+box-shadow:var(--shadow);overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tbl-wrap.wide::after{content:'左右滑动看全表 →';display:none;text-align:center;font-size:11px;
+color:var(--muted);padding:5px;border-top:1px solid var(--line)}
+.tbl-wrap.wide.overflow::after{display:block}
+table{border-collapse:collapse;width:100%;max-width:100%;font-size:14px;table-layout:auto;margin:0}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;min-width:0}
+th{background:color-mix(in srgb,var(--code-bg) 70%,transparent);font-weight:600;font-size:13px}
+td.k{font-weight:600;white-space:nowrap;min-width:5.5em;max-width:11em}
+tbody tr:last-child td{border-bottom:0}
+ul,ol{padding-left:1.35em;margin:10px 0}
+li{margin:5px 0}
+li>ul,li>ol{margin:5px 0}
+#toc{position:fixed;inset:0;z-index:50;display:none}
+#toc.open{display:block}
+#toc .mask{position:absolute;inset:0;background:rgba(0,0,0,.42)}
+#toc .panel{position:absolute;left:0;top:0;bottom:0;width:min(86vw,330px);background:var(--bg);
+border-right:1px solid var(--line);overflow-y:auto;padding:14px 0 40px;-webkit-overflow-scrolling:touch}
+#toc a{display:block;padding:7px 16px;border:0;color:var(--fg);font-size:14px;line-height:1.45}
+#toc a.l3{padding-left:30px;font-size:13px;color:var(--muted)}
+#toc .hd{padding:4px 16px 10px;font-size:12px;color:var(--muted);letter-spacing:.08em}
+#toc a .n{color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600;margin-right:4px}
+#toc a.l2{font-weight:600}
+#top-btn{position:fixed;right:14px;bottom:18px;z-index:35;opacity:0;pointer-events:none;transition:opacity .2s;
+border-radius:50%;width:40px;height:40px;padding:0;line-height:40px;text-align:center}
+#top-btn.show{opacity:.92;pointer-events:auto}
+footer{max-width:760px;margin:0 auto;padding:0 14px 40px;color:var(--muted);font-size:12px}
+@media print{header.bar,#toc,#top-btn,#bar{display:none!important}body{background:#fff;color:#000}
+main{max-width:none;padding:0}.tbl-wrap{overflow:visible}.tbl-wrap.wide::after{display:none}}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<header class="bar"><div class="bar-in">
+<button id="toc-btn" aria-label="目录">☰ 目录</button>
+<div class="t">服务工作流端可编程管理接口 — 工程事实清单</div>
+<a class="btn" href="index.html" aria-label="返回文档集">清单</a>
+<button id="font-btn" aria-label="字号">A</button>
+</div></header>
+<nav id="toc"><div class="mask"></div><div class="panel">
+<div class="hd">目录 · 14 节</div>
+<a class="l2" href="#a.-comfyui">A. ComfyUI</a>
+<a class="l3" href="#a1.-http--websocket-api-形状">A1. HTTP / WebSocket API 形状</a>
+<a class="l3" href="#a2.-graph--api-格式">A2. Graph / API 格式</a>
+<a class="l3" href="#a3.-模型资产--comfyui-manager">A3. 模型资产 &amp; ComfyUI-Manager</a>
+<a class="l3" href="#a4.-队列--并发--显存--多实例">A4. 队列 / 并发 / 显存 / 多实例</a>
+<a class="l3" href="#a5.-headless--ci-已知坑">A5. Headless / CI 已知坑</a>
+<a class="l2" href="#b.-unsloth--webui">B. Unsloth + WebUI</a>
+<a class="l3" href="#b1.-库本体不是服务">B1. 库本体（不是服务）</a>
+<a class="l3" href="#b2.-unsloth-studio-的-rest官方-webui-apid-studiostart.md">B2. Unsloth Studio 的 REST（官方 WebUI API）[D: studio/start.md]</a>
+<a class="l3" href="#b3.-unslothdesktopstudio推理-api-d-docsbasicsapi.md">B3. Unsloth（Desktop/Studio）推理 API [D: docs/basics/api.md]</a>
+<a class="l3" href="#b4.-外部编排器接入-unsloth-的可选形态">B4. 外部编排器接入 Unsloth 的可选形态</a>
+<a class="l3" href="#b5.-与-comfyui-的架构差异对-provider-抽象的影响">B5. 与 ComfyUI 的架构差异（对 Provider 抽象的影响）</a>
+<a class="l2" href="#c.-通用生成模型服务化管理形态对照">C. 通用&quot;生成模型服务化&quot;管理形态对照</a>
+<a class="l2" href="#主要-url">主要 URL</a>
+</div></nav>
+<main>
+<h1 id="top">服务工作流端可编程管理接口 — 工程事实清单</h1>
+<p>取证日期 2026-12-03（Asia/Shanghai）。方法：web_search（前期）+ 直接 curl 抓官方文档/仓库源码（web_search 配额中途耗尽 402，其余全部为直连一手来源；huggingface.co 站点从本机不可达，TGI 结论改由 GitHub 源码取证）。证据等级标注：[S]=官方源码、[D]=官方文档、[M]=间接/二手，需二次核实。</p>
+<hr>
+<h2 id="a.-comfyui">A. ComfyUI</h2>
+<h3 id="a1.-http--websocket-api-形状">A1. HTTP / WebSocket API 形状</h3>
+<ul><li>服务器即 ComfyUI 进程内的 aiohttp web server，默认 <code>http://127.0.0.1:8188</code>；<code>--listen [IP]</code> 默认值 <code>127.0.0.1</code>，不带参数＝<code>0.0.0.0,::</code>；<code>--port</code> 默认 8188。[S: comfy/cli_args.py L63-64][D: comms_overview]</li><li><strong>默认无任何鉴权</strong>。server.py 中无 Authorization 校验；<code>--enable-cors-header [ORIGIN]</code>（不带值＝<code>*</code>）才加 CORS 中间件（<code>Access-Control-Allow-Origin/-Methods/-Headers: Content-Type, Authorization/-Credentials: true</code>）。[S: server.py L160-175, L283-284]</li><li>无鉴权但另有 Fetch-Metadata 跨站防护（PR #13261 引入、#15557 豁免根路径导航），浏览器跨站请求会被拒。[D: github PR 15557]</li><li>核心路由（server.py <code>@routes</code> 全量核对）：[S: server.py; D: comms_routes.md]</li></ul>
+<div class="tbl-wrap"><table><thead><tr><th>Method</th><th>Path</th><th>要点</th></tr></thead><tbody><tr><td class="k">POST</td><td><code>/prompt</code></td><td>提交 API-format 图。body <code>{prompt, client_id?, prompt_id?(规范小写 UUID), number?, front?, extra_data?, partial_execution_targets?}</code>。成功→<code>{prompt_id, number, node_errors}</code>；校验失败→<strong>400</strong> <code>{error:{type,message,details,extra_info}, node_errors}</code>；缺 prompt→400 <code>no_prompt</code>；prompt_id 非法→400 <code>invalid_prompt_id</code>。<code>front:true</code> 插队（number 取负）。<code>extra_data.client_id</code> 决定 WS 事件发给谁；partner 节点计费 key 放 <code>extra_data.api_key_comfy_org</code>。[S: server.py L1164-1247]</td></tr><tr><td class="k">GET</td><td><code>/prompt</code></td><td>当前队列/执行信息（queue_info）。[S: L839]</td></tr><tr><td class="k">GET</td><td><code>/history</code> <code>/history/{prompt_id}</code></td><td>历史与产物元数据（outputs 按 node_id 分组）。POST <code>/history</code> body <code>{clear:true}</code> 或 <code>{delete:[id...]}</code>。[S: L1137-1155, L1305]</td></tr><tr><td class="k">GET</td><td><code>/queue</code></td><td><code>{queue_running, queue_pending}</code>。POST <code>/queue</code> body <code>{clear:true}</code> / <code>{delete:[prompt_id...]}</code>。[S: L1156, L1248]</td></tr><tr><td class="k">POST</td><td><code>/interrupt</code></td><td>无 body＝全局中断；<code>{prompt_id}</code> 仅当该 prompt 正在运行才中断，否则 no-op。返回 200。[S: L1262-1292]</td></tr><tr><td class="k">POST</td><td><code>/free</code></td><td><code>{unload_models:bool, free_memory:bool}</code> 显存回收。[S: L1294]</td></tr><tr><td class="k">GET</td><td><code>/view</code></td><td>取图。query：<code>filename</code>（支持 <code>blake3:</code> 资产哈希）、<code>type=output|input|temp</code>、<code>subfolder</code>（做路径逃逸校验，越界 403）、<code>preview</code>、<code>flow</code>。[S: L599+]</td></tr><tr><td class="k">POST</td><td><code>/upload/image</code> <code>/upload/mask</code></td><td>multipart：<code>image</code>(file)、<code>subfolder</code>、<code>type</code>、<code>overwrite</code>、<code>subfolder_type</code>；mask 需 <code>original_ref</code>。响应含 name/subfolder/type（新版含 asset/preview 字段）。[S: L536+]</td></tr><tr><td class="k">GET</td><td><code>/models</code> → 目录名数组；<code>/models/{folder}</code> → 文件名数组（folder 未注册 404）。只读。[S: L409-421]</td><td></td></tr><tr><td class="k">GET</td><td><code>/object_info</code> <code>/object_info/{node_class}</code></td><td>全量/单节点 schema（input/input_order/output/…），程序化构图与校验依据。[S: L892-911]</td></tr><tr><td class="k">GET</td><td><code>/extensions</code> <code>/embeddings</code> <code>/features</code> <code>/workflow_templates</code> <code>/view_metadata/{folder_name}</code></td><td>扩展 js 列表 / embeddings 名 / 能力位 / 模板 / 模型元数据。[S+D]</td></tr><tr><td class="k">GET</td><td><code>/system_stats</code></td><td><code>system.{os,ram_total,ram_free,comfyui_version,python_version,...}</code> + <code>devices[]:{name,type,index,vram_total,vram_free,torch_vram_total,torch_vram_free}</code>。[S: L774-825]</td></tr><tr><td class="k">REST</td><td><code>/userdata*</code> <code>/v2/userdata</code> <code>/users*</code></td><td>用户数据 CRUD（多用户模式）。[D: comms_routes]</td></tr><tr><td class="k"><strong>新</strong> GET</td><td><code>/api/jobs?status=&amp;workflow_id=&amp;sort_by=created_at|execution_duration&amp;sort_order=&amp;limit=&amp;offset=</code></td><td>统一 job 列表，状态枚举 <code>pending,in_progress,completed,failed</code>。[S: L913-1010]</td></tr><tr><td class="k"><strong>新</strong> GET</td><td><code>/api/jobs/{job_id}</code></td><td>单 job 详情。[S: L1011]</td></tr><tr><td class="k"><strong>新</strong> POST</td><td><code>/api/jobs/{job_id}/cancel</code>、<code>/api/jobs/cancel</code>（body <code>{job_ids:[]}</code>）</td><td><strong>幂等取消</strong>：已完成/未知 id 返回 <code>{cancelled:false}</code> 200，不报错；非法 id 400。这是做编排器取消语义的最好锚点。[S: L1063-1135]</td></tr><tr><td class="k">—</td><td><code>/internal</code> subapp + app/model_manager、custom_node_manager、subgraph_manager、node_replace_manager 注册的 internal 路由</td><td>新前端的模型/节点管理后端（非稳定公开契约）。[S: L1323-1340]</td></tr></tbody></table></div>
+<ul><li><strong>WebSocket <code>/ws?clientId=&lt;id&gt;</code></strong>：连接即收 <code>status</code>（含 <code>sid</code>）与当前 <code>executing</code>（若该 client 正在执行）。消息帧 <code>{type, data, sid}</code>；二进制帧＝预览图/直推图。client 可在首帧发 <code>feature_flags</code> 协商。[S: server.py L336-395]</li><li>WS 消息类型表 [D: comms_messages.md]：<ul><li><code>execution_start {prompt_id}</code>；<code>executing {node(或 null=完成), prompt_id}</code>；<code>progress {node, prompt_id, value, max}</code>（仅实现 hook 的节点，如采样器）；<code>executed {node, prompt_id, output}</code>（<strong>仅当节点返回 ui</strong>，非每个节点完成都发）；<code>execution_cached {prompt_id, nodes}</code>；<code>execution_success {prompt_id, timestamp}</code>；<code>execution_error {prompt_id, ...}</code>；<code>execution_interrupted {prompt_id, node_id, node_type, executed}</code>；<code>status {exec_info.queue_remaining}</code>。自定义类型经 <code>PromptServer.instance.send_sync(...)</code>。</li><li>预览二进制需 <code>--preview-method auto|latent2rgb|taesd</code>（默认 <code>none</code>＝NoPreviews）；<code>SaveImageWebsocket</code> 节点可经二进制帧直推图片。[S: cli_args.py L121-134; D: api-examples Method 3]</li></ul></li></ul>
+<h3 id="a2.-graph--api-格式">A2. Graph / API 格式</h3>
+<ul><li>两种 JSON 方言互不兼容：<strong>UI workflow JSON</strong>（<code>nodes/links/groups/last_node_id/config</code>，含布局）与 <strong>API-format</strong>（<code>{&quot;&lt;node_id&gt;&quot;: {&quot;class_type&quot;: str, &quot;inputs&quot;: {...}}}</code>）。UI 里 File → Export (API) 导出；提交 <code>/prompt</code> 只收 API-format。[D: comms_overview; M: HF 教程佐证&quot;two JSON dialects not interchangeable&quot;]</li><li>连线在 inputs 里表示为 <code>[&quot;&lt;上游node_id&gt;&quot;, output_index]</code>；字面量直接放值。seed 在采样节点 <code>inputs.seed</code>（KSampler 等），程序化改写字段即可控种子。[S: script_examples/basic_api_example.py]</li><li>程序化生成：以 <code>/object_info</code> 的 input/output schema 为唯一事实源构图（含 required/optional/hidden、<code>UNIQUE_ID</code>、<code>PROMPT_ID</code> 等 hidden 输入）。</li></ul>
+<h3 id="a3.-模型资产--comfyui-manager">A3. 模型资产 &amp; ComfyUI-Manager</h3>
+<ul><li>模型目录约定由 <code>folder_paths.folder_names_and_paths</code> 定义：checkpoints、clip、clip_vision、configs、controlnet、diffusers、diffusion_models、embeddings、gligen、hypernetworks、latent_upscale_models、loras、models、onnx、photomaker、style_models、upscale_models、vae、vae_approx 等；HTTP 侧只读（<code>/models</code>、<code>/models/{folder}</code>）；跨目录挂载用 <code>extra_model_paths.yaml</code>（<code>--extra-model-paths-config</code>）。[S: server.py L409; D: config 文档]</li><li><strong>ComfyUI-Manager 有正式 OpenAPI</strong>（两版并存）：<ul><li>主线 main 分支（V3.32.x，现网主流）：[S: github openapi.yaml @main]<ul><li>自定义节点：GET <code>/customnode/getlist|getmappings|installed|check_update|fetch_updates|import_fail_info|versions/{node_name}|disabled_versions/{node_name}|get_node_types_in_workflows</code>；POST <code>/customnode/install/git_url</code>、<code>/customnode/install/pip</code></li><li>模型：GET <code>/externalmodel/getlist</code>（ModelMetadata: name/type/base/save_path…）；POST <code>/manager/queue/install_model</code>（需 <code>Security-Level</code> header；400/403）</li><li>任务队列（<strong>队列化安装</strong>模式）：POST <code>/manager/queue/{install|start|status|reset|update_all|update_comfyui|fix|reinstall|uninstall|update|disable|install_model}</code>，GET <code>/manager/queue/status</code></li><li>快照：GET/POST <code>/snapshot/{getlist|save|get_current}</code>、POST <code>/snapshot/{restore|remove}</code></li><li>系统：POST <code>/manager/reboot</code>；GET <code>/manager/version|notice|db_mode|preview_method|policy/component</code>；POST <code>/manager/policy/update|channel_url_list</code>、<code>/manager/component/save|loads</code>；GET/POST <code>/comfyui_manager/comfyui_versions|comfyui_switch_version</code></li><li><code>servers: '/'</code>（挂在 ComfyUI 同端口）；全局 <code>security: []</code>＝默认无鉴权；敏感操作标 <code>securityLevel</code>（apiKey <strong>header <code>Security-Level</code></strong>）。[S: openapi @main/manager-v4]</li></ul></li><li>manager-v4 分支：路径升级为 <code>/v2/manager/queue/task|status|history|history_list|start|reset|update_all|update_comfyui|install_model</code>、<code>/v2/customnode/*</code>、<code>/v2/snapshot/*</code>、<code>/v2/comfyui_manager/*</code>、<code>/v2/manager/{db_mode,policy/update,channel_url_list,reboot,version,is_legacy_manager_ui}</code>、<code>/v2/customnode/import_fail_info_bulk</code>。任务项 <code>QueueTaskItem{ui_id, client_id, kind∈[install,reinstall,uninstall,update,update-comfyui,fix,disable,enable,install-model], params}</code>。[S: openapi @manager-v4]</li><li>安全策略：config.ini <code>security_level = strong|normal|normal-|weak</code>；高危＝git-url 安装/pip 装依赖/非默认渠道安装/fix，中危＝卸载/更新/默认渠道安装/快照恢复/重启，低危＝更新 ComfyUI；<code>normal-</code> 在 <code>--listen</code> 非 127.* 时收紧；<code>network_mode = public|private|offline</code>；配置目录 V3.38+ 移至 <code>&lt;USER_DIRECTORY&gt;/__manager/</code>（config.ini、channels.list、pip_overrides.json、pip_blacklist.list、snapshots/ 等）。无头自动化另有 <code>cm-cli</code> 与官方 <code>comfy-cli</code>。[D: manager/configuration.md, manager/overview.md]</li></ul></li></ul>
+<h3 id="a4.-队列--并发--显存--多实例">A4. 队列 / 并发 / 显存 / 多实例</h3>
+<ul><li>队列＝进程内 <code>PromptQueue</code>：<code>heapq</code>（按 number 排序，<code>front</code>→负 number 插队）+ condition；<code>currently_running</code> dict；history 上限 <code>MAXIMUM_HISTORY_SIZE = 10000</code>（超出丢最旧）。[S: execution.py L1332-1395]</li><li><strong>执行是单线程串行</strong>：main.py 启动一个 <code>prompt_worker</code> 线程消费队列（无并发 worker 参数）。要并行就得起多实例/多 GPU。[S: main.py L633]</li><li>显存/卸载 flags（comfy/cli_args.py）：<code>--gpu-only | --highvram | --lowvram | --novram | --cpu</code>、<code>--reserve-vram GB</code>、<code>--disable-smart-memory</code>（激进 offload）、<code>--cache-lru N</code>（节点结果 LRU）、<code>--force-fp16</code>、<code>--fp16-vae/--bf16-vae</code>、<code>--disable-cuda-malloc</code>、<code>--fast [autotune,...]</code>。[S: cli_args.py L82-203]</li><li>headless/多实例：<code>--disable-auto-launch</code>（不起浏览器）；<code>--port</code>；数据隔离用 <code>--base-directory</code>（models/custom_nodes/input/output/temp/user）与 <code>--user-directory</code>（覆盖 base）；<code>--disable-all-custom-nodes</code> 排障；<code>--front-end-version</code> 锁前端；<code>--enable-manager</code>；<code>--disable-metadata</code>。多实例现实做法：每实例 <code>--port 818x</code> + 独立 <code>--base-directory</code>，共享 models 目录用 extra_model_paths.yaml。[S: cli_args.py L70,217,218,265; D: comms_overview/desktop 文档]</li></ul>
+<h3 id="a5.-headless--ci-已知坑">A5. Headless / CI 已知坑</h3>
+<ol><li>必须提交 <strong>API-format</strong> JSON；UI 导出件直接 POST 会 400。[D]</li><li>缺节点（自定义节点未装→class_type 不在 NODE_CLASS_MAPPINGS）→ <code>/prompt</code> <strong>400 + node_errors</strong>（<code>prompt_outputs_failed_validation</code>，details 汇总每个输入错误；<code>prompt_no_outputs</code>＝没有 OUTPUT_NODE）。用 Manager 的 <code>get_node_types_in_workflows</code> / import_fail_info 先做缺件检测。[S: execution.py L1210-1330]</li><li><code>client_id</code> 必须先以 <code>clientId=</code> 连上 <code>/ws</code> 再带进 <code>extra_data.client_id</code>，否则收不到该 prompt 的 <code>executing/progress</code> 事件。[S: server.py; D: api-examples Method 2]</li><li>WS 会混发<strong>二进制帧</strong>（预览/直推图），轮询型客户端必须按帧类型分流丢弃或落盘。[D: api-examples]</li><li><code>progress</code> 事件只有实现了 hook 的节点才有（采样器步骤）；无采样节点的工作流不会有进度，需靠 <code>executing</code>/<code>status</code> 自行估算。[D: comms_messages]</li><li><code>executed</code> ≠ 节点完成，仅带 ui 输出的节点发；判定完成用 <code>executing{node:null}</code> 或 <code>execution_success</code>。[D]</li><li>seed 无全局参数，只在各采样节点 <code>inputs.seed</code> 里；固定 seed 才能复现。[S: basic_api_example.py]</li><li>默认仅回环监听；<code>--listen 0.0.0.0</code> 暴露后<strong>完全无鉴权</strong>（任何人可提交任务/读文件），必须反代加认证或用 Manager <code>security_level=strong</code> + network_mode。跨站浏览器请求受 fetch-metadata 防护；纯 API 客户端不受影响。[S: cli_args/server.py; D: PR15557]</li><li>CORS 默认全拒，<code>--enable-cors-header</code> 才放开（且带 <code>Access-Control-Allow-Credentials: true</code>，配 <code>*</code> 有安全隐患）。[S: server.py L160-175]</li><li><code>/interrupt</code> 只能中断当前运行项，不支持排队项的定向取消（排队项用 POST /queue delete 或新 <code>/api/jobs/{id}/cancel</code>）。[S]</li><li>history 有 10000 条上限且进程重启即持久化于 user 目录，长驻编排器不要把它当无限账本。[S]</li><li>Partner（付费云端）节点需 <code>extra_data.api_key_comfy_org</code>，headless 下才可用。[S: basic_api_example.py 注释; D: api-key-integration]</li></ol>
+<hr>
+<h2 id="b.-unsloth--webui">B. Unsloth + WebUI</h2>
+<h3 id="b1.-库本体不是服务">B1. 库本体（不是服务）</h3>
+<ul><li>暴露面＝Python API：<code>from unsloth import FastLanguageModel</code>（<code>FastLanguageModel.from_pretrained</code> / <code>get_peft_model</code>）+ TRL <code>SFTTrainer</code>；LoRA/QLoRA；<code>train_on_returns</code>、masking 等；训练完 <code>model.save_pretrained_merged</code> / <code>save_pretrained_gguf</code> / <code>push_to_hub_gguf</code>（GGUF 导出，llama.cpp/Ollama 可用）。[D: docs get-started/fine-tuning-llms-guide、notebooks; M: 具体签名未逐行核源码]</li><li><strong>官方没有&quot;训练服务&quot;HTTP server</strong>。历史上社区 <code>osnabr/unsloth-webui</code>（PyPI <code>unsloth-webui</code>）——<strong>2026-12-03 实测 GitHub 仓库与 PyPI 均 404</strong>（已删除/迁移），不要再作为集成目标。[S: 本机 404 实测]</li><li>现役官方 GUI＝<strong>Unsloth Studio / Unsloth Desktop</strong>（docs.unsloth.ai/new/studio）：本地浏览器 GUI，包 FastAPI+uvicorn 后端、React 前端；CLI 入口 <code>unsloth studio</code>（cli.py 还有 <code>train / inference / export / list-checkpoints / ui</code> 子命令，即&quot;批处理脚本&quot;入口）。[D: studio/start.md]</li></ul>
+<h3 id="b2.-unsloth-studio-的-rest官方-webui-apid-studiostart.md">B2. Unsloth Studio 的 REST（官方 WebUI API）[D: studio/start.md]</h3>
+<ul><li>鉴权：除 <code>/api/auth/*</code>、<code>/api/health</code> 外全部要求 JWT <code>Authorization: Bearer &lt;token&gt;</code>；<code>POST /api/auth/signup</code>（首启需 setup token）、<code>/api/auth/login</code>、<code>/api/auth/refresh</code>、GET <code>/api/auth/status</code>。</li><li>训练生命周期：<code>POST /api/train/start</code>、<code>POST /api/train/stop</code>、<code>POST /api/train/reset</code>、GET <code>/api/train/status</code>、GET <code>/api/train/metrics</code>（loss/LR/steps）、<strong>GET <code>/api/train/stream</code>（SSE 实时进度）</strong>。</li><li>其它：GET <code>/api/system</code>（GPU/CPU/mem）、GET <code>/api/models/</code>、<code>POST /api/inference/chat</code>、GET <code>/api/datasets/</code>。</li><li>UI 语义：Stop &amp; Save（先落 checkpoint 再停）vs Cancel（立即停不落盘）；训练配置可导出 YAML，命名 <code>{model}_{method}_{dataset}_{timestamp}.yaml</code>，内含 <code>report_to: none</code>（即 Trainer 的 wandb 开关在此）；GPU 监视列每几秒轮询（VRAM used/total、util、temp）。</li><li>产物：checkpoint 落 output 目录（HF Trainer <code>checkpoint-*</code> 约定），导出物（GGUF/safetensors/LoRA）在 Export 页/<code>export</code> 子命令产出。[D: start.md、export.md]</li></ul>
+<h3 id="b3.-unslothdesktopstudio推理-api-d-docsbasicsapi.md">B3. Unsloth（Desktop/Studio）推理 API [D: docs/basics/api.md]</h3>
+<ul><li>本地模型（含 GGUF）经 llama-server 暴露为带鉴权 API：key 形如 <code>sk-unsloth-…</code>（Settings→API 生成，仅存哈希，吊销后 401），base <code>http://localhost:PORT</code>，文档称端口通常为 <code>8000</code> 或 <code>8888</code>。</li><li>同端口双方言：OpenAI <code>POST /v1/chat/completions</code>、<code>/v1/responses</code>、<code>/v1/completions</code>（后者需 GGUF/MLX）；Anthropic <code>POST /v1/messages</code>。均支持 streaming/tools/vision。</li><li>管理面 GET：<code>/v1/models</code>（带 <code>loaded</code> 标志区分已载/可用）、<code>/v1/models/{id}</code>、<code>/v1/props</code>；<code>POST /v1/embeddings</code>、<code>/v1/chat/count_tokens</code>、<code>/v1/messages/count_tokens</code>；images <code>POST /v1/images/generations</code>；audio <code>/v1/audio/speech|generate|transcriptions|translations|inputs|run</code>、voices CRUD；videos 异步任务组 <code>POST /v1/videos</code> → <code>GET /v1/videos/{id}</code> → <code>GET /v1/videos/{id}/content</code>、<code>DELETE</code>（<strong>官方自带 提交→轮询→取产物 形态</strong>）；<code>POST /v1/systemone</code>。</li></ul>
+<h3 id="b4.-外部编排器接入-unsloth-的可选形态">B4. 外部编排器接入 Unsloth 的可选形态</h3>
+<div class="tbl-wrap wide"><table><thead><tr><th>方式</th><th>做法</th><th>利</th><th>弊</th></tr></thead><tbody><tr><td class="k">子进程+目录约定</td><td>跑 <code>unsloth studio</code> 或 <code>cli.py train/export</code>，约定 output_dir/日志/<code>checkpoint-*</code>，进程表征退</td><td>零依赖、可 CI 化</td><td>无取消语义（只能 kill）、进度要 parse 日志、显存/失败归因难</td></tr><tr><td class="k">官方 Studio REST</td><td>直接调 <code>/api/train/*</code>（含 SSE <code>/api/train/stream</code>），JWT 登录</td><td>官方维护、生命周期+metrics+SSE 齐全</td><td>单实例单训练任务心智；鉴权流程（setup token/login）要托管；契约随版本变</td></tr><tr><td class="k">FastAPI 自包装</td><td>把 SFTTrainer 包进自家服务（Studio 本身就是这个模式的范本：routes/training.py + core 训练引擎）</td><td>完全可控（队列/多任务/幂等）</td><td>训练在子线程/GPU 独占下难做多任务；崩溃恢复自担</td></tr><tr><td class="k">回调上报</td><td>TrainingArguments <code>report_to=wandb|tensorboard</code>，编排器读外部面板或回调写状态文件</td><td>进度/指标标准化</td><td>引入外部依赖；wandb 网络侧合规</td></tr><tr><td class="k">监听文件产出</td><td>watch <code>checkpoint-*</code>、adapter_config.json、GGUF 文件出现</td><td>与任何方式叠加、做产物登记最稳</td><td>只能推断完成，不能取消；需处理半写文件</td></tr></tbody></table></div>
+<p>推荐组合：Studio REST 为主干 + 文件监听做产物校验 + 子进程兜底。</p>
+<h3 id="b5.-与-comfyui-的架构差异对-provider-抽象的影响">B5. 与 ComfyUI 的架构差异（对 Provider 抽象的影响）</h3>
+<ul><li>ComfyUI：<strong>常驻服务 + 持久队列 + 事件流</strong>（heapq 队列、WS 事件、幂等 job cancel），天然映射&quot;提交→排队→进度→产物&quot;。Provider 侧应建模为 queue-backed executor。</li><li>Unsloth：<strong>批处理型</strong>（一次训练＝一个有状态长进程）。无队列、无恢复语义；编排器必须自己持有任务账本（进程句柄/输出目录/SSE 会话），取消语义分级（Stop&amp;Save vs Kill），产物以文件系统为事实源。</li><li>抽象建议：统一 <code>submit(spec)→task_id</code>、<code>status(task_id)</code>、<code>events(task_id)</code>（WS/SSE/轮询三种 adapter）、<code>cancel(task_id, mode=soft|hard)</code>、<code>artifacts(task_id)</code>；ComfyUI 全原生，Unsloth 靠 Studio 适配、最劣路径退化为子进程实现。</li></ul>
+<hr>
+<h2 id="c.-通用生成模型服务化管理形态对照">C. 通用&quot;生成模型服务化&quot;管理形态对照</h2>
+<div class="tbl-wrap wide"><table><thead><tr><th>服务</th><th>关键接口</th><th>鉴权</th><th>异步模式</th><th>证据</th></tr></thead><tbody><tr><td class="k"><strong>Ollama</strong></td><td><code>POST /api/generate</code>、<code>/api/chat</code>、<code>/api/create</code>、<code>/api/pull</code>、<code>/api/push</code>；GET <code>/api/tags</code>、<code>/api/ps</code>、<code>/api/show</code>；<code>/api/delete</code>(DELETE)、<code>/api/embeddings</code>、<code>/api/version</code></td><td>本地 API 无鉴权（默认 127.0.0.1:11434；云用 API key 走 ollama.com）[M]</td><td>生成/pull/push <strong>NDJSON 流式</strong>（<code>stream:false</code> 可关）；无任务表</td><td>[D: ollama docs api.md；正迁移至 docs.ollama.com]</td></tr><tr><td class="k"><strong>OpenAI images/audio</strong></td><td><code>POST /v1/images/generations</code>、<code>/v1/images/edits</code>、<code>/v1/images/variations</code>；<code>POST /v1/audio/speech</code>、<code>/v1/audio/transcriptions</code>（+translations）</td><td><code>Authorization: Bearer &lt;API_KEY&gt;</code></td><td><strong>同步</strong>请求-响应（base64/url 返回）</td><td>[S: openai-python resources/images.py、audio/*.py 路径常量]</td></tr><tr><td class="k"><strong>HF TGI</strong></td><td><code>POST /generate</code>、<code>/generate_stream</code>、<code>/v1/chat/completions</code>、<code>/v1/completions</code>、<code>/tokenize</code>、<code>/vertex</code>、<code>/invocations</code>(SageMaker)、KServe <code>/v2/health/*</code>；GET <code>/health</code>、<code>/ping</code>、<code>/metrics</code>(Prometheus)、<code>/info</code>、<code>/v1/models</code></td><td>无内建鉴权（网关层）</td><td>同步 + SSE(<code>generate_stream</code>)；默认端口 8080</td><td>[S: router/src/server.rs L2204-2284; D: TGI README]</td></tr><tr><td class="k"><strong>A1111 sd-webui</strong></td><td><code>POST /sdapi/v1/txt2img|img2img|interrupt|skip|options|train/embedding|create/embedding</code>；GET <code>/sdapi/v1/progress|samplers|schedulers|upscalers|embeddings|hypernetworks|scripts|memory|options|extensions</code></td><td>可选 <code>--api-auth user:pass,...</code>（Basic）；frappe 鉴权路径</td><td><strong>同步</strong>；<code>/progress</code> 轮询取进度；中断走 POST <code>/sdapi/v1/interrupt</code>；默认 7860</td><td>[S: modules/api/api.py]</td></tr><tr><td class="k"><strong>Replicate</strong></td><td><code>POST /predictions</code>（官方模型 <code>POST /models/{owner}/{name}/versions/{version}</code>）→ <code>GET /predictions/{id}</code> 轮询；<code>DELETE /predictions/{id}</code>(取消)；<code>GET /deployments</code> 等</td><td><code>Authorization: Bearer $REPLICATE_API_TOKEN</code></td><td><strong>提交→轮询 webhook 可选</strong>；files 存 API host</td><td>[M: docs/reference/http 为 JS 渲染未能全量抠路径；Bearer 鉴权已从同页取证；形态与 stainless SDK 一致。落地前按 docs 复核]</td></tr><tr><td class="k"><strong>fal.ai Queue</strong></td><td><code>POST https://queue.fal.run/{model}</code> → 返回 <code>{request_id, response_url, status_url, cancel_url}</code>；GET <code>.../status(?logs=1)</code>、SSE <code>.../status/stream</code>、GET <code>.../{request_id}</code> 取结果、PUT <code>.../cancel</code>；<code>?fal_webhook=</code></td><td><code>Authorization: Key $FAL_KEY</code></td><td>状态机 <code>IN_QUEUE→IN_PROGRESS→COMPLETED</code>（含 queue_position/logs/metrics）；cancel 对 IN_PROGRESS 是信号（202），可能仍完成（400＝已完成）</td><td>[S: fal docs queue.md]</td></tr></tbody></table></div>
+<p><strong>设计启示（统一 Provider/Registry 抽象）</strong>：</p>
+<ol><li>三种范式：queue+事件（ComfyUI、fal、Replicate、Unsloth videos）／同步+轮询（A1111、OpenAI、TGI）／流式（Ollama、TGI stream、SSE）。抽象里 <code>events()</code> 必须允许 poll-fallback。</li><li>鉴权谱系：无（ComfyUI/Ollama/TGI 本机）→ Basic（A1111 可选）→ Bearer（OpenAI/Replicate/Studio JWT）→ 自定义 header key（fal <code>Authorization: Key</code>、Manager <code>Security-Level</code>）。Provider config 应把 auth 做成可组合 descriptor 而非枚举。</li><li>取消语义分三档：幂等取消（ComfyUI /api/jobs、fal cancel）／尽力信号（Replicate、fal IN_PROGRESS）／kill 进程（Unsloth 训练）。<code>cancel(mode)</code> 参数要暴露。</li><li>产物获取：URL/base64（OpenAI）、服务端文件+<code>/view</code>（ComfyUI）、文件系统约定（Unsloth）→ Registry 层统一为 <code>artifacts(task_id) → list[AssetRef{kind,url|path,hash?}]</code>。</li><li>模型清单：ComfyUI <code>/models</code>（目录名+文件名）、Studio <code>/v1/models</code>(loaded 位)、Ollama <code>/api/tags</code>、TGI <code>/v1/models</code>、Manager <code>/externalmodel/getlist</code>——统一 <code>listModels() → {id, type, path|url, loaded:bool, sources[]}</code>。</li></ol>
+<h2 id="主要-url">主要 URL</h2>
+<ul><li>ComfyUI docs: https://docs.comfy.org/development/comfyui-server/comms_routes.md ; .../comms_messages.md ; .../comms_overview.md ; .../api-examples.md ; .../startup-flags.md ; .../api-key-integration.md ; https://docs.comfy.org/manager/configuration.md ; https://docs.comfy.org/manager/overview.md</li><li>ComfyUI 源码: https://github.com/Comfy-Org/ComfyUI/blob/master/server.py ; .../comfy/cli_args.py ; .../execution.py ; .../main.py ; .../script_examples/basic_api_example.py</li><li>Manager: https://github.com/Comfy-Org/ComfyUI-Manager/blob/main/openapi.yaml ; https://github.com/Comfy-Org/ComfyUI-Manager/blob/manager-v4/openapi.yaml ; https://github.com/Comfy-Org/ComfyUI/pull/15557</li><li>Unsloth: https://unsloth.ai/docs/basics/api.md ; https://unsloth.ai/docs/new/studio/start.md ; https://unsloth.ai/docs/get-started/unsloth-notebooks.md ; https://github.com/osnabr/unsloth-webui (404) ; https://pypi.org/project/unsloth-webui/ (404)</li><li>Ollama: https://github.com/ollama/ollama/blob/main/docs/api.md ; https://docs.ollama.com/api</li><li>OpenAI SDK: https://github.com/openai/openai-python/blob/main/src/openai/resources/images.py ; .../resources/audio/speech.py ; .../transcriptions.py</li><li>TGI: https://github.com/huggingface/text-generation-inference/blob/main/router/src/server.rs ; https://github.com/huggingface/text-generation-inference#readme</li><li>A1111: https://github.com/AUTOMATIC1111/stable-diffusion-webui/blob/master/modules/api/api.py</li><li>Replicate: https://replicate.com/docs/reference/http</li><li>fal: https://fal.ai/docs/documentation/model-apis/inference/queue</li></ul>
+</main>
+<footer>本文由 <code>tools/md2phone.mjs</code> 从同名 Markdown 生成；正文以 Markdown 为准，改文档后重跑一次即可。</footer>
+<button id="top-btn" aria-label="回到顶部">↑</button>
+<script>
+(function(){
+  var t=document.getElementById('toc'),btn=document.getElementById('toc-btn'),
+      bar=document.getElementById('bar'),top=document.getElementById('top-btn');
+  btn.onclick=function(){t.classList.toggle('open')};
+  t.querySelector('.mask').onclick=function(){t.classList.remove('open')};
+  t.addEventListener('click',function(e){if(e.target.tagName==='A')t.classList.remove('open')});
+  var sizes=[15,16,17.5,19],k='dsh-md-font',cur=parseInt(localStorage.getItem(k)||'1',10);
+  if(isNaN(cur)||cur<0||cur>3)cur=1;
+  var fb=document.getElementById('font-btn');
+  function apply(){document.body.style.fontSize=sizes[cur]+'px';fb.textContent='A'+(cur===1?'':(cur<1?'−':'+'))}
+  fb.onclick=function(){cur=(cur+1)%sizes.length;localStorage.setItem(k,cur);apply()};
+  apply();
+  function onScroll(){
+    var h=document.documentElement,max=h.scrollHeight-h.clientHeight;
+    bar.style.width=(max>0?(h.scrollTop/max*100):0)+'%';
+    top.classList.toggle('show',h.scrollTop>600);
+  }
+  addEventListener('scroll',onScroll,{passive:true});onScroll();
+  top.onclick=function(){scrollTo({top:0,behavior:'smooth'})};
+  // 只有真横向溢出的表才显示“横滑”提示，别拿假提示骗用户
+  requestAnimationFrame(function(){
+    [].slice.call(document.querySelectorAll('.tbl-wrap')).forEach(function(w){
+      if(w.scrollWidth>w.clientWidth+2)w.classList.add('overflow');
+    });
+  });
+})();
+</script>
+</body>
+</html>

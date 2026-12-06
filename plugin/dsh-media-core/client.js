@@ -1,0 +1,743 @@
+// dsh-media-core · Client UI 半（M0-19 行内联/评审卡 + M1-11 右栏页签/Settings/dock）
+// ────────────────────────────────────────────────────────────────────────────
+// 浏览器 artifact：`window.__ModuleLoader__.load({ id, factory(require){…} })`
+// （templates/decoration/client.js 范式）。factory 只从浏览器模块表取 `react`，
+// **不 require 任何宿主 Client 包**（判据：零 require('@deepseek-ai/\u002a')）。
+//
+// 占用面（槽位实名 2026-12-05 经 cordis_inspect client/Slots/listSubTree 现取现核，
+// docs/build-plan-m0.md Day 25 要求；与实时不符即停等，不照抄文档）：
+//   ① `tool.call.toolview`（keyed by wire name，scope session）：四个 media_* 工具
+//      的行内联渲染 —— 图像缩略 / 音频条 / 视频首帧 + 进度。key 集合与
+//      src/client/ui-manifest.mjs 的 MEDIA_TOOL_NAMES 逐字一致（判据机检对账）。
+//   ② `media.review` 评审卡：本插件经 `ctx.actionCards.register({ action, locale, Body })`
+//      把评审卡 Body 挂进 actionCards 共享卡片框架；框架本体注册在
+//      `conversation.chat.turnTail`（@deepseek-ai/dsh-client-ui-action-cards 的
+//      src/client/mount.ts 实证），所以本插件在评审卡槽位上的占用形态就是这条
+//      actionCards 注册（verbs：accept / reroll / variation / publish / retry-with-model）。
+//   ③ M1-11 新增（2026-12-05 再次 cordis_inspect 现取核实，判据子智能体 m11-criteria
+//      同日交叉核对）：
+//      · 右栏四页签：tab type 定义经 `ctx.sidebarRightTabs.register({id, kind, title})`
+//        （docs/subsystems/sidebar-right.md "Tab-type registration"），body 注册在
+//        `sidebar.right.pane.tab`（keyed，scope session，key＝定义 id），title 注册在
+//        `sidebar.right.pane.tab.title`（同 key）。页签 key：assets/queue/services/models。
+//      · Settings 页：`settings.section`（list，scope root，经 settings.section.view
+//        factory 渲染），页 id：provider / fleet / quota；provider 凭据卡进
+//        `settings.models.provider-card`（keyed，scope root，key＝settings 命名空间）。
+//      · composer dock 轻控件：`conversation.composer.dock`（list，scope session）。
+//   ④ 全部注册挂在插件自身 ctx 上（slots.inject / register / actionCards.register /
+//      sidebarRightTabs.register 的注册随插件卸载移除，判据：卸载后槽位无占用）；
+//      actionCards 缺席时本插件整体不激活（cordis inject 语义），不会半激活。
+//
+// 数据面（M1-11 判据"面板与 media_service{action:"list"} 返回逐字段一致"的取数通道）：
+//   判据侧（m11-criteria 2026-12-05 情报）把"projection wire.view"等价落地为
+//   "数据源走四工具同一批 Host 方法（callHost），不直连 storageDomain/ctx.jobs"。
+//   本半只经一条路取数：`ctx.remote` 的 `media` 命名空间（Remote 命名空间由 Host 侧
+//   dsh-media-core 暴露，与 kernel.callHost 同名同批）。Host 侧未落地/未下发/调用失败
+//   时，面板把缺失字段渲染成"未知"而非 0（未知≠0 纪律），不编数、不直连任何存储。
+//
+// 纪律（practices.md §UI）：样式只用 `--dsw-alias-*` 宿主主题 token（真实 token 名
+// 2026-12-05 从已发布 client-ui-* 源码取：label-primary/secondary、border-l1/l2、
+// bg-layer-1/2、bg-base、state-success/warn/error-primary）；不 iframe、不碰
+// document.body、不读 storageDomain（Host 侧概念）、不 append 第二应用。
+// 文案走 Client locale 服务（ctx.locale.register，命名空间 mediaReview，zh/en 两组；
+// 与 creation-recommendations 的 mount.ts 同范式）。
+window.__ModuleLoader__.load({
+  id: '@local/dsh-media-core',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+
+    // ── 常量（与 src/client/ui-manifest.mjs 同源；判据逐字对账）─────────────
+    const PLUGIN_ID = '@local/dsh-media-core';
+    const LOCALE_NS = 'mediaReview';
+    const TOOL_NAMES = ['media_generate', 'media_job', 'media_asset', 'media_service'];
+    const REVIEW_VERBS = ['accept', 'reroll', 'variation', 'publish', 'retry-with-model'];
+
+    // M1-11：右栏页签（key＝tab type 定义 id＝kind；与 m11-criteria 钉死的字面量一致）
+    const TAB_ASSETS = 'assets';
+    const TAB_QUEUE = 'queue';
+    const TAB_SERVICES = 'services';
+    const TAB_MODELS = 'models';
+    const TAB_DEFS = [
+      { id: TAB_ASSETS, kind: TAB_ASSETS, title: 'Assets' },
+      { id: TAB_QUEUE, kind: TAB_QUEUE, title: 'Queue' },
+      { id: TAB_SERVICES, kind: TAB_SERVICES, title: 'Services' },
+      { id: TAB_MODELS, kind: TAB_MODELS, title: 'Models' },
+    ];
+    // M1-11：Settings 三页（provider 凭据 / fleet / 配额）
+    const SETTINGS_IDS = ['provider', 'fleet', 'quota'];
+    // M1-11：provider 凭据卡（settings.models.provider-card 的 key＝settings 命名空间；
+    // Host 侧凭据域按 LLM provider 命名空间发卡，本插件以 media 命名空间挂一张卡）
+    const CREDENTIAL_CARD_KEY = 'media';
+    // M1-11：composer dock 轻控件
+    const DOCK_ID = 'media-queue';
+    // 2026-12-06：左侧栏入口 + 主区域媒体页（与 src/client/ui-manifest.mjs 同源；
+    // LEFT_PANEL_ID 必须与 main 面板 key 逐字相等 —— 宿主 sidebar 按 id 调
+    // layout.selectPanel(id)，MainPanel 按 entryKey 派发，不等即 "not registered"）
+    const LEFT_PANEL_SLOT = 'sidebar.panellist';
+    const MAIN_SLOT = 'main';
+    const LEFT_PANEL_ID = '@local/dsh-media-core:media';
+    // M1-11：数据面 Remote 命名空间与 Host 方法（与 src/tools/index.mjs callHost 同批）
+    const REMOTE_NS = 'media';
+    const REMOTE_METHODS = ['job', 'asset', 'service'];
+
+    const DICT = {
+      en: {
+        thumbnail: 'image asset', audio: 'audio asset', video: 'video first frame',
+        pending: 'awaiting artifact…', progress: 'progress',
+        accept: 'Accept', reroll: 'Reroll', variation: 'Variation', publish: 'Publish',
+        retryWithModel: 'Retry with model', reviewTitle: 'Review this generation',
+        // M1-11 页签/面板
+        assetsTitle: 'Assets', queueTitle: 'Queue', servicesTitle: 'Services', modelsTitle: 'Models',
+        settingsTitle: 'Media', providersSection: 'Providers', fleetSection: 'Fleet', quotaSection: 'Quota',
+        refresh: 'Refresh', noData: 'No data yet (data source not connected)', emptyList: 'Empty list',
+        summaryPending: 'summary not fetched', truncated: 'list truncated',
+        totalLabel: 'total: {n}', cachedLabel: 'cached: {v}',
+        credentialSet: 'configured (value not shown)', credentialUnset: 'not configured',
+        // dock 紧凑化（2026-12-06 用户裁决：手机端挤压，只留图标+计数）：
+        // dockQueue 不再作可见文本，改作无障碍标签（aria-label）；可见文案＝图标+数字
+        dockQueue: 'media queue',
+        panelTitle: 'Media', backToChat: 'Back to chat', mediaLabel: 'media',
+        fieldMissing: 'unknown',
+      },
+      zh: {
+        thumbnail: '图像产物', audio: '音频产物', video: '视频首帧',
+        pending: '等待产物…', progress: '进度',
+        accept: '采纳', reroll: '重抽', variation: '变体', publish: '发布',
+        retryWithModel: '换模型重试', reviewTitle: '评审本次生成',
+        // M1-11 页签/面板
+        assetsTitle: '资产', queueTitle: '队列', servicesTitle: '服务', modelsTitle: '模型',
+        settingsTitle: '多媒体', providersSection: 'Provider 凭据', fleetSection: 'Fleet', quotaSection: '配额',
+        refresh: '刷新', noData: '暂无数据（数据源未接入）', emptyList: '空列表',
+        summaryPending: '摘要未取回', truncated: '列表已截断',
+        totalLabel: '总数：{n}', cachedLabel: '缓存：{v}',
+        credentialSet: '已配置（不回显内容）', credentialUnset: '未配置',
+        dockQueue: '媒体队列',
+        panelTitle: '媒体', backToChat: '返回会话', mediaLabel: '媒体',
+        fieldMissing: '未知',
+      },
+    };
+
+    // 工具 wire name → 行内联媒体形态（media_generate 按 spec.kind 分流在 M1；
+    // M0-19 先按工具面定形：generate＝图像缩略，job＝视频首帧+进度，asset＝音频条，
+    // service 无媒体形态 → pending 占位）。
+    function mediaKindOf(name) {
+      if (name === 'media_generate') return 'image';
+      if (name === 'media_job') return 'video';
+      if (name === 'media_asset') return 'audio';
+      return 'pending';
+    }
+
+    // ── 组件 ──────────────────────────────────────────────────────────────
+    // 行内联：媒体形态占位。真字节 URL 走 Host `ctx.webServer.register` 的
+    // /media/objects/ 路由（src/index.mjs 已落，M1 接资源层）；本 M0-19 半只落
+    // 渲染面与槽位占用，不猜内容、不出占位产物冒充成片（诚实产物纪律）。
+    function MediaInline(props) {
+      const kind = (props && props.kind) || 'pending';
+      const label = DICT[(props && props.lang) || 'zh'];
+      const box = {
+        display: 'inline-flex', alignItems: 'center', gap: 6,
+        border: '1px solid var(--dsw-alias-border-l1)',
+        borderRadius: 6, padding: '2px 8px',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: 12, lineHeight: '20px',
+      };
+      if (kind === 'image') {
+        // 图像缩略：16px 方形占位（真缩略图由 attachment 呈现层经 tool.call.images 填）
+        return h('span', { style: box, 'data-media-inline': 'image', title: label.thumbnail },
+          h('span', {
+            'aria-hidden': true,
+            style: { width: 16, height: 16, borderRadius: 3, background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', display: 'inline-block' },
+          }),
+          h('span', null, label.thumbnail));
+      }
+      if (kind === 'audio') {
+        // 音频条：三条竖线示意波形（纯 React 元素，卸载即随组件消失）
+        return h('span', { style: box, 'data-media-inline': 'audio', title: label.audio },
+          h('span', { 'aria-hidden': true, style: { display: 'inline-flex', alignItems: 'flex-end', gap: 2, height: 14 } },
+            [4, 9, 6].map((v, i) => h('i', {
+              key: i,
+              style: { width: 2, height: v, background: 'var(--dsw-alias-state-success-primary)', borderRadius: 1 },
+            }))),
+          h('span', null, label.audio));
+      }
+      if (kind === 'video') {
+        // 视频首帧 + 进度：首帧占位 + 进度条（progress ∈ [0,1]，缺省 0；
+        // 进度数据 M1 由 projection wire.view 下发，本层不折叠会话事件）
+        const pct = Math.max(0, Math.min(1, Number(props && props.progress) || 0));
+        return h('span', { style: box, 'data-media-inline': 'video', title: label.video },
+          h('span', {
+            'aria-hidden': true,
+            style: { width: 24, height: 16, borderRadius: 3, background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', display: 'inline-block' },
+          }),
+          h('span', {
+            'aria-hidden': true,
+            role: 'progressbar', 'aria-valuenow': Math.round(pct * 100), 'aria-valuemin': 0, 'aria-valuemax': 100,
+            style: { width: 48, height: 4, borderRadius: 2, background: 'var(--dsw-alias-border-l2)', overflow: 'hidden', display: 'inline-block' },
+          }, h('i', { style: { display: 'block', width: `${pct * 100}%`, height: '100%', background: 'var(--dsw-alias-state-warn-primary)' } })),
+          h('span', null, label.progress));
+      }
+      return h('span', { style: box, 'data-media-inline': 'pending' }, label.pending);
+    }
+
+    // 评审卡 Body：verbs 按钮行。act(verb, payload?) 由 actionCards 框架下发
+    // （registry.ts 的 ActionCardBodyProps）；按钮只经 act 发 verb，不自拼 RPC、
+    // 不读宿主 DOM。t 是框架绑定的本命名空间翻译器（locale: mediaReview）。
+    function ReviewCardBody(props) {
+      const act = props && props.act;
+      const t = props && props.t;
+      const label = (key) => (typeof t === 'function' ? t(key) : (DICT.zh[key] || key));
+      const row = { display: 'flex', flexWrap: 'wrap', gap: 8, padding: '4px 0' };
+      const btnStyle = (primary) => ({
+        border: `1px solid var(--dsw-alias-border-l2)`, borderRadius: 6,
+        background: primary ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-bg-layer-1)',
+        color: primary ? 'var(--dsw-alias-bg-base)' : 'var(--dsw-alias-label-primary)',
+        padding: '4px 12px', fontSize: 12, cursor: 'pointer',
+      });
+      const verbLabel = (verb) => (verb === 'retry-with-model' ? label('retryWithModel') : label(verb));
+      return h('div', { 'data-media-review': 'media.review', style: row },
+        REVIEW_VERBS.map((verb) => h('button', {
+          key: verb, type: 'button', 'data-verb': verb,
+          style: btnStyle(verb === 'accept'),
+          onClick: () => { if (typeof act === 'function') act(verb); },
+        }, verbLabel(verb))));
+    }
+
+    // ══ M1-11：右栏四页签 + Settings + composer dock ════════════════════════
+    //
+    // 渲染纪律（m11-criteria 判据逐条对账）：
+    //   · 逐字段一致：每行渲染的字段集合与 src/tools/index.mjs 的 list 返回一一对应
+    //     （queue：runId/state/kind/provider/externalId/updatedAt；
+    //      assets：assetIds+total，单项 summary 八字段；
+    //      services：id/provider/running/endpoint/lanes/observationOnly/containment；
+    //      models：model/sha256/present/bytes/lastSeenAt）。
+    //   · **未知≠0**：null/undefined/键不存在 → "未知"；显式 0 / false 是合法值，
+    //     原样渲染（bytes:0、present:false 不许吞成"未知"）。
+    //   · state/containment 等枚举只呈现 Host 下发的原值（词表在 src/ledgers/vocab.mjs，
+    //     UI 不造词、不映射）。'unverified' 是合法下发值，原样呈现。
+    //   · 无副作用渲染：组件是纯函数（props → 元素），数据拉取在 apply 世界，
+    //     全部挂 ctx.effect，卸载无残留。
+
+    /** "未知"占位文案（数据缺失的统一呈现；翻译器缺席时退到 zh 词表）。 */
+    function unknownLabel(t) {
+      return typeof t === 'function' ? String(t('fieldMissing')) : DICT.zh.fieldMissing;
+    }
+
+    /** 字段缺失判据：null / undefined / 键不存在。0 与 false 是合法数据，不算缺失。 */
+    function isMissing(v) {
+      return v === null || v === undefined;
+    }
+
+    /** 值呈现：缺失 → "未知"；其余原样字符串化（0/false 不吞）。 */
+    function present(v, t) {
+      return isMissing(v) ? unknownLabel(t) : String(v);
+    }
+
+    /** 布尔呈现：true/false 原样（yes/no），缺失才"未知"。 */
+    function presentBool(v, t) {
+      if (isMissing(v)) return unknownLabel(t);
+      return v ? 'yes' : 'no';
+    }
+
+    /** 共享样式（全部 --dsw-alias-* 宿主主题 token，无字面颜色）。 */
+    const PS = {
+      root: { display: 'flex', flexDirection: 'column', gap: 8, padding: 8, fontSize: 12, color: 'var(--dsw-alias-label-primary)' },
+      head: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+      title: { fontSize: 13, fontWeight: 600 },
+      meta: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' },
+      row: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '2px 10px', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6, padding: '6px 8px', background: 'var(--dsw-alias-bg-layer-1)' },
+      cell: { display: 'flex', gap: 6, minWidth: 0 },
+      key: { color: 'var(--dsw-alias-label-secondary)', flex: '0 0 auto' },
+      val: { color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere', minWidth: 0 },
+      empty: { border: '1px dashed var(--dsw-alias-border-l2)', borderRadius: 6, padding: '10px 8px', color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsw-alias-bg-layer-1)' },
+      btn: { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', padding: '2px 10px', fontSize: 12, cursor: 'pointer' },
+      section: { display: 'flex', flexDirection: 'column', gap: 6 },
+      sectionTitle: { fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-secondary)' },
+    };
+
+    /** 一条记录行：fields 与 list 返回字段逐字对应；render 可选（逐字段定制呈现）。 */
+    function recordRow(fields, row, t, render) {
+      return h('div', { style: PS.row, 'data-media-record': true },
+        fields.map((f) => h('span', { key: f, style: PS.cell },
+          h('span', { style: PS.key }, `${f}:`),
+          h('span', { style: PS.val }, render ? render(f, (row || {})[f]) : present((row || {})[f], t)))));
+    }
+
+    /** 消息位（truncated/total/cached/note 这类非记录字段）：只在有值时呈现。 */
+    function messageLine(v, t, render) {
+      if (isMissing(v)) return null;
+      return h('div', { style: PS.meta }, render ? render(v, t) : String(v));
+    }
+
+    /** 刷新按钮：只调注入的 refresh 回调（apply 世界收口），不自拼 RPC。 */
+    function refreshButton(t, refresh) {
+      return h('button', {
+        type: 'button', style: PS.btn, 'data-media-refresh': true,
+        onClick: () => { if (typeof refresh === 'function') refresh(); },
+      }, typeof t === 'function' ? t('refresh') : DICT.zh.refresh);
+    }
+
+    const tk = (t, key) => (typeof t === 'function' ? String(t(key)) : (DICT.zh[key] || key));
+
+    // ── Queue 页签（media_job{action:"list"}，src/tools/index.mjs :252-263）──
+    // 记录字段：runId / state / kind / provider / externalId / updatedAt（逐字）。
+    // 消息位：truncated（有值才渲染）。数据缺失（payload 为 null）→ noData 占位，
+    // 不编 0 条作业。
+    function QueuePanel(props) {
+      const t = props && props.t;
+      const payload = props && props.data;
+      const jobs = payload && Array.isArray(payload.jobs) ? payload.jobs : null;
+      return h('div', { style: PS.root, 'data-media-panel': 'queue' },
+        h('div', { style: PS.head },
+          h('span', { style: PS.title }, tk(t, 'queueTitle')),
+          refreshButton(t, props && props.refresh)),
+        jobs === null
+          ? h('div', { style: PS.empty }, tk(t, 'noData'))
+          : jobs.length === 0
+            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            : jobs.map((job, i) => h('div', { key: (job && job.runId) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              recordRow(['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt'], job, t))),
+        messageLine(payload && payload.truncated, t, (v) => tk(t, 'truncated')));
+    }
+
+    // ── Assets 页签（media_asset{action:"list"} :341-352 + {action:"get"} :325-339）
+    // list 返回只有 assetIds[] 与 total：列表行渲染 assetId，total 进消息位。
+    // 单项 summary 经 get 取回后渲染（mime/bytes/width/height/durationMs/sha256/
+    // truth/compliance 逐字）；未取回前该行只有 id + summaryPending，不编摘要。
+    function AssetPanel(props) {
+      const t = props && props.t;
+      const payload = props && props.data;
+      const summaries = (props && props.summaries) || null;
+      const ids = payload && Array.isArray(payload.assetIds) ? payload.assetIds : null;
+      return h('div', { style: PS.root, 'data-media-panel': 'assets' },
+        h('div', { style: PS.head },
+          h('span', { style: PS.title }, tk(t, 'assetsTitle')),
+          refreshButton(t, props && props.refresh)),
+        ids === null
+          ? h('div', { style: PS.empty }, tk(t, 'noData'))
+          : ids.length === 0
+            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            : ids.map((id) => {
+              const has = summaries && Object.prototype.hasOwnProperty.call(summaries, id);
+              const summary = has ? summaries[id] : undefined;
+              return h('div', { key: id, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                h('div', { style: PS.cell },
+                  h('span', { style: PS.val, 'data-media-asset': id }, String(id)),
+                  has ? null : h('span', { style: PS.meta }, tk(t, 'summaryPending'))),
+                has
+                  ? recordRow(['mime', 'bytes', 'width', 'height', 'durationMs', 'sha256', 'truth', 'compliance'], summary, t, (f, v) => {
+                    if (f === 'compliance') return complianceCell(v, t);
+                    return present(v, t);
+                  })
+                  : null);
+            }),
+        messageLine(payload && payload.total, t, (v) => tk(t, 'totalLabel').replace('{n}', String(v))));
+    }
+
+    function complianceCell(v, t) {
+      if (isMissing(v)) return unknownLabel(t);
+      if (typeof v !== 'object') return present(v, t);
+      return h('span', null,
+        h('span', { style: PS.cell }, h('span', { style: PS.key }, 'aiLabel:'), h('span', { style: PS.val }, present(v.aiLabel, t))),
+        h('span', { style: PS.cell }, h('span', { style: PS.key }, 'watermark:'), h('span', { style: PS.val }, present(v.watermark, t))),
+        h('span', { style: PS.cell }, h('span', { style: PS.key }, 'visibility:'), h('span', { style: PS.val }, present(v.visibility, t))));
+    }
+
+    // ── Services 页签（media_service{action:"list"}，:389-395）──────────────
+    // 记录字段：id / provider / running / endpoint / lanes / observationOnly /
+    // containment（逐字）。containment 的 'unverified' 是 Host 下发的合法值，
+    // 原样呈现；endpoint/lanes 缺失走"未知"。
+    function ServicesPanel(props) {
+      const t = props && props.t;
+      const payload = props && props.data;
+      const services = payload && Array.isArray(payload.services) ? payload.services : null;
+      return h('div', { style: PS.root, 'data-media-panel': 'services' },
+        h('div', { style: PS.head },
+          h('span', { style: PS.title }, tk(t, 'servicesTitle')),
+          refreshButton(t, props && props.refresh)),
+        services === null
+          ? h('div', { style: PS.empty }, tk(t, 'noData'))
+          : services.length === 0
+            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            : services.map((svc, i) => h('div', { key: (svc && svc.id) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              recordRow(['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment'], svc, t, (f, v) => {
+                if (f === 'running' || f === 'observationOnly') return presentBool(v, t);
+                return present(v, t);
+              }))));
+    }
+
+    // ── Models 页签（media_service{action:"models"}，:404-408）──────────────
+    // 记录字段：model / sha256 / present / bytes / lastSeenAt（逐字）。
+    // 消息位：cached（Host 恒 false，有值才渲染）、note（空表说明，有值才渲染）。
+    function ModelsPanel(props) {
+      const t = props && props.t;
+      const payload = props && props.data;
+      const models = payload && Array.isArray(payload.models) ? payload.models : null;
+      return h('div', { style: PS.root, 'data-media-panel': 'models' },
+        h('div', { style: PS.head },
+          h('span', { style: PS.title }, tk(t, 'modelsTitle')),
+          refreshButton(t, props && props.refresh)),
+        models === null
+          ? h('div', { style: PS.empty }, tk(t, 'noData'))
+          : models.length === 0
+            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            : models.map((m, i) => h('div', { key: (m && m.model) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              recordRow(['model', 'sha256', 'present', 'bytes', 'lastSeenAt'], m, t, (f, v) => {
+                if (f === 'present') return presentBool(v, t);
+                return present(v, t);
+              }))),
+        messageLine(payload && payload.cached, t, (v) => tk(t, 'cachedLabel').replace('{v}', String(v))),
+        messageLine(payload && payload.note, t));
+    }
+
+    // ── 页签 body 总入口（sidebar.right.pane.tab 的 Component）──────────────
+    // props.data 由 inject 工厂闭包提供（取数在 apply 世界；面板组件是纯渲染）。
+    function MediaTabBody(props) {
+      const panel = props && props.panel;
+      if (panel === TAB_QUEUE) return h(QueuePanel, props);
+      if (panel === TAB_ASSETS) return h(AssetPanel, props);
+      if (panel === TAB_SERVICES) return h(ServicesPanel, props);
+      if (panel === TAB_MODELS) return h(ModelsPanel, props);
+      // 未知页签：不猜内容，出"未知"占位（不编数据）
+      return h('div', { style: PS.root }, h('div', { style: PS.empty }, unknownLabel(props && props.t)));
+    }
+
+    // ── 页签 title（sidebar.right.pane.tab.title 的 Component，chip 文本）───
+    function MediaTabTitle(props) {
+      const t = props && props.t;
+      const panel = props && props.panel;
+      const key = panel === TAB_QUEUE ? 'queueTitle' : panel === TAB_ASSETS ? 'assetsTitle' : panel === TAB_SERVICES ? 'servicesTitle' : 'modelsTitle';
+      return h('span', { 'data-media-tab-title': panel || '' }, tk(t, key));
+    }
+
+    // ── Settings 页（settings.section 的 Component；三页：provider/fleet/quota）
+    // provider：凭据登记态（只报"已配置/未配置"，绝不回显密钥本体）；
+    // fleet：成员清单与可达性（src/fleet/ 的 Host 面）；
+    // quota：配额快照（src/core/quota.mjs 的 projection 字段；只用物理量词表
+    // gpuMs/vramMs/vramPeakMiB/queueWaitMs 及 quota 快照原字段，无计费语言）。
+    // 数据缺失逐字段"未知"，不编数。
+    function ProviderSettingsPage(props) {
+      const t = props && props.t;
+      const payload = props && props.data;
+      const providers = payload && Array.isArray(payload.providers) ? payload.providers : null;
+      return h('div', { style: PS.section, 'data-media-settings': 'provider' },
+        h('div', { style: PS.sectionTitle }, tk(t, 'providersSection')),
+        providers === null
+          ? h('div', { style: PS.empty }, tk(t, 'noData'))
+          : providers.length === 0
+            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            : providers.map((p, i) => h('div', { key: (p && p.id) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              recordRow(['id', 'type', 'credential', 'endpoint'], p, t, (f, v) => {
+                if (f === 'credential') return credentialCell(v, t);
+                return present(v, t);
+              }))));
+    }
+
+    function credentialCell(v, t) {
+      if (isMissing(v)) return unknownLabel(t);
+      if (typeof v === 'object') return present(v.state, t);
+      // 字符串凭据只报"已配置"，不回显内容（密钥不进 UI）
+      return String(v).length ? tk(t, 'credentialSet') : tk(t, 'credentialUnset');
+    }
+
+    function FleetSettingsPage(props) {
+      const t = props && props.t;
+      const payload = props && props.data;
+      const members = payload && Array.isArray(payload.members) ? payload.members : null;
+      return h('div', { style: PS.section, 'data-media-settings': 'fleet' },
+        h('div', { style: PS.sectionTitle }, tk(t, 'fleetSection')),
+        members === null
+          ? h('div', { style: PS.empty }, tk(t, 'noData'))
+          : members.length === 0
+            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            : members.map((m, i) => h('div', { key: (m && m.id) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              recordRow(['id', 'endpoint', 'reachableFrom', 'absenceState'], m, t))));
+    }
+
+    // quota 页：渲染 quota 快照原字段（usedGpuMs/projectedGpuMs/ceilingGpuMs/
+    // maxGpuMs/queueWaitMs/paused）；峰值口径的 peakHonesty 原文进消息位。
+    function QuotaSettingsPage(props) {
+      const t = props && props.t;
+      const payload = props && props.data;
+      const quota = payload && typeof payload === 'object' ? payload : null;
+      return h('div', { style: PS.section, 'data-media-settings': 'quota' },
+        h('div', { style: PS.sectionTitle }, tk(t, 'quotaSection')),
+        quota === null
+          ? h('div', { style: PS.empty }, tk(t, 'noData'))
+          : recordRow(['usedGpuMs', 'projectedGpuMs', 'ceilingGpuMs', 'maxGpuMs', 'queueWaitMs', 'paused'], quota, t, (f, v) => {
+            if (f === 'paused') return presentBool(v, t);
+            return present(v, t);
+          }),
+        messageLine(quota && quota.peakHonesty, t));
+    }
+
+    function MediaSettingsPage(props) {
+      const page = props && props.page;
+      if (page === 'fleet') return h(FleetSettingsPage, props);
+      if (page === 'quota') return h(QuotaSettingsPage, props);
+      return h(ProviderSettingsPage, props);
+    }
+
+    // ── provider 凭据卡（settings.models.provider-card 的 Component）────────
+    // keyDomain 是 open：owner 按 settings 命名空间发卡。本卡只报本插件的凭据
+    // 登记态（配置与否），不回显内容、不代填密钥。
+    function MediaCredentialCard(props) {
+      const t = props && props.t;
+      const payload = props && props.data;
+      const state = payload && typeof payload.credentialState === 'string' ? payload.credentialState : null;
+      return h('div', { style: PS.row, 'data-media-credential-card': CREDENTIAL_CARD_KEY },
+        h('span', { style: PS.cell },
+          h('span', { style: PS.key }, 'media:'),
+          h('span', { style: PS.val }, state === null ? unknownLabel(t) : state)));
+    }
+
+    // ── composer dock 轻控件（conversation.composer.dock 的 Component）──────
+    // 一条环境条目：队列里非终态作业数（终态词表 = src/ledgers/vocab.mjs 的
+    // TERMINAL_STATES：succeeded/failed/cancelled）。作业数未知 → "未知"，
+    // 不是 0 个作业。
+    // **紧凑化（2026-12-06 用户裁决）**：原先可见文案"媒体队列：N/未知"在
+    // 手机端挤压 composer；现只渲染图标 + 计数，"媒体队列"降为 aria-label
+    // （无障碍语义不丢），未知≠0 纪律不变（数据缺失仍显"未知"占位）。
+    const TERMINAL_STATES = new Set(['succeeded', 'failed', 'cancelled']);
+
+    /** dock/面板共用的小媒体图标（内联 SVG，零宿主包依赖；颜色走 currentColor 主题）。 */
+    function mediaGlyph(size) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 16 16', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true', focusable: 'false',
+      },
+        h('rect', { x: 1.5, y: 2.5, width: 13, height: 11, rx: 2 }),
+        h('path', { d: 'M6 5.5l4 2.5-4 2.5z', fill: 'currentColor', stroke: 'none' }));
+    }
+
+    function MediaDockPill(props) {
+      const t = props && props.t;
+      const payload = props && props.data;
+      const jobs = payload && Array.isArray(payload.jobs) ? payload.jobs : null;
+      const active = jobs === null ? null : jobs.filter((j) => j && !TERMINAL_STATES.has(j.state)).length;
+      return h('span', {
+        style: { ...PS.meta, display: 'inline-flex', gap: 3, alignItems: 'center', lineHeight: 1 },
+        'data-media-dock': 'queue',
+        'aria-label': `${tk(t, 'dockQueue')}${active === null ? ` ${unknownLabel(t)}` : ` ${active}`}`,
+        title: `${tk(t, 'dockQueue')}${active === null ? ` ${unknownLabel(t)}` : ` ${active}`}`,
+      },
+        mediaGlyph(13),
+        h('span', { style: { fontWeight: 600 } }, active === null ? unknownLabel(t) : String(active)));
+    }
+
+    // ── 左侧栏入口图标（sidebar.panellist 的 Component，2026-12-06）──────────
+    // ownerProps={size, active}；active 不消费 —— 与官方 PluginsPanelIcon 同范式
+    // （选中态由宿主 PanelRow 的行样式呈现，图标只画形）。零宿主包依赖：内联 SVG。
+    function MediaNavIcon(props) {
+      const size = props && typeof props.size === 'number' ? props.size : 18;
+      return h('span', {
+        style: { display: 'inline-flex', alignItems: 'center', color: 'currentColor' },
+        'data-media-nav-icon': LEFT_PANEL_ID,
+      }, mediaGlyph(size));
+    }
+
+    // ── 主区域媒体页（main keyed 槽位，key=LEFT_PANEL_ID，2026-12-06）────────
+    // 四分区（资产/队列/服务/模型）复用右栏页签的同一批纯渲染组件（QueuePanel
+    // 等），数据经 inject 工厂闭包按页签分别取（与右栏页签同一条 Host 通道，
+    // 不另起数据源）。头部"返回会话"按钮走 layout.selectPanel(null)（宿主
+    // LayoutController；panelInfo.activePanelId=null ⇒ entryKey 回落 conversation）。
+    // layout 缺席（Node 判据/宿主未注入）时按钮不渲染，不抛错。
+    function MediaPage(props) {
+      const t = props && props.t;
+      const sections = (props && Array.isArray(props.sections) ? props.sections : []).filter(Boolean);
+      const back = props && props.back;
+      const refreshAll = props && typeof props.refresh === 'function' ? props.refresh : null;
+      return h('div', {
+        style: { display: 'flex', flexDirection: 'column', gap: 12, padding: 16, height: '100%', overflow: 'auto', boxSizing: 'border-box', color: 'var(--dsw-alias-label-primary)' },
+        'data-media-page': 'studio',
+      },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('span', { style: { display: 'inline-flex', color: 'currentColor' } }, mediaGlyph(18)),
+          h('span', { style: { fontSize: 15, fontWeight: 600, flex: '1 1 auto', minWidth: 0 } }, tk(t, 'panelTitle')),
+          refreshAll ? refreshButton(t, refreshAll) : null,
+          typeof back === 'function'
+            ? h('button', { type: 'button', style: PS.btn, 'data-media-back': true, onClick: () => back() }, tk(t, 'backToChat'))
+            : null),
+        sections.length === 0
+          ? h('div', { style: PS.empty }, tk(t, 'noData'))
+          : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, alignItems: 'start' } },
+            sections.map((s) => h('div', { key: s.panel, style: { border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-1)', minWidth: 0 } },
+              h(MediaTabBody, { panel: s.panel, data: s.data, refresh: s.refresh, t })))));
+    }
+
+    // ── 注册面 ────────────────────────────────────────────────────────────
+    return {
+      // actionCards 由 dsh-client-ui-action-cards 提供（其 mount.ts：
+      // `ctx.reflect.provide('actionCards', registry)`）；locale 由 dsh-client-locale 提供。
+      // inject 只排序激活（practices.md §UI：inject 条目允许且仅允许排序），
+      // 缺席的服务由 cordis 让本插件整体不激活，而不是半激活抛错。
+      inject: ['slots', 'actionCards', 'locale'],
+      apply(ctx) {
+        // ① locale：mediaReview 命名空间（zh/en 两组；评审卡、行内联与 M1-11
+        //    页签/Settings/dock 共用）。注册挂 ctx.effect：卸载即撤销。
+        ctx.effect(() => ctx.locale.register(LOCALE_NS, { en: DICT.en, zh: DICT.zh }), 'media-client:locale');
+
+        // ② 工具行内联：四个 media_* 工具各注册一个 keyed toolview（key = wire name）。
+        //    注册挂在插件 ctx 上：插件卸载即移除（判据"卸载后槽位无占用"）。
+        for (const name of TOOL_NAMES) {
+          ctx.effect(() => ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+            name: 'tool.call.toolview', key: name, id: `${PLUGIN_ID}:${name}`, locale: LOCALE_NS,
+          }, (props) => h(MediaInline, { ...props, kind: mediaKindOf(name), lang: 'zh' }))), `media-client:toolview(${name})`);
+        }
+
+        // ③ media.review 评审卡 Body（挂进 actionCards 框架；框架在 conversation.chat.turnTail）。
+        //    register 返回 disposer，交给 ctx.effect 收口（creation-recommendations 同范式）。
+        ctx.effect(() => ctx.actionCards.register({
+          action: 'media.review', locale: LOCALE_NS,
+          Body: (props) => h(ReviewCardBody, props),
+        }), 'media-client:review-card');
+
+        // ══ M1-11 注册面 ══════════════════════════════════════════════════
+        // 整块以右栏服务在场为前提（ctx.sidebarRightTabs，Web shell 必带；
+        // cordis_inspect 2026-12-05 现取 rightbar.session → sidebar.right.pane.tab
+        // 在册）。Node 验收环境（tools/accept 的模拟槽位）没有该服务 ⇒ 整块跳过：
+        // M0-19 ui-slots 的占用形状断言（reg.toolviews 恰为四个 media_* key）
+        // 保持纯净 —— 模拟槽位把所有 slots.register 全局记账，不隔离就会污染
+        // 占用①/占用②/卸载计数。真实浏览器里该服务在场，整块注册。
+        // 数据面：ctx.remote 的 `media` 命名空间（Host 侧未落地时取数一律失败 →
+        // 面板渲染"未知"，不编数）。optional 服务经 ctx.reflect.get 现取：
+        // 拿不到就整体降级为"无数据"渲染，不让 apply 抛错（cordis 的
+        // `cannot get property without inject` 纪律：未声明 inject 的服务
+        // 不许直接 ctx.x 访问，reflect.get(name, false) 是非抛查询面）。
+        const tabs = safeGet(ctx, 'sidebarRightTabs');
+        if (!tabs) return;
+        const remote = safeGet(ctx, 'remote');
+        const mediaRemote = remote && typeof remote === 'object' && REMOTE_NS in remote ? remote[REMOTE_NS] : null;
+
+        // 取数封装：只走 mediaRemote 的 job/asset/service（与 kernel.callHost 同批
+        // Host 方法；判据侧 2026-12-05 情报：wire.view 等价落地为"走 callHost 通道，
+        // 不直连 storageDomain/ctx.jobs"）。任何失败（命名空间缺席/方法缺席/抛错）
+        // → null（UI 显"未知"），不编数。
+        async function fetchList(method, args) {
+          if (!mediaRemote || typeof mediaRemote[method] !== 'function') return null;
+          try {
+            const out = await mediaRemote[method](args);
+            return out && typeof out === 'object' ? out : null;
+          } catch {
+            return null;
+          }
+        }
+
+        // 每页签一个取数句柄：refresh 回调重拉一次（按钮/挂载时调）。
+        function makeLoader(panel) {
+          return async function load() {
+            if (panel === TAB_QUEUE) return fetchList('job', { action: 'list' });
+            if (panel === TAB_SERVICES) return fetchList('service', { action: 'list' });
+            if (panel === TAB_MODELS) return fetchList('service', { action: 'models' });
+            if (panel === TAB_ASSETS) return fetchList('asset', { action: 'list' });
+            return null;
+          };
+        }
+
+        // inject 工厂（slot 注册面的标准注入点，docs/subsystems/slots.md
+        // "Developer-provided injection"）：返回组件需要的数据与回调。
+        // 组件本体是纯渲染（props 驱动，判据可直接喂 props 对账字段）；
+        // 生产路径的数据经这里的闭包：初值 null → 先渲染"未知/暂无数据"，
+        // 首次拉取与刷新按钮到达后更新。M1-11 不承诺推送式刷新（无 store 依赖，
+        // 浏览器模块表只供 react）；父级重渲染（切页签/展开右栏）即取最新快照。
+        function panelInject(panel) {
+          const load = makeLoader(panel);
+          const state = { data: null };
+          const refresh = () => {
+            load().then((out) => { state.data = out; }).catch(() => { /* 失败保持 null → 未知 */ });
+          };
+          refresh();
+          return { panel, refresh, get data() { return state.data; } };
+        }
+
+        // ④ 右栏四页签：tab type 定义（ctx.sidebarRightTabs.register）+
+        //    body/title 槽位注册（key＝定义 id，与 m11-criteria 钉死的
+        //    assets/queue/services/models 一致）。
+        for (const def of TAB_DEFS) {
+          ctx.effect(() => tabs.register({
+            id: `${PLUGIN_ID}:${def.id}`, kind: def.kind, title: () => def.title,
+          }), `media-client:tab(${def.id})`);
+          ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+            name: 'sidebar.right.pane.tab', key: def.id, id: `${PLUGIN_ID}:tab(${def.id})`, locale: LOCALE_NS,
+            inject: () => panelInject(def.id),
+          }, (props) => h(MediaTabBody, props))), `media-client:tab-body(${def.id})`);
+          ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+            name: 'sidebar.right.pane.tab.title', key: def.id, id: `${PLUGIN_ID}:tab-title(${def.id})`, locale: LOCALE_NS,
+          }, (props) => h(MediaTabTitle, { ...props, panel: def.id }))), `media-client:tab-title(${def.id})`);
+        }
+
+        // ⑤ Settings 三页（settings.section，list 槽位；经 settings.section.view
+        //    factory 渲染）。页 id 用判据钉死的裸名 provider / fleet / quota
+        //    （lead 契约裁决 2026-12-05；宿主注册描述符只要求 id 字符串，无前缀
+        //    硬约束 —— settings.section 的 registration 面现取为 {id, order, label}）。
+        for (const page of SETTINGS_IDS) {
+          ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
+            name: 'settings.section', id: page, order: 50, locale: LOCALE_NS,
+            label: () => (page === 'provider' ? DICT.zh.providersSection : page === 'fleet' ? DICT.zh.fleetSection : DICT.zh.quotaSection),
+            inject: () => ({ page, data: null, refresh: () => {} }),
+          }, (props) => h(MediaSettingsPage, props))), `media-client:settings(${page})`);
+        }
+
+        // ⑥ provider 凭据卡（settings.models.provider-card，keyed；key＝本插件
+        //    的 settings 命名空间，m11-criteria 要求 ≥1 张）。
+        ctx.effect(() => ctx.slots.inject('settings.models.provider-card', () => ctx.slots.register({
+          name: 'settings.models.provider-card', key: CREDENTIAL_CARD_KEY, id: `${PLUGIN_ID}:credential-card`, locale: LOCALE_NS,
+          inject: () => ({ data: null }),
+        }, (props) => h(MediaCredentialCard, props))), 'media-client:credential-card');
+
+        // ⑦ composer dock 轻控件（conversation.composer.dock，list 槽位）。
+        ctx.effect(() => ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+          name: 'conversation.composer.dock', id: DOCK_ID, order: 10, locale: LOCALE_NS,
+          inject: () => ({ data: null }),
+        }, (props) => h(MediaDockPill, props))), 'media-client:dock');
+
+        // ⑧ 左侧栏入口 + 主区域媒体页（2026-12-06 用户需求；机制经
+        //    dsh-client-ui-sidebar / dsh-client-ui-layout 源码实证）：
+        //    · 宿主 SidebarRoot 按 entriesOfSlot('sidebar.panellist') 收
+        //      {id, order, label} 排序投影，按钮归宿主所有，点击调
+        //      layout.selectPanel(id)；图标组件收 ownerProps {size, active}
+        //      （active 不消费 —— 官方 PluginsPanelIcon 同范式，选中态由宿主行样式呈现）。
+        //    · MainPanel 按 entryKey=activePanelId 派发 `main` keyed 槽位；
+        //      selectPanel 核验 entries('main').some(key===id) —— panellist 的 id
+        //      与 main 的 key 必须逐字相等（LEFT_PANEL_ID），否则 "not registered"。
+        //    · 返回会话走 layout.selectPanel(null)（LayoutController：activePanelId=
+        //      null ⇒ entryKey 回落 'conversation'）；layout 缺席（Node 判据环境）
+        //      时按钮不渲染、不抛错。
+        ctx.effect(() => ctx.slots.inject(LEFT_PANEL_SLOT, () => ctx.slots.register({
+          name: LEFT_PANEL_SLOT, id: LEFT_PANEL_ID, order: 60, locale: LOCALE_NS,
+          label: () => DICT.zh.panelTitle,
+        }, (props) => h(MediaNavIcon, props))), 'media-client:left-nav');
+
+        // 主区域媒体页：四分区（资产/队列/服务/模型）复用右栏页签的同一批纯渲染
+        // 组件（MediaTabBody→QueuePanel 等），数据经 panelInject 闭包走与右栏页签
+        // 同一条 Host 通道（不另起数据源）；头部刷新按钮重拉四路，"返回会话"走
+        // layout.selectPanel(null)。layout 在 inject 工厂里现取（槽位渲染期，
+        // 宿主必已就绪）；缺席（Node 判据环境）时按钮不渲染、不抛错。
+        ctx.effect(() => ctx.slots.inject(MAIN_SLOT, () => ctx.slots.register({
+          name: MAIN_SLOT, key: LEFT_PANEL_ID, id: `${PLUGIN_ID}:media-page`, locale: LOCALE_NS,
+          inject: () => {
+            const layoutNow = safeGet(ctx, 'layout');
+            const secs = TAB_DEFS.map((def) => panelInject(def.id));
+            return {
+              sections: secs,
+              refresh: () => { for (const s of secs) s.refresh(); },
+              back: layoutNow && typeof layoutNow.selectPanel === 'function' ? () => layoutNow.selectPanel(null) : null,
+            };
+          },
+        }, (props) => h(MediaPage, props))), 'media-client:media-page');
+      },
+    };
+
+    // optional 服务的非抛查询：cordis 对未声明 inject 的服务访问会抛
+    // "cannot get property without inject"，reflect.get(name, false) 是
+    // 非抛面（拿不到返回 undefined）。任何异常都吞成 undefined。
+    function safeGet(ctx, name) {
+      try {
+        if (ctx && ctx.reflect && typeof ctx.reflect.get === 'function') return ctx.reflect.get(name, false);
+      } catch { /* 查询失败＝服务不在 */ }
+      return undefined;
+    }
+  },
+});
