@@ -44,7 +44,7 @@ export const REVIEW_VERBS = Object.freeze(['accept', 'reroll', 'variation', 'pub
 export const CLIENT_ID = '@local/dsh-media-core';
 
 // ────────────────────────────────────────────────────────────────────────────
-// M1-11（design-implementation.md §3.4 L421）：右栏四页签 + Settings 页 +
+// M1-11（design-implementation.md §3.4 L421）：右栏页签（P0 起含 create 共五个）+ Settings 页 +
 // composer dock 轻控件。槽位实名 2026-12-05 经 cordis_inspect client/Slots/
 // listSubTree 现取（活体 GUI），登记如下；与实时不符即停等，不照抄文档。
 //   · `rightbar.session` → `sidebar.right.pane.tab`（keyed，scope session）：
@@ -59,13 +59,15 @@ export const CLIENT_ID = '@local/dsh-media-core';
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
- * 右栏四个页签的 tab type 定义（id＝kind＝注册键，逐字进判据对账）。
- * **注册进槽位的 key 必须是裸页签名**（lead 契约裁决 2026-12-05，判据
- * tools/accept/m1_ui.mjs 的 deepEq 钉死 ['assets','queue','services','models']）；
+ * 右栏页签的 tab type 定义（id＝kind＝注册键，逐字进判据对账）。
+ * **注册进槽位的 key 必须是裸页签名**（lead 契约裁决 2026-12-05）；P0（2026-12-06）
+ * 增 create 创作页签（判据 tools/accept/m1_ui.mjs 的钉死集合同步扩为五个）。
  * tab type 定义（ctx.sidebarRightTabs.register）的 id 可加插件前缀做命名空间，
  * 但 kind 与槽位 key 都用裸名。
  */
 export const MEDIA_TABS = Object.freeze([
+  // P0（2026-12-06）：创作页签——只在右栏（session-scoped）注册；主区域不渲染。
+  Object.freeze({ id: 'create', kind: 'create', panel: 'create' }),
   Object.freeze({ id: 'assets', kind: 'assets', panel: 'assets' }),
   Object.freeze({ id: 'queue', kind: 'queue', panel: 'queue' }),
   Object.freeze({ id: 'services', kind: 'services', panel: 'services' }),

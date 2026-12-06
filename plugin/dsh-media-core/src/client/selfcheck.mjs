@@ -1,4 +1,4 @@
-// dsh-media-core · Client UI 半自检（M1-11 · 右栏四页签/Settings/dock）
+// dsh-media-core · Client UI 半自检（M1-11 · 右栏页签（含 create）/Settings/dock）
 // ────────────────────────────────────────────────────────────────────────────
 // 为什么有这份自检：M0-19 的 ui-slots 判据（tools/accept/m0_core.mjs）在 Node 里
 // 用"模拟槽位"跑 client.js 的 factory/apply，但它的模拟 ctx 只有
@@ -6,7 +6,7 @@
 // 在场为前提（cordis 语义下 Web shell 必带；Node 模拟环境没有），所以 ui-slots
 // 跑的是 M0-19 纯面。本自检把模拟 ctx 补全（reflect.get 返回 sidebarRightTabs
 // 与 remote.media 数据面），专判 M1-11 的三件事：
-//   ① 占用形状：四页签定义 + body/title + Settings 三页 + 凭据卡 + dock 各就各位；
+//   ① 占用形状：页签定义（含 create 共五个）+ body/title + Settings 三页 + 凭据卡 + dock 各就各位；
 //   ② 逐字段一致 + 未知≠0：面板渲染的字段集合与 src/tools/index.mjs 的 list 返回
 //      一一对应；null/undefined/键不存在 → "未知"；显式 0/false 原样渲染；
 //   ③ 卸载无残留：disposer 跑完后全部注册清空（含 tab 定义）。
@@ -182,17 +182,18 @@ eq(reg.toolviews.filter((r) => r.name === 'tool.call.toolview').map((r) => r.key
 ok(reg.cards['media.review'], 'M0-19：media.review 评审卡在 actionCards');
 eq(Object.keys(reg.locales), ['mediaReview'], 'locale 命名空间恰一个');
 
-// M1-11：tab 定义四个（id/kind 与 m11-criteria 钉死的页签 key 一致；与
-// ui-manifest.mjs 的 MEDIA_TABS/SETTINGS_IDS 对账 —— 单一事实源）
-eq(MANIFEST.MEDIA_TABS.map((t) => t.id).sort(), ['assets', 'models', 'queue', 'services'], 'manifest：MEDIA_TABS 裸名（判据字面量）');
+// M1-11：tab 定义五个（id/kind 与 m11-criteria 钉死的页签 key 一致；与
+// ui-manifest.mjs 的 MEDIA_TABS/SETTINGS_IDS 对账 —— 单一事实源）。
+// P0（2026-12-06）：增 create 创作页签（sort 后 assets/create/models/queue/services）。
+eq(MANIFEST.MEDIA_TABS.map((t) => t.id).sort(), ['assets', 'create', 'models', 'queue', 'services'], 'manifest：MEDIA_TABS 裸名（判据字面量）');
 eq([...MANIFEST.SETTINGS_IDS], ['provider', 'fleet', 'quota'], 'manifest：SETTINGS_IDS 三页裸名');
-eq(reg.tabs.map((t) => t.kind).sort(), ['assets', 'models', 'queue', 'services'], 'tab 定义：四个 kind（assets/queue/services/models）');
+eq(reg.tabs.map((t) => t.kind).sort(), ['assets', 'create', 'models', 'queue', 'services'], 'tab 定义：五个 kind（create/assets/queue/services/models）');
 for (const t of reg.tabs) ok(typeof t.title === 'function' && typeof t.title() === 'string' && t.title().length > 0, `tab ${t.kind} 有 chip 标题`);
 
 // M1-11：body/title/settings/凭据卡/dock 注册（按 name 分组）
 const byName = (name) => reg.toolviews.filter((r) => r.name === name);
-eq(byName('sidebar.right.pane.tab').map((r) => r.key).sort(), ['assets', 'models', 'queue', 'services'], '页签 body：四个 keyed 注册');
-eq(byName('sidebar.right.pane.tab.title').map((r) => r.key).sort(), ['assets', 'models', 'queue', 'services'], '页签 title：四个 keyed 注册');
+eq(byName('sidebar.right.pane.tab').map((r) => r.key).sort(), ['assets', 'create', 'models', 'queue', 'services'], '页签 body：五个 keyed 注册');
+eq(byName('sidebar.right.pane.tab.title').map((r) => r.key).sort(), ['assets', 'create', 'models', 'queue', 'services'], '页签 title：五个 keyed 注册');
 eq(byName('settings.section').map((r) => r.id).sort(), ['fleet', 'provider', 'quota'],
   'Settings：provider/fleet/quota 三页（判据钉死的裸 id，lead 契约裁决 2026-12-05）');
 ok(byName('settings.models.provider-card').length >= 1, 'provider 凭据卡 ≥1 张');
@@ -274,6 +275,28 @@ const t = (k) => T_DICT[k] || k;
   ok(all.includes('摘要未取回') || all.includes('summary'), 'assets：summary 未取回不编内容');
 }
 
+// Create（P0，2026-12-06）：创作表单出形——类型/提示词/负面/变体/质量 + 生成按钮。
+// 无会话（inject 无参 ⇒ sessionId=undefined ⇒ send=null）时渲染不抛错；提交才提示。
+// 表单字段用 data-media-create-* 锚点，与 SPEC_SCHEMA（kind/prompt/negative/render）对齐。
+{
+  const entry = bodyOf('create');
+  ok(!!entry, 'create：页签 body 已注册');
+  const inject = entry.inject ? entry.inject() : {};
+  ok(inject.send === null || typeof inject.send === 'function', 'create：inject 给 send 句柄（无会话=null）');
+  const el = renderEntry(entry, { t, ...inject });
+  ok(find(el, (e) => e.props && e.props['data-media-panel'] === 'create'), 'create 面板出形');
+  ok(find(el, (e) => e.props && e.props['data-media-create-kind'] === true), 'create：类型选择在场');
+  ok(find(el, (e) => e.props && e.props['data-media-create-prompt'] === true), 'create：提示词输入在场');
+  ok(find(el, (e) => e.props && e.props['data-media-create-negative'] === true), 'create：负面提示输入在场');
+  ok(find(el, (e) => e.props && e.props['data-media-create-variants'] === true), 'create：变体数输入在场');
+  ok(find(el, (e) => e.props && e.props['data-media-create-quality'] === true), 'create：质量选择在场');
+  ok(find(el, (e) => e.props && e.props['data-media-create-submit'] === true), 'create：生成按钮在场');
+  // 五种类型词表齐全（M0_REGISTERED_KINDS）
+  const kindSel = find(el, (e) => e.props && e.props['data-media-create-kind'] === true);
+  const kindOpts = kindSel ? walk(kindSel).filter((e) => e.type === 'option').map((e) => e.props.value) : [];
+  eq(kindOpts, ['image', 'music', 'video', 'voice', 'train'], 'create：类型词表=M0_REGISTERED_KINDS 五种');
+}
+
 // 数据缺失（null payload）→ noData，不编 0 条
 {
   const entry = bodyOf('queue');
@@ -309,7 +332,7 @@ const before = {
   cards: Object.keys(reg.cards).length,
   locales: Object.keys(reg.locales).length,
 };
-ok(before.toolviews > 0 && before.tabs === 4 && before.cards === 1 && before.locales === 1,
+ok(before.toolviews > 0 && before.tabs === 5 && before.cards === 1 && before.locales === 1,
   '卸载前占用计数（toolview/tab 定义/评审卡/locale 都在场）', JSON.stringify(before));
 for (const d of reg.disposers) d();
 eq(reg.toolviews, [], '卸载后：槽位注册全清空');

@@ -65,7 +65,10 @@ window.__ModuleLoader__.load({
     const TAB_QUEUE = 'queue';
     const TAB_SERVICES = 'services';
     const TAB_MODELS = 'models';
+    // P0（2026-12-06）：创作页签——面板内一键生成，喂指令给当前会话 agent
+    const TAB_CREATE = 'create';
     const TAB_DEFS = [
+      { id: TAB_CREATE, kind: TAB_CREATE, title: 'Create' },
       { id: TAB_ASSETS, kind: TAB_ASSETS, title: 'Assets' },
       { id: TAB_QUEUE, kind: TAB_QUEUE, title: 'Queue' },
       { id: TAB_SERVICES, kind: TAB_SERVICES, title: 'Services' },
@@ -96,6 +99,12 @@ window.__ModuleLoader__.load({
         retryWithModel: 'Retry with model', reviewTitle: 'Review this generation',
         // M1-11 页签/面板
         assetsTitle: 'Assets', queueTitle: 'Queue', servicesTitle: 'Services', modelsTitle: 'Models',
+        // P0（2026-12-06）：创作页签
+        createTitle: 'Create', createKind: 'Kind', createPrompt: 'Prompt', createNegative: 'Negative',
+        createVariants: 'Variants', createQuality: 'Quality', createSubmit: 'Generate',
+        createSubmitting: 'Sending to session…', createSent: 'Request sent to this conversation — confirm the approval card to run.',
+        createSendFailed: 'Send failed', createNoSession: 'No active session — open a conversation first.',
+        createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation.',
         settingsTitle: 'Media', providersSection: 'Providers', fleetSection: 'Fleet', quotaSection: 'Quota',
         refresh: 'Refresh', noData: 'No data yet (data source not connected)', emptyList: 'Empty list',
         summaryPending: 'summary not fetched', truncated: 'list truncated',
@@ -114,6 +123,12 @@ window.__ModuleLoader__.load({
         retryWithModel: '换模型重试', reviewTitle: '评审本次生成',
         // M1-11 页签/面板
         assetsTitle: '资产', queueTitle: '队列', servicesTitle: '服务', modelsTitle: '模型',
+        // P0（2026-12-06）：创作页签
+        createTitle: '创作', createKind: '类型', createPrompt: '提示词', createNegative: '负面提示',
+        createVariants: '变体数', createQuality: '质量', createSubmit: '生成',
+        createSubmitting: '正在发送到会话…', createSent: '请求已送入本会话——在确认卡上点确认即开始生成。',
+        createSendFailed: '发送失败', createNoSession: '没有活跃会话——请先打开一个对话。',
+        createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。',
         settingsTitle: '多媒体', providersSection: 'Provider 凭据', fleetSection: 'Fleet', quotaSection: '配额',
         refresh: '刷新', noData: '暂无数据（数据源未接入）', emptyList: '空列表',
         summaryPending: '摘要未取回', truncated: '列表已截断',
@@ -398,6 +413,102 @@ window.__ModuleLoader__.load({
         messageLine(payload && payload.note, t));
     }
 
+    // ── 创作页签（P0，2026-12-06）：面板内一键生成 ─────────────────────────
+    // 表单 → 构建 media_generate 指令文本 → conversation.send() 喂给当前会话
+    // agent → agent 调 media_generate → 确认票（出网/费用）→ 生成。
+    // 确认票机制原样保留（合规底线，不绕过）。
+    // 字段与 src/tools/definitions.mjs SPEC_SCHEMA 对齐。
+    const CREATE_KINDS = ['image', 'music', 'video', 'voice', 'train'];
+    const CREATE_QUALITIES = ['draft', 'standard', 'high'];
+
+    function CreatePanel(props) {
+      const t = props && props.t;
+      const send = props && typeof props.send === 'function' ? props.send : null;
+      const [kind, setKind] = useState('image');
+      const [prompt, setPrompt] = useState('');
+      const [negative, setNegative] = useState('');
+      const [variants, setVariants] = useState(1);
+      const [quality, setQuality] = useState('standard');
+      const [status, setStatus] = useState(null); // null | 'sending' | 'sent' | 'error'
+      const [error, setError] = useState(null);
+
+      const fieldStyle = { display: 'flex', flexDirection: 'column', gap: 4 };
+      const labelStyle = { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' };
+      const inputStyle = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', padding: '4px 8px', fontSize: 12, width: '100%', boxSizing: 'border-box' };
+      const selectStyle = { ...inputStyle, cursor: 'pointer' };
+      const textareaStyle = { ...inputStyle, minHeight: 60, resize: 'vertical', fontFamily: 'inherit' };
+
+      const buildSpec = () => {
+        const spec = { kind, prompt: prompt.trim() };
+        if (negative.trim()) spec.negative = negative.trim();
+        const render = {};
+        const v = parseInt(variants, 10);
+        if (v >= 1 && v <= 8) render.variants = v;
+        if (quality && quality !== 'standard') render.quality = quality;
+        if (Object.keys(render).length) spec.render = render;
+        return spec;
+      };
+
+      const buildInstruction = () => {
+        const spec = buildSpec();
+        // 构建明确的 media_generate 调用指令，让 agent 直接解析执行。
+        // 格式：工具名 + JSON 参数（agent 能可靠识别）。
+        return `请调用 media_generate 工具，参数：${JSON.stringify({ spec }, null, 0)}`;
+      };
+
+      const handleSubmit = () => {
+        const trimmed = prompt.trim();
+        if (!trimmed) { setError('prompt 不能为空'); setStatus('error'); return; }
+        if (!send) { setError(tk(t, 'createNoSession')); setStatus('error'); return; }
+        setStatus('sending');
+        setError(null);
+        const text = buildInstruction();
+        Promise.resolve(send(text))
+          .then(() => { setStatus('sent'); })
+          .catch((e) => {
+            const reason = e && e.message ? String(e.message) : String(e);
+            console.warn('[media-panel] 创作发送失败:', e);
+            setError(reason);
+            setStatus('error');
+          });
+      };
+
+      return h('div', { style: PS.root, 'data-media-panel': 'create' },
+        h('div', { style: PS.head }, h('span', { style: PS.title }, tk(t, 'createTitle'))),
+        h('div', { style: PS.meta }, tk(t, 'createHint')),
+        // 类型
+        h('div', { style: fieldStyle },
+          h('label', { style: labelStyle }, tk(t, 'createKind')),
+          h('select', { style: selectStyle, value: kind, onChange: (e) => setKind(e.target.value), 'data-media-create-kind': true },
+            CREATE_KINDS.map((k) => h('option', { key: k, value: k }, k)))),
+        // Prompt
+        h('div', { style: fieldStyle },
+          h('label', { style: labelStyle }, tk(t, 'createPrompt')),
+          h('textarea', { style: textareaStyle, value: prompt, placeholder: '…', onChange: (e) => setPrompt(e.target.value), 'data-media-create-prompt': true })),
+        // 负面提示
+        h('div', { style: fieldStyle },
+          h('label', { style: labelStyle }, tk(t, 'createNegative')),
+          h('input', { type: 'text', style: inputStyle, value: negative, onChange: (e) => setNegative(e.target.value), 'data-media-create-negative': true })),
+        // 变体数 + 质量
+        h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
+          h('div', { style: fieldStyle },
+            h('label', { style: labelStyle }, tk(t, 'createVariants')),
+            h('input', { type: 'number', min: 1, max: 8, style: inputStyle, value: variants, onChange: (e) => setVariants(e.target.value), 'data-media-create-variants': true })),
+          h('div', { style: fieldStyle },
+            h('label', { style: labelStyle }, tk(t, 'createQuality')),
+            h('select', { style: selectStyle, value: quality, onChange: (e) => setQuality(e.target.value), 'data-media-create-quality': true },
+              CREATE_QUALITIES.map((q) => h('option', { key: q, value: q }, q))))),
+        // 提交按钮 + 状态
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('button', {
+            type: 'button', style: { ...PS.btn, opacity: status === 'sending' ? 0.6 : 1 },
+            disabled: status === 'sending',
+            onClick: handleSubmit, 'data-media-create-submit': true,
+          }, status === 'sending' ? tk(t, 'createSubmitting') : tk(t, 'createSubmit')),
+          status === 'sent' ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, tk(t, 'createSent')) : null,
+          status === 'error' && error ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, `${tk(t, 'createSendFailed')}: ${error}`) : null));
+    }
+
     // ── 页签 body 总入口（sidebar.right.pane.tab 的 Component）──────────────
     // props.data 由 inject 工厂闭包提供（取数在 apply 世界；面板组件是纯渲染）。
     // 有状态外壳（2026-12-06 面板数据缝修复）：生产路径 inject 只给 load 句柄，
@@ -435,6 +546,8 @@ window.__ModuleLoader__.load({
       }
       const refreshFn = props && typeof props.refresh === 'function' ? props.refresh : doLoad;
       const merged = { ...props, data, refresh: refreshFn };
+      // 创作页签（P0）：无数据加载，直接渲染表单（send 由 inject 工厂提供）
+      if (panel === TAB_CREATE) return h(CreatePanel, merged);
       if (panel === TAB_QUEUE) return h(QueuePanel, merged);
       if (panel === TAB_ASSETS) return h(AssetPanel, merged);
       if (panel === TAB_SERVICES) return h(ServicesPanel, merged);
@@ -447,7 +560,11 @@ window.__ModuleLoader__.load({
     function MediaTabTitle(props) {
       const t = props && props.t;
       const panel = props && props.panel;
-      const key = panel === TAB_QUEUE ? 'queueTitle' : panel === TAB_ASSETS ? 'assetsTitle' : panel === TAB_SERVICES ? 'servicesTitle' : 'modelsTitle';
+      const key = panel === TAB_CREATE ? 'createTitle'
+        : panel === TAB_QUEUE ? 'queueTitle'
+        : panel === TAB_ASSETS ? 'assetsTitle'
+        : panel === TAB_SERVICES ? 'servicesTitle'
+        : 'modelsTitle';
       return h('span', { 'data-media-tab-title': panel || '' }, tk(t, key));
     }
 
@@ -735,20 +852,42 @@ window.__ModuleLoader__.load({
         // MediaTabBody 有状态外壳负责（挂载即拉、数据到达 setData 重渲染、
         // 刷新按钮走 doLoad）。旧实现的闭包 refresh() 只改 state.data、无
         // 重渲染触发 ⇒ 数据永远到不了 UI（2026-12-06 修复的根因之一）。
-        function panelInject(panel) {
-          return { panel, load: makeLoader(panel) };
+        // P0（2026-12-06）：创作页签额外提供 send 句柄——session-scoped 槽位
+        // 的 inject 工厂收 (sessionId, actions)，经 sessions.scope(id).conversation
+        // 取会话作用域的 conversation 服务（QueueDock/forge 同范式），喂指令文本。
+        // sessionId 缺席（Node 判据/无会话）⇒ send=null，表单显示"无活跃会话"。
+        function panelInject(panel, sessionId) {
+          const base = { panel, load: makeLoader(panel) };
+          if (panel !== TAB_CREATE) return base;
+          // 创作页签：解析当前会话的 conversation 服务，提供 send 句柄。
+          const sessions = safeGet(ctx, 'sessions');
+          if (!sessionId || !sessions || typeof sessions.scope !== 'function') {
+            return { ...base, send: null };
+          }
+          const actx = sessions.scope(sessionId);
+          if (!actx) return { ...base, send: null };
+          // actx.get('conversation')：scope 绑定的 ConversationController（Service
+          // tracker 按调用方 ctx 重绑 this.ctx ⇒ send 落入该会话）。缺席时 send=null。
+          let conversation = null;
+          try { conversation = actx.get('conversation'); } catch { conversation = null; }
+          if (!conversation || typeof conversation.send !== 'function') {
+            return { ...base, send: null };
+          }
+          return { ...base, send: (text) => conversation.send(text) };
         }
 
-        // ④ 右栏四页签：tab type 定义（ctx.sidebarRightTabs.register）+
+        // ④ 右栏页签：tab type 定义（ctx.sidebarRightTabs.register）+
         //    body/title 槽位注册（key＝定义 id，与 m11-criteria 钉死的
-        //    assets/queue/services/models 一致）。
+        //    assets/queue/services/models 一致；P0 增 create）。
         for (const def of TAB_DEFS) {
           ctx.effect(() => tabs.register({
             id: `${PLUGIN_ID}:${def.id}`, kind: def.kind, title: () => def.title,
           }), `media-client:tab(${def.id})`);
           ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
             name: 'sidebar.right.pane.tab', key: def.id, id: `${PLUGIN_ID}:tab(${def.id})`, locale: LOCALE_NS,
-            inject: () => panelInject(def.id),
+            // session-scoped 槽位：inject 工厂收 (sessionId, actions)。创作页签用
+            // sessionId 解析会话；其余页签忽略。判据环境无参 ⇒ sessionId=undefined。
+            inject: (sessionId) => panelInject(def.id, sessionId),
           }, (props) => h(MediaTabBody, props))), `media-client:tab-body(${def.id})`);
           ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
             name: 'sidebar.right.pane.tab.title', key: def.id, id: `${PLUGIN_ID}:tab-title(${def.id})`, locale: LOCALE_NS,
@@ -809,7 +948,9 @@ window.__ModuleLoader__.load({
             // sections 每项含 {panel, load}（panelInject）；MediaPage 把 load 透传给
             // MediaTabBody 取数。页级刷新由 MediaPage 内部 remount 触发（换 key 重跑
             // useEffect），故这里不再提供 refresh（旧版 s.refresh() 调不存在的方法会抛）。
-            const secs = TAB_DEFS.map((def) => panelInject(def.id));
+            // P0（2026-12-06）：创作页签只在右栏（session-scoped，有 sessionId 才能
+            // send）；主区域是 root-scoped 无 sessionId，故排除 create，只留四数据页签。
+            const secs = TAB_DEFS.filter((def) => def.id !== TAB_CREATE).map((def) => panelInject(def.id));
             return {
               sections: secs,
               back: layoutNow && typeof layoutNow.selectPanel === 'function' ? () => layoutNow.selectPanel(null) : null,

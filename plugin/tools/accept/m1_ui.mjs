@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// m1_ui.mjs · M1-11 Client UI 验收判据（右栏四页签 + Settings 页 + composer dock 轻控件）
+// m1_ui.mjs · M1-11 Client UI 验收判据（右栏页签（含 create 共五个）+ Settings 页 + composer dock 轻控件）
 // ────────────────────────────────────────────────────────────────────────────
 // 判据出处：design-implementation.md §4 L421（M1-11）逐字：
 //   「Client UI 右栏四页签（Assets / Queue / Services / Models）+ Settings 页
@@ -73,6 +73,10 @@ const SETTINGS_SLOT = 'settings.section';
 const PROVIDER_CARD_SLOT = 'settings.models.provider-card';
 const DOCK_SLOTS = ['conversation.composer.dock', 'conversation.input.left', 'conversation.input.right', 'conversation.input.dock'];
 const TAB_KEYS = ['assets', 'queue', 'services', 'models'];
+// P0（2026-12-06）：右栏页签集合 = 四数据页签 + create 创作页签。create 只在右栏
+// （session-scoped，有 sessionId 才能 send）注册，主区域（root-scoped）不渲染，
+// 故主区域 sections 仍用 TAB_KEYS（四个），右栏占用断言用 RIGHT_TAB_KEYS（五个）。
+const RIGHT_TAB_KEYS = ['assets', 'create', 'queue', 'services', 'models'];
 const SETTINGS_PAGES = ['provider', 'fleet', 'quota'];
 // 2026-12-06：左侧栏入口 + 主区域媒体页（与 ui-manifest 同源；id/key 逐字相等
 // 是宿主派发机制的硬约束 —— selectPanel(id) 核验 entries('main').some(key===id)）
@@ -258,8 +262,8 @@ function assertClientOccupancy(reg, toolNames) {
 function assertM1UiOccupancy(reg) {
   const tabKeys = reg.keyedRegs.filter((r) => r.name === PANEL_SLOT).map((r) => r.key).sort();
   const titleKeys = reg.keyedRegs.filter((r) => r.name === PANEL_TITLE_SLOT).map((r) => r.key).sort();
-  deepEq(tabKeys, [...TAB_KEYS].sort(), `右栏四页签体必须各占一个 ${PANEL_SLOT}（key=页签名）`);
-  deepEq(titleKeys, [...TAB_KEYS].sort(), `右栏四页签题必须各占一个 ${PANEL_TITLE_SLOT}（key 与页签体同集合）`);
+  deepEq(tabKeys, [...RIGHT_TAB_KEYS].sort(), `右栏五页签体必须各占一个 ${PANEL_SLOT}（key=页签名，含 create）`);
+  deepEq(titleKeys, [...RIGHT_TAB_KEYS].sort(), `右栏五页签题必须各占一个 ${PANEL_TITLE_SLOT}（key 与页签体同集合）`);
   const settingsIds = reg.listRegs.filter((r) => r.name === SETTINGS_SLOT).map((r) => r.id).sort();
   for (const p of SETTINGS_PAGES) includes(settingsIds, p, `Settings 页缺 '${p}'（provider 凭据、fleet、配额三页都要有占位）`);
   const dockIds = reg.listRegs.filter((r) => DOCK_SLOTS.includes(r.name)).map((r) => r.id);
@@ -436,13 +440,13 @@ async function caseFieldContract(h, surface) {
   return {};
 }
 
-// ── case: panel-fields（右栏四页签渲染面 vs Host 返回，逐字段）───────────────
+// ── case: panel-fields（右栏页签渲染面 vs Host 返回，逐字段；create 为表单无数据行）───
 // 现状预期红：client.js 只有 M0-19 的行内联与评审卡，右栏页签渲染面未落地。
 async function casePanelFields(h, surface, src) {
   const { reg } = simulateClientModule(src);
-  await h.test('右栏四页签占用齐：assets/queue/services/models 各占 pane.tab + pane.tab.title', () => {
+  await h.test('右栏五页签占用齐：create/assets/queue/services/models 各占 pane.tab + pane.tab.title', () => {
     assertM1UiOccupancy(reg);
-    return { detail: TAB_KEYS.join('/') };
+    return { detail: RIGHT_TAB_KEYS.join('/') };
   });
   await h.test('页签渲染面存在且数据源＝同一 Host 方法（源码纪律：面板取数走 callHost，不另起数据通道）', () => {
     // 源码纪律：右栏页签的渲染组件必须从 hostMethods/callHost 取数（client.js 是浏览器
@@ -665,13 +669,13 @@ async function caseUnknownNeverZero(h, surface, src) {
 // 每条断言各自 simulate 一遍（互不共享 reg），disposer 跑不跑由本条自己决定 ——
 // 变异③（disposer 不跑）就能在**同一判据函数**上翻红，不靠共享状态碰运气。
 async function caseUnmountClean(h, src) {
-  await h.test('卸载前占用计数：四页签×2 + Settings 三页 + dock ≥1（占用真的存在，清空断言才有意义）', () => {
+  await h.test('卸载前占用计数：五页签×2 + Settings 三页 + dock ≥1（占用真的存在，清空断言才有意义）', () => {
     const { reg } = simulateClientModule(src);
     const tabs = reg.keyedRegs.filter((r) => r.name === PANEL_SLOT).length;
     const titles = reg.keyedRegs.filter((r) => r.name === PANEL_TITLE_SLOT).length;
     const settings = reg.listRegs.filter((r) => r.name === SETTINGS_SLOT).length;
     const docks = reg.listRegs.filter((r) => DOCK_SLOTS.includes(r.name)).length;
-    ok(tabs === 4 && titles === 4, `卸载前页签占用不对（tab=${tabs} title=${titles}）`);
+    ok(tabs === RIGHT_TAB_KEYS.length && titles === RIGHT_TAB_KEYS.length, `卸载前页签占用不对（tab=${tabs} title=${titles}，应各 ${RIGHT_TAB_KEYS.length}）`);
     ok(settings >= 3, `卸载前 Settings 页占用不足（${settings}）`);
     ok(docks >= 1, '卸载前 dock 零占用');
     return { detail: `tab=${tabs} title=${titles} settings=${settings} dock=${docks}` };
@@ -679,10 +683,10 @@ async function caseUnmountClean(h, src) {
   await h.test('卸载（ctx.effect disposer 全跑完）后：右栏页签体/题占用清空', () => {
     const { reg } = simulateClientModule(src);
     const before = reg.keyedRegs.filter((r) => r.name === PANEL_SLOT || r.name === PANEL_TITLE_SLOT).length;
-    ok(before === 8, `卸载前面签占用应为 8（tab+title 各 4），实得 ${before}`);
+    ok(before === RIGHT_TAB_KEYS.length * 2, `卸载前面签占用应为 ${RIGHT_TAB_KEYS.length * 2}（tab+title 各 ${RIGHT_TAB_KEYS.length}），实得 ${before}`);
     for (const d of reg.disposers) d();
     deepEq(reg.keyedRegs.filter((r) => r.name === PANEL_SLOT || r.name === PANEL_TITLE_SLOT), [], '卸载后右栏页签占用不得残留');
-    return { detail: '4+4 页签占用卸载后清零' };
+    return { detail: `${RIGHT_TAB_KEYS.length}+${RIGHT_TAB_KEYS.length} 页签占用卸载后清零` };
   });
   await h.test('卸载后：Settings 页与 composer dock 占用清空', () => {
     const { reg } = simulateClientModule(src);
@@ -902,7 +906,7 @@ async function main() {
     const src = fs.readFileSync(CLIENT_JS, 'utf8');
     const surface = bootToolSurface(home);
     h.fact('panel-slot', PANEL_SLOT);
-    h.fact('tab-keys', TAB_KEYS);
+    h.fact('tab-keys', RIGHT_TAB_KEYS);
     h.fact('settings-pages', SETTINGS_PAGES);
     h.fact('dock-slots', DOCK_SLOTS);
     h.fact('data-source', 'callHost(card) on dsh-media-core/src/tools/index.mjs（wire.view 无实现位，见文件头契约歧义说明）');
