@@ -479,7 +479,7 @@ export function createToolSurface(deps = {}) {
   const hostMethods = () => Object.freeze({ generate, job, asset, service });
 
   function callHost(name, args = {}, caller = 'tool', exec = null) {
-    if (!['tool', 'card'].includes(caller)) throw fail('BAD_SPEC', `未知调用方 ${caller}（只认 tool|card —— 同一批 Host 方法，不许有第三条路）`);
+    if (!['tool', 'card', 'command'].includes(caller)) throw fail('BAD_SPEC', `未知调用方 ${caller}（只认 tool|card|command —— 同一批 Host 方法，不许有分叉实现；command＝GUI /media 看板，只读 list 面）`);
     const fn = hostMethods()[name];
     if (!fn) throw fail('BAD_SPEC', `未知 Host 方法 ${name}（只认 generate|job|asset|service，与四工具双射）`);
     // exec＝宿主工具执行上下文（cordis tool.execute 第二参）：带 agent/callId/signal。

@@ -237,6 +237,69 @@ export async function apply(ctx, config = {}) {
     return undefined;
   }), 'media:tools.guard');
 
+  // ── ③b GUI 斜杠命令 /media（只读看板；user-actions.md"一个操作两个调用方"）──
+  // 数据面走与四工具**同一批** Host 方法（kernel.callHost，caller='command'），不另读账本、
+  // 不分叉实现。只读 list 级数据：asset{get} 会发 card_shown 曝光统计（M1-12 每卡恰 1 条，
+  // 按 runId/assetId 对账）——看板读取不算卡片曝光，所以不碰 get（许可/交付明细让 agent
+  // 走工具面取）。ctx.commands 缺席 ⇒ 响亮跳过（不假注册）；重名注册失败也只记日志不打死 bundle。
+  if (ctx.commands) {
+    const fmtTs = (ts) => (Number.isFinite(Number(ts)) ? new Date(Number(ts)).toLocaleString('sv-SE') : '未知');
+    const shortId = (v) => (typeof v === 'string' && v.length > 18 ? `${v.slice(0, 18)}…` : (v ?? 'null'));
+    ctx.effect(() => {
+      try {
+        return ctx.commands.register({
+          name: 'media',
+          description: '媒体台账看板（只读）：队列/资产/服务/模型一览',
+          handler: async (invocation) => {
+            try {
+              const section = String(invocation?.rawInput || '').trim().toLowerCase();
+              const sections = ['', 'all', 'queue', 'assets', 'services', 'models'];
+              if (!sections.includes(section)) return { kind: 'error', text: `/media 用法：/media（全部）| /media queue | /media assets | /media services | /media models（收到：${section || '(空)'}）` };
+              const want = (s) => !section || section === 'all' || section === s;
+              const lines = [`媒体台账看板 · ${fmtTs(Date.now())} · 只读`];
+              if (want('queue')) {
+                const j = await kernel.callHost('job', { action: 'list' }, 'command', null);
+                const jobs = Array.isArray(j?.jobs) ? j.jobs : [];
+                lines.push(`【队列】${jobs.length} 个 run${j?.truncated ? '（列表被截断）' : ''}`);
+                for (const r of jobs) lines.push(`  · ${r.runId ?? '未知'}  state=${r.state ?? '未知'}  provider=${r.provider ?? '未知'}  externalId=${shortId(r.externalId)}  更新于 ${fmtTs(r.updatedAt)}`);
+                if (!jobs.length) lines.push('  （暂无 run）');
+              }
+              if (want('assets')) {
+                const a = await kernel.callHost('asset', { action: 'list' }, 'command', null);
+                const ids = Array.isArray(a?.assetIds) ? a.assetIds : [];
+                lines.push(`【资产】${a?.total ?? '未知'} 条（许可/交付明细请让 agent 跑 media_asset{get}）`);
+                for (const id of ids) lines.push(`  · ${id}`);
+                if (!ids.length) lines.push('  （暂无资产）');
+              }
+              if (want('services')) {
+                const s = await kernel.callHost('service', { action: 'list' }, 'command', null);
+                const rows = Array.isArray(s?.services) ? s.services : [];
+                lines.push(`【服务】${rows.length} 个`);
+                for (const r of rows) lines.push(`  · ${r.id ?? '未知'}  running=${r.running}  endpoint=${r.endpoint ?? '未登记'}  observationOnly=${r.observationOnly}`);
+                if (!rows.length) lines.push('  （暂无登记服务）');
+              }
+              if (want('models')) {
+                const m = await kernel.callHost('service', { action: 'models' }, 'command', null);
+                const rows = Array.isArray(m?.models) ? m.models : [];
+                lines.push(`【模型】${rows.length} 条${m?.note ? `（${m.note}）` : ''}`);
+                for (const r of rows) lines.push(`  · ${r.model ?? '未知'}  present=${r.present}  bytes=${r.bytes ?? '未知'}  sha256=${shortId(r.sha256)}`);
+                if (!rows.length) lines.push('  （登记表为空：未探测就是未探测）');
+              }
+              return { kind: 'success', text: lines.join('\n') };
+            } catch (e) {
+              return { kind: 'error', text: `媒体看板读取失败：${e?.code ? `${e.code}: ` : ''}${e?.message || e}` };
+            }
+          },
+        });
+      } catch (e) {
+        log('warn', `/media 命令注册失败：${e?.message || e}（看板不可用，其余工具面不受影响）`);
+        return undefined;
+      }
+    }, 'media:commands.register(media)');
+  } else {
+    log('warn', 'ctx.commands 缺席 ⇒ /media 看板未注册（明说跳过，不假注册）');
+  }
+
   // ── ④ 系统提示词慢变段（能力协商结果；注册表空必须明说空）─────────────
   ctx.systemPrompt.section({
     name: 'media-core',
