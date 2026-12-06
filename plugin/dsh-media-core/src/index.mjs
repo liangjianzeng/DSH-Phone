@@ -345,41 +345,6 @@ export async function apply(ctx, config = {}) {
     diag.provideError = String(e?.stack || e);
     log('warn', `mediaRemoteHost 注册失败：${diag.provideError}`);
   }
-  // 诊断 round2：mediaRemoteHost 在 props/get/原型描述符三处的实际状态。
-  try {
-    const prop = ctx.reflect.props?.['mediaRemoteHost'];
-    diag.propEntry = prop ? { type: prop.type } : null;
-    let got;
-    try { got = ctx.get('mediaRemoteHost'); } catch (e) { diag.getError = String(e?.message || e); }
-    diag.getReturnsSelf = got === mediaRemoteHost;
-    diag.getNamespace = got?.typertRemote?.namespace ?? null;
-    diag.protoHasDescriptor = !!Object.getOwnPropertyDescriptor(Object.getPrototypeOf(mediaRemoteHost), '@deepseek-ai/dsh-typert-protocol/remote-methods')?.value;
-  } catch (e) {
-    diag.diagError = String(e?.message || e);
-  }
-  // 发现扫描（与 gateway collectSrcClaims 同构）：扫 ctx.reflect.props，找 typertRemote
-  // 绑定＋原型描述符的服务——验证 mediaRemoteHost 在 gateway 视角可见、端点可被认领。
-  try {
-    for (const [serviceKey, definition] of Object.entries(ctx.reflect.props ?? {})) {
-      if (definition?.type !== 'service') continue;
-      let receiver;
-      try { receiver = ctx.get(serviceKey); } catch { continue; }
-      if (!receiver || typeof receiver !== 'object') continue;
-      const binding = receiver.typertRemote;
-      if (!binding || typeof binding.namespace !== 'string') continue;
-      let proto = Object.getPrototypeOf(receiver);
-      while (proto && proto !== Object.prototype) {
-        const d = Object.getOwnPropertyDescriptor(proto, '@deepseek-ai/dsh-typert-protocol/remote-methods');
-        if (d?.value) {
-          for (const m of d.value.methods ?? []) diag.discovered.push(`${binding.namespace}/${m.exportName ?? m.method}@${serviceKey}`);
-          break;
-        }
-        proto = Object.getPrototypeOf(proto);
-      }
-    }
-  } catch (e) {
-    diag.discovered.push(`SCAN_ERROR: ${String(e)}`);
-  }
   // 自测：直接调 remote 方法体（kernel 通道），验证存储/账本可达。
   try {
     const out = await mediaRemoteHost.job({ action: 'list' });
@@ -388,6 +353,39 @@ export async function apply(ctx, config = {}) {
     diag.selfTestError = String(e?.message || e);
   }
   try { fs.writeFileSync('/tmp/media-core-diag.json', JSON.stringify(diag, null, 1)); } catch { /* 诊断绝不影响主流程 */ }
+  // 诊断 round3（2026-12-06）：发现扫描挪到 setTimeout(0)——fiber.effect 延迟提交，
+  // apply 同步期间 ctx.get('mediaRemoteHost') 尚不可达（probe-effect 实证），
+  // 上一轮扫描因此误报 0 端点。gateway collectSrcClaims 是懒加载（首次 RPC 才扫），
+  // 那时 provide 早已提交，真实发现不受影响；此处扫描只为下次重启后核对 gateway 视角。
+  setTimeout(() => {
+    try {
+      const prop = ctx.reflect.props?.['mediaRemoteHost'];
+      diag.propEntry = prop ? { type: prop.type } : null;
+      let got;
+      try { got = ctx.get('mediaRemoteHost'); } catch (e) { diag.getError = String(e?.message || e); }
+      diag.getReturnsSelf = got === mediaRemoteHost;
+      diag.getNamespace = got?.typertRemote?.namespace ?? null;
+      diag.protoHasDescriptor = !!Object.getOwnPropertyDescriptor(Object.getPrototypeOf(mediaRemoteHost), '@deepseek-ai/dsh-typert-protocol/remote-methods')?.value;
+      for (const [serviceKey, definition] of Object.entries(ctx.reflect.props ?? {})) {
+        if (definition?.type !== 'service') continue;
+        let receiver;
+        try { receiver = ctx.get(serviceKey); } catch { continue; }
+        if (!receiver || typeof receiver !== 'object') continue;
+        const binding = receiver.typertRemote;
+        if (!binding || typeof binding.namespace !== 'string') continue;
+        let proto = Object.getPrototypeOf(receiver);
+        while (proto && proto !== Object.prototype) {
+          const d = Object.getOwnPropertyDescriptor(proto, '@deepseek-ai/dsh-typert-protocol/remote-methods');
+          if (d?.value) {
+            for (const m of d.value.methods ?? []) diag.discovered.push(`${binding.namespace}/${m.exportName ?? m.method}@${serviceKey}`);
+            break;
+          }
+          proto = Object.getPrototypeOf(proto);
+        }
+      }
+      fs.writeFileSync('/tmp/media-core-diag.json', JSON.stringify(diag, null, 1));
+    } catch { /* 诊断绝不影响主流程 */ }
+  }, 0);
 
   // ── ④ 系统提示词慢变段（能力协商结果；注册表空必须明说空）─────────────
   ctx.systemPrompt.section({
