@@ -345,6 +345,18 @@ export async function apply(ctx, config = {}) {
     diag.provideError = String(e?.stack || e);
     log('warn', `mediaRemoteHost 注册失败：${diag.provideError}`);
   }
+  // 诊断 round2：mediaRemoteHost 在 props/get/原型描述符三处的实际状态。
+  try {
+    const prop = ctx.reflect.props?.['mediaRemoteHost'];
+    diag.propEntry = prop ? { type: prop.type } : null;
+    let got;
+    try { got = ctx.get('mediaRemoteHost'); } catch (e) { diag.getError = String(e?.message || e); }
+    diag.getReturnsSelf = got === mediaRemoteHost;
+    diag.getNamespace = got?.typertRemote?.namespace ?? null;
+    diag.protoHasDescriptor = !!Object.getOwnPropertyDescriptor(Object.getPrototypeOf(mediaRemoteHost), '@deepseek-ai/dsh-typert-protocol/remote-methods')?.value;
+  } catch (e) {
+    diag.diagError = String(e?.message || e);
+  }
   // 发现扫描（与 gateway collectSrcClaims 同构）：扫 ctx.reflect.props，找 typertRemote
   // 绑定＋原型描述符的服务——验证 mediaRemoteHost 在 gateway 视角可见、端点可被认领。
   try {

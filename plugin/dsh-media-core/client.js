@@ -651,17 +651,17 @@ window.__ModuleLoader__.load({
         const remote = safeGet(ctx, 'remote');
         if (!remote) console.warn('[media-panel] ctx.remote 缺席（inject 门控本应挡住这种情况）');
 
-        // 面板数据缝挂载（与 Host 侧 index.mjs ③c 的 SRC 注册同源）：客户端用
-        // ctx.remote.$mount 挂 'media' 命名空间的描述符组。strict identity codec：
-        // wire JSON 直通，宿主方法自带 BAD_SPEC 校验兜底（client $mount 强制
-        // strict codec，src-json 会被 requireStrictInputs 拒）。$mount 异步：
-        // fetchList 先 await 挂载 promise，避免首取撞未挂完的竞态；remote 已有
-        // media（判据注入/重复激活）⇒ 不重复挂；挂载失败 ⇒ 保持"未知"降级，
-        // 不抛错不编数。描述符与宿主 SRC 合成（方法形参名＝wire 字段名）逐字对齐。
-        let mediaMounted = null;
-        if (remote && typeof remote === 'object' && typeof remote.$mount === 'function' && !(REMOTE_NS in remote)) {
+        // 官方模式（dsh-client-remote-connection 同款）：$mount 挂命名空间 →
+        // ctx.inject(['remote.media'], cb) 拿 RemoteNamespaceService 实例。
+        // 旧版用 reflect.get('remote.media') 查询——cordis 的命名空间服务是
+        // RemoteNamespaceService（extends Service），构造时 super(ctx,'remote.media')
+        // 注册；但 reflect.get 对**未声明 inject 的服务**返回 undefined（cordis
+        // 纪律：未 inject 不许直接访问），所以永远拿不到 ⇒ 面板永远空。
+        // inject callback 的 scope.remote.media 才是官方取数路径。
+        let mediaRemote = null;
+        if (remote && typeof remote === 'object' && typeof remote.$mount === 'function') {
           const strictJson = () => ({ mode: 'strict', typeSymbol: 'media-panel-json', create: () => ({ parse: (v) => v }) });
-          mediaMounted = Promise.resolve(remote.$mount({
+          void Promise.resolve(remote.$mount({
             package: PLUGIN_ID,
             descriptors: REMOTE_METHODS.map((m) => ({
               id: `${PLUGIN_ID}:media/${m}`,
@@ -674,31 +674,24 @@ window.__ModuleLoader__.load({
             })),
           })).then(() => {
             console.info('[media-panel] remote[media] 挂载完成');
-          }).catch((e) => { mediaMounted = null; console.warn('[media-panel] $mount 失败:', e); });
+            // $mount 完成后命名空间服务已注册，inject 才能拿到。
+            ctx.inject([`remote.${REMOTE_NS}`], (scope) => {
+              mediaRemote = scope.remote && scope.remote[REMOTE_NS] ? scope.remote[REMOTE_NS] : null;
+              if (mediaRemote) console.info('[media-panel] remote.media 命名空间已注入');
+              else console.warn('[media-panel] inject 后 remote.media 仍缺席');
+            });
+          }).catch((e) => { console.warn('[media-panel] $mount 失败:', e); });
         }
-        // 命名空间服务键＝`remote.media`（RemoteNamespaceService extends Service，
-        // 构造时 super(ctx, 'remote.media') ⇒ cordis 自动 reflect.provide）。
-        // $mount 完成后 reflect.get('remote.media') 即可拿到带 job/asset/service
-        // 方法的实例。旧版用 `REMOTE_NS in remote` 检查——永远 false（服务键不是
-        // remote 的属性），导致 fetchList 每次走"缺席"分支、面板永远空。
-        const getMediaRemote = () => {
-          try {
-            if (ctx && ctx.reflect && typeof ctx.reflect.get === 'function') {
-              const ns = ctx.reflect.get(`remote.${REMOTE_NS}`, false);
-              if (ns && typeof ns === 'object') return ns;
-            }
-          } catch { /* 查询失败＝服务不在 */ }
-          return null;
-        };
 
-        // 取数封装：只走 remote['media'] 的 job/asset/service（与 kernel.callHost
-        // 同批 Host 方法，不直连 storageDomain/ctx.jobs）。任何失败（命名空间缺席/
-        // 方法缺席/抛错）→ null（UI 显"未知"），不编数。
+        // 取数封装：只走 remote.media 命名空间的 job/asset/service（与 kernel.callHost
+        // 同批 Host 方法，不直连 storageDomain/ctx.jobs）。mediaRemote 由 $mount
+        // 后的 ctx.inject 赋值（官方路径）；缺席/方法缺席/抛错 → 上抛原因，
+        // 外壳渲染进面板，不编数。
         async function fetchList(method, args) {
-          if (mediaMounted) await mediaMounted;
-          const mediaRemote = getMediaRemote();
+          // 等 inject 完成（mediaRemote 赋值）；最多等 2s，超时按缺席处理。
+          for (let i = 0; i < 40 && !mediaRemote; i++) await new Promise((r) => setTimeout(r, 50));
           if (!mediaRemote || typeof mediaRemote[method] !== 'function') {
-            const reason = mediaRemote ? `方法 ${method} 缺席` : 'remote[media] 命名空间缺席——挂载失败或已撤';
+            const reason = mediaRemote ? `方法 ${method} 缺席` : 'remote.media 命名空间缺席——挂载或注入失败';
             console.warn(`[media-panel] fetch ${method}: ${reason}`);
             throw new Error(reason);
           }
