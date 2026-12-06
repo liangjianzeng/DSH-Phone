@@ -13,7 +13,13 @@
       name: '@local/dsh-media-core'
       config:
         # provider 白名单（包名数组）。空数组＝只注册工具面，不接任何后端。
-        providers: []
+        # 条目两种形状：裸字符串＝无 opts（工厂须零参可构造）；{spec, opts}＝带工厂参数
+        # （music 的 baseUrl 必给）。opts.baseUrl 的 origin 同时进 egress allowlist
+        # （src/index.mjs 派生，requireAllowlist fail-closed：未登记 origin 一律 EGRESS_DENIED）。
+        providers:
+          - spec: '@local/dsh-media-core/providers/music/provider'
+            opts:
+              baseUrl: 'http://127.0.0.1:8900'   # DGX ACE-Step 原生服务（release_task/query_result/v1/audio）
         # fleet 台账里被标 observationOnly 的服务：只读，任何破坏性调用一律 EGRESS_DENIED。
         observationOnlyServices: []
         quota:

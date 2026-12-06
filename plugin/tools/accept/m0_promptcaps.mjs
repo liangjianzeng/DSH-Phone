@@ -364,6 +364,16 @@ async function regenerateCapsManifest() {
     ],
     provenance: { files: fileProvenance(CAPS_SOURCE_FILES) },
   };
+  // skills 段保留（真 harness bug 修复，lead 2026-12-06）：skills 是 m0_core --case skill 的
+  // 对账对象（"目录里悄悄少一份剧本"的判红依据），但本生成器只现算三态数组——若旧文件里有
+  // skills 段而这里不带上，--update-caps 一次就把它静默冲掉。三态数组与 skills 段互不串味
+  // （m0_core 明令 skill 条目不得混进 required/absent/optional），所以原样 carry over。
+  try {
+    if (fs.existsSync(CAPS_FILE)) {
+      const prev = JSON.parse(fs.readFileSync(CAPS_FILE, 'utf8'));
+      if (Array.isArray(prev.skills) && prev.skills.length >= 1) payload.skills = prev.skills;
+    }
+  } catch { /* 旧文件坏了不拦再生；skills 缺失由 m0_core --case skill 判红兜底 */ }
   fs.mkdirSync(path.dirname(CAPS_FILE), { recursive: true });
   fs.writeFileSync(CAPS_FILE, JSON.stringify(payload, null, 2) + '\n');
   process.stdout.write(`caps manifest written: ${CAPS_FILE}\n`);

@@ -22,6 +22,8 @@ import path from 'node:path';
 
 import { createMediaKernel } from './core/kernel.mjs';
 import { createRefDeleteChannel } from './core/ref_delete.mjs';
+import { createWorkerChannel } from './worker/channel.mjs';
+import { EgressGate } from './worker/egress.mjs';
 import { computeRange } from './web-range.mjs';
 // 四工具的**声明与 schema 从工具线 import**（§1 单向依赖：core 只注册与消费，不是定义的家）。
 import { toolDefinitions as TOOL_DEFS_FROM_LANE, APPROVAL_ACTIONS } from './tools/index.mjs';
@@ -86,6 +88,37 @@ export async function apply(ctx, config = {}) {
   const ledgers = createLedgers({ domains, clock: () => Date.now(), log, telemetry: config.telemetry?.enabled === true });
   const home = resolveHome(ctx, config, log);
 
+  // ── 出网唯一出口（M0-07 接线，lead 2026-12-06 裁）────────────────────────
+  // 设计文档 :54 说的 `lib/egress.js` 落地为 `src/worker/egress.mjs`（EgressGate 规则表）
+  // ＋ `src/worker/channel.mjs`（worker 子进程通道）。kernel.egress 消费的是 channel 返回面
+  // （http/download/sseOpen/cancel/authAcquire 同形），未注入 ⇒ makeProviderCtx 一律
+  // EGRESS_DENIED（不 fallback 裸 fetch）。allowlist 从 config.providers 白名单的 opts.baseUrl
+  // 派生（单一事实源：白名单加载哪个 provider，就只放行哪个 origin；requireAllowlist=true
+  // fail-closed，未登记 origin 一律拒）。worker 通道懒起（首次请求才 spawn），创建零开销。
+  const egressAllowlist = (() => {
+    const out = [];
+    for (const entry of config.providers || []) {
+      const opts = typeof entry === 'string' ? {} : (entry?.opts ?? {});
+      const base = typeof opts.baseUrl === 'string' ? opts.baseUrl : null;
+      if (!base) continue;
+      try {
+        const origin = new URL(base).origin;
+        if (!out.some((a) => a.origin === origin)) out.push({ origin, enabled: true });
+      } catch { /* baseUrl 形状不合由工厂自己响亮拒，这里只收合法的 origin */ }
+    }
+    return out;
+  })();
+  const egressAudit = (e) => {
+    // 审计落 $DSH_HOME/media/temp（home.temp 已建）；写失败只记日志，绝不影响放行结论
+    try { fs.appendFileSync(path.join(home.temp, 'egress-audit.ndjson'), JSON.stringify(e) + '\n'); } catch { /* 落盘失败不改业务结论 */ }
+  };
+  const egressGate = new EgressGate({ allowlist: egressAllowlist, requireAllowlist: true, audit: egressAudit });
+  const workerChannel = createWorkerChannel({
+    home, tempDir: home.temp, noNet: config.noNet === true,
+    egress: egressGate, audit: egressAudit,
+    logSink: logSink ? { write: (level, text) => logSink[level]?.(`media-core: ${text}`) } : null,
+  });
+
   // ── 内核（闸门/状态机/租约/配额/准入的真身都在 src/core/**）───────────
   const kernel = createMediaKernel({
     home, domains, log,
@@ -110,6 +143,10 @@ export async function apply(ctx, config = {}) {
     refDelete: createRefDeleteChannel({ servicesTable: () => kernel.store.servicesTable().entries() }).deleteRefFile,
   });
   KERNELS.set(ctx, kernel);
+  // egress 注入必须在 kernel 创建之后（makeProviderCtx 读 kernel.egress?.http）；
+  // dispose 经 ctx.effect 在插件卸载时收通道（worker 子进程随进程退出兜底，LIVE_REAPERS）。
+  kernel.egress = workerChannel;
+  ctx.effect(() => () => workerChannel.dispose('plugin-dispose'), 'media:egress-channel');
 
   // ── ② ctx.jobs controller（实测写法：经 ctx.jobs、裸 disposer、插件级 scope）──
   ctx.effect(() => ctx.jobs.attachController(kernel.config.jobs.controllerName || 'media-core'), 'media:jobs-controller');
@@ -166,55 +203,64 @@ export async function apply(ctx, config = {}) {
   // ② 显式 `config.requireProviders:true`（部署上要求"没有 provider 就别起"）。
   const wantProviders = (config.providers || []).length > 0;
   kernel.bootIssues = [];
+  // stage='apply'（白名单还在加载）⇒ 注册表空是**加载中的正常态**，只记 info 不抛、不记 issue；
+  // stage='providers-loaded'（加载落地）⇒ 空才是真体检对象，按上面两种情形判。
   const assertRegistryBooted = (stage) => {
+  const loading = stage === 'apply';
   if (!kernel.providers.size) {
     const reason = 'NO_PROVIDER：provider 注册表为空，media_generate 一律拒绝（不内置兜底后端、不偷换后端）';
+    if (loading) {
+      log('info', `media-core boot(apply)：白名单加载中，注册表暂空——加载落地后再体检（providers-loaded）`);
+      return;
+    }
     const issue = { code: 'DEPENDENCY_MISSING', reason, configProviders: config.providers || [], stage };
-    // 体检会跑两次（apply 同步期 + 白名单异步加载之后）⇒ 只记一条，别把"一个配置错误"记成两条
+    // 体检可能跑多次 ⇒ 只记一条，别把"一个配置错误"记成两条
     if (!kernel.bootIssues.some((x) => x.reason === reason)) kernel.bootIssues.push(issue);
     log('error', `media-core boot：${issue.reason}（config.providers=${JSON.stringify(issue.configProviders)}）`);
     if (wantProviders || config.requireProviders === true) {
-      throw new Error(`${issue.code}: ${issue.reason}${wantProviders ? '；但 config.providers 明确配了 ' + issue.configProviders.join('/') + ' ⇒ 配置错误，拒绝启动' : ''}`);
+      // 抛出必须传到 apply 的 await（见 loadProviders）：apply 是 async，throw ⇒ reject ⇒
+      // cordis 记插件启动失败——"配了却全挂＝拒绝启动"才不是嘴硬。
+      throw new Error(`${issue.code}: ${issue.reason}${wantProviders ? `；但 config.providers 明确配了 ${JSON.stringify(issue.configProviders)} ⇒ 配置错误，拒绝启动` : ''}`);
     }
     log('warn', `media-core boot(${stage})：注册表空但 config.providers 也为空 ⇒ 继续启动，工具面照常注册，generate 会明确拒绝（明说空、不换后端）`);
   }
   };
 
-  // ── provider 白名单加载（core 主动 import；失败只记日志，注册表保持空）──
+  // ── provider 白名单加载（core 主动 import；单条目失败只记日志，注册表保持不含它）──
   // 白名单条目两种形状：
   //   · 字符串 ＝ 裸模块路径（无 opts；工厂必须能零参构造，如 comfyui 自带默认 baseUrl）
   //   · `{ spec|module, opts }` ＝ 模块路径 + 工厂 opts（如 music 的 `{ baseUrl }`）
   // 工厂解析只认 `createProvider ?? createCloudProvider ?? default` 三个名字（各 provider 模块
   // 以 `createProvider` 别名导出自己的工厂）；解析不到工厂**响亮拒**该条目，绝不把 undefined
   // 塞进 registerProvider（那会抛 provider_shape，被 catch 吞成"注册表静默保持空"）。
-  ctx.effect(() => {
-    let dead = false;
-    (async () => {
-      for (const entry of config.providers || []) {
-        const spec = typeof entry === 'string' ? entry : (entry?.spec ?? entry?.module ?? null);
-        const opts = typeof entry === 'string' ? {} : (entry?.opts ?? {});
-        if (!spec) {
-          log('warn', `provider 白名单条目缺 spec/module：${JSON.stringify(entry)}（跳过，绝不换后端顶上）`);
+  // apply 内 await 本 Promise：① 本地 import() 毫秒级，不拖启动；② 白名单非空却全挂时
+  // assertRegistryBooted('providers-loaded') 的 throw 经 await 传进 apply ⇒ cordis 记启动失败
+  // （此前 IIFE 的 .catch 把那个 throw 吞成 warn，"拒绝启动"只是嘴硬）。
+  const loadProviders = (async () => {
+    for (const entry of config.providers || []) {
+      const spec = typeof entry === 'string' ? entry : (entry?.spec ?? entry?.module ?? null);
+      const opts = typeof entry === 'string' ? {} : (entry?.opts ?? {});
+      if (!spec) {
+        log('warn', `provider 白名单条目缺 spec/module：${JSON.stringify(entry)}（跳过，绝不换后端顶上）`);
+        continue;
+      }
+      try {
+        const mod = await import(spec);
+        const factory = mod.createProvider ?? mod.createCloudProvider ?? mod.default;
+        if (typeof factory !== 'function') {
+          log('warn', `provider ${spec} 没解析到工厂（找过 createProvider/createCloudProvider/default）：该模块须以 createProvider 别名导出工厂（跳过，绝不静默）`);
           continue;
         }
-        try {
-          const mod = await import(spec);
-          const factory = mod.createProvider ?? mod.createCloudProvider ?? mod.default;
-          if (typeof factory !== 'function') {
-            log('warn', `provider ${spec} 没解析到工厂（找过 createProvider/createCloudProvider/default）：该模块须以 createProvider 别名导出工厂（跳过，绝不静默）`);
-            continue;
-          }
-          const provider = factory(opts);
-          kernel.registerProvider(provider);
-        } catch (e) {
-          log('warn', `provider ${spec} 加载失败：${e?.message || e}（注册表保持不含它，绝不换后端顶上）`);
-        }
+        const provider = factory(opts);
+        kernel.registerProvider(provider);
+      } catch (e) {
+        log('warn', `provider ${spec} 加载失败：${e?.message || e}（注册表保持不含它，绝不换后端顶上）`);
       }
-      // 白名单加载**跑完之后**再体检：否则异步 import 还没落地就误判成"注册表空"
-      assertRegistryBooted('providers-loaded');
-    })().catch((e) => log('warn', `provider 加载异常：${e?.message || e}`));
-    return () => { dead = true; void dead; };
-  }, 'media:providers');
+    }
+    // 白名单加载**跑完之后**再体检：否则异步 import 还没落地就误判成"注册表空"
+    assertRegistryBooted('providers-loaded');
+  })();
+  await loadProviders;
   assertRegistryBooted('apply');
 
   // ── boot reconcile（未知态 → orphan_suspect，保留 externalId/endpoint/refPaths）──

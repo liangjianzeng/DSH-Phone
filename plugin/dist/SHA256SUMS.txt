@@ -1,2 +1,2 @@
-160a3f556b2327298615a80fa56146a8f18903c929d25e7e443ef0a6fe483d9a  dsh-media-core-0.0.0.tar.gz
+8bf2ce0eb25ebed110ecbe4dbd87f33b03c531ef06462b35c3f552e8519051c7  dsh-media-core-0.0.0.tar.gz
 2a00f1f40a6fc14ba669df0d3b191b5ccf1f2cb3c15474b7346bcc3e2ea95e5c  dsh-skill-media-studio-0.0.0.tar.gz
