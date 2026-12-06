@@ -1,0 +1,37 @@
+{
+  "name": "@local/dsh-usage-stats",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "历史 API 消耗统计图表页：聚合 ~/.dsh/sessions 持久会话日志的 token usage，按 年/月/日 × 模型 × 项目 呈现堆叠图、汇总卡片与会话下钻。",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "package.json",
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/en.json",
+    "locale/zh.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  }
+}

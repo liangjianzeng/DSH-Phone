@@ -1,0 +1,11 @@
+- insert:
+    - id: usage-stats
+      name: '@local/dsh-usage-stats'
+      config:
+        # 会话日志根目录；null = ~/.dsh/sessions
+        sessionsDir: null
+        # 聚合结果缓存过期（毫秒）。过期后下一次请求触发重扫；
+        # 单文件按 mtime+size 增量复用，重扫只解析有变化的日志。
+        cacheTtlMs: 60000
+        # 单个日志文件超过该大小（字节）不再参与增量缓存，每次直接重解析。
+        maxIncrementalBytes: 67108864

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Usage statistics",
+    "description": "Aggregates token usage (input/output/cache-read) from every durable session log under ~/.dsh/sessions into a sidebar chart page: stacked trends by year/month/day, grouped by model or project, with multi-select filters, summary cards, bucket drill-down, and a top-sessions table. Read-only aggregation; logs carry token counts only, not money."
+  }
+}
