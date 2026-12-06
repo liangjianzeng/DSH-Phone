@@ -230,7 +230,7 @@ export function createMediaKernel(opts = {}) {
       const measuredResolved = measured || {};
       const providerNameResolved = providerName ?? run?.provider ?? bits?.provider ?? null;
       const compliance = complianceResolver
-        ? complianceResolver({ spec, run, providerName: providerNameResolved, capability }) || {}
+        ? complianceResolver({ spec, run, providerName: providerNameResolved, capability, bits }) || {}
         : { consent: null };
       return assembleAssetManifest({
         spec, bits, run, measured: measuredResolved || {}, notes: measuredResolved?.notes || [],

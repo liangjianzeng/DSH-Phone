@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createMediaKernel } from './core/kernel.mjs';
+import { LICENSE_ENUM } from './core/manifest.mjs';
 import { createRefDeleteChannel } from './core/ref_delete.mjs';
 import { createWorkerChannel } from './worker/channel.mjs';
 import { EgressGate } from './worker/egress.mjs';
@@ -126,9 +127,13 @@ export async function apply(ctx, config = {}) {
   //   · scope       —— store/render（生成物落库与渲染）
   //   · evidenceRef —— 指向票账本（kernel.tickets，票面含 spec/provider/estimate，可追溯）
   //   · aiLabel     —— 恒 true（AI 生成物必须标注，这不是裁量）
-  //   · license*    —— 'unknown'：许可模型/Usage 未实测不填占位（枚举合法值，honest 不编）
+  //   · license*    —— 许可事实来自部署面 config.models[].licenseUsage（人工核过权重许可后登记，
+  //                     按 bits.lineage.modelSha 对表取值）；config 没登记 ⇒ 'unknown'（枚举合法值，
+  //                     honest 不编；publish 闸门对 unknown/missing 一律拒，这是 Q11 的设计行为）。
   // 票没批/账本没接 ⇒ 响亮 throw（fail-closed，不替用户签授权、不静默出空 compliance）。
-  const complianceResolver = ({ run } = {}) => {
+  // sha256 → 许可事实（seed 循环同批构建；只收 LICENSE_ENUM 合法值，非法值响亮 warn 后按未登记处理）
+  const licenseBySha = new Map();
+  const complianceResolver = ({ run, bits } = {}) => {
     // 票批没批以账本为准：consume() 只对批过的票设置 consumedAt（拒批的票走不到这）。
     // 没有票 id / 票没被消费 ⇒ 授权没发生 ⇒ 响亮拒（fail-closed，不替用户签授权）。
     // 票 id 由工具线放在 run 块里（tools/index.mjs assemble 调用的 run.ticketId）。
@@ -137,9 +142,14 @@ export async function apply(ctx, config = {}) {
     if (!rec || rec.consumedAt == null) {
       throw new Error(`CONSENT_MISSING: complianceResolver 拿不到已消费的确认票（ticketId=${ticketId ?? '无'}）⇒ 授权未发生，拒绝出合规块`);
     }
+    const modelSha = bits?.lineage?.modelSha ?? null;
+    const lic = modelSha ? licenseBySha.get(modelSha) ?? null : null;
     return {
       aiLabel: true, watermark: false,
-      licenseModel: 'unknown', licenseUsage: 'unknown', music: [],   // 未实测许可＝unknown（枚举合法值，honest 不填占位）
+      licenseModel: lic ? lic.licenseUsage : 'unknown',
+      licenseUsage: lic ? lic.licenseUsage : 'unknown',
+      licenseEvidence: lic ? { source: lic.licenseSource ?? 'config.models', modelSha } : null,
+      music: [],   // 未实测许可＝unknown（枚举合法值，honest 不填占位）
       consent: {
         granted: true, scope: ['store', 'render'],
         evidenceRef: `ticket:${rec.id}`,
@@ -283,9 +293,9 @@ export async function apply(ctx, config = {}) {
   const loadProviders = (async () => {
     // 模型登记（部署面 config.models）：persist 闸门④要求 lineage.modelSha 在 media_models 表里
     // （"禁拿缓存冒充"）。ACE-Step/ComfyUI 服务都不暴露权重 sha256 ⇒ 只能部署侧登记真实值。
-    // 行形状 {model, sha256:'sha256:<64hex>', bytes?, source?}；sha256 不合规就响亮拒该条
-    // （绝不拿占位词/夹具指纹冒充）。provider 白名单条目的 opts.modelSha 同步注入
-    // （cloud-provider 的取值次序第一优先 opts；music provider 同形支持）。
+    // 行形状 {model, sha256:'sha256:<64hex>', bytes?, source?, licenseUsage?, licenseSource?}；
+    // sha256 不合规就响亮拒该条（绝不拿占位词/夹具指纹冒充）。provider 白名单条目的 opts.modelSha
+    // 同步注入（cloud-provider 的取值次序第一优先 opts；music provider 同形支持）。
     const modelsCfg = Array.isArray(config.models) ? config.models : [];
     const SHA_RE = /^sha256:[0-9a-f]{64}$/;
     const badModels = [];
@@ -294,8 +304,20 @@ export async function apply(ctx, config = {}) {
       const sha = String(m?.sha256 ?? '');
       if (!m?.model || !SHA_RE.test(sha)) { badModels.push(m?.model ?? '(无名)'); continue; }
       shaByName.set(String(m.model), sha);
+      // 许可事实（可选）：只收 LICENSE_ENUM 合法值 ⇒ 进 licenseBySha 供 complianceResolver 按
+      // modelSha 对表取值；非法值响亮 warn 后按未登记处理（compliance 落 unknown，publish 会拒）。
+      const licUsage = m?.licenseUsage == null ? null : String(m.licenseUsage);
+      let lic = null;
+      if (licUsage != null) {
+        if (LICENSE_ENUM.includes(licUsage)) {
+          lic = { licenseUsage: licUsage, licenseSource: m?.licenseSource == null ? null : String(m.licenseSource) };
+          licenseBySha.set(sha, lic);
+        } else {
+          log('warn', `config.models[${m.model}] licenseUsage=${licUsage} 不在枚举 ${LICENSE_ENUM.join('|')} ⇒ 忽略（compliance 落 unknown）`);
+        }
+      }
       try {
-        await kernel.seedModels([{ model: String(m.model), sha256: sha, bytes: Number.isFinite(Number(m.bytes)) ? Number(m.bytes) : null, source: m.source ? String(m.source) : 'config' }]);
+        await kernel.seedModels([{ model: String(m.model), sha256: sha, bytes: Number.isFinite(Number(m.bytes)) ? Number(m.bytes) : null, source: m.source ? String(m.source) : 'config', ...(lic ?? {}) }]);
       } catch (e) {
         log('warn', `模型登记 ${m.model} 失败：${e?.message || e}（persist④ 会对不上，响亮拒）`);
       }

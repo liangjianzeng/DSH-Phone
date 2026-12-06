@@ -30,6 +30,11 @@
             sha256: 'sha256:3f6e0797fad420a39bd33979eb6e840e30989e34a3794e843d23b60ec6e422d7'
             bytes: 4787825604
             source: 'local-disk-sha256sum'
+            # 许可事实（人工核过）：ACE-Step-1.5 权重目录带 MIT LICENSE（2026-12-06 读原文核实）。
+            # MIT 允许商用/再分发 ⇒ commercial-ok；complianceResolver 按 modelSha 对表取值，
+            # 没登记就落 unknown（publish 闸门拒，Q11 设计行为）。
+            licenseUsage: 'commercial-ok'
+            licenseSource: 'local-file:/mnt/models-ssd/musicgen-server/vendor/ACE-Step-1.5/LICENSE (MIT, verified 2026-12-06)'
         # fleet 台账里被标 observationOnly 的服务：只读，任何破坏性调用一律 EGRESS_DENIED。
         observationOnlyServices: []
         quota:
