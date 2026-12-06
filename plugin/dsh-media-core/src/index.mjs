@@ -329,27 +329,43 @@ export async function apply(ctx, config = {}) {
   } catch (e) {
     log('warn', `TypertRemoteService 不可达 ⇒ remote[media] 数据缝降级为裸 provide：${e?.message || e}`);
   }
-  // 方法体放在共享基类上，让 TypertRemoteService 路径与裸类路径都继承到。
-  // 修复（2026-12-07 用户截图实证）：旧版把 job/asset/service 只写在裸类
-  // MediaRemoteHostBase 上，TypertRemoteService 可达时 MediaRemoteHost extends
-  // TypertRemoteService（裸 cordis Service，无方法）⇒ gateway 沿原型链找不到
-  // 方法 ⇒ "Remote marker has no prototype method"（四个数据面板全报此错）。
-  class MediaRemoteMethods {
-    async job(args) { return this.kernel.callHost('job', args ?? {}, 'command', null); }
-    async asset(args) { return this.kernel.callHost('asset', args ?? {}, 'command', null); }
-    async service(args) { return this.kernel.callHost('service', args ?? {}, 'command', null); }
+  // 方法体集中在一个 mixin 上，用 Object.defineProperty 拷到子类 prototype，
+  // 让 TypertRemoteService 路径与裸类路径**都**在原型链上拿到 job/asset/service。
+  // 修复（2026-12-07 用户截图实证，两轮）：
+  //   第一轮：把方法放进 MediaRemoteHostBase，但 MediaRemoteHost extends 的是
+  //   TypertRemoteService（裸 cordis Service，无方法）⇒ 继承链里没有这些方法 ⇒
+  //   gateway 沿原型链找不到 ⇒ "Remote marker has no prototype method"。
+  //   第二轮（本修复）：mixin 显式拷到 MediaRemoteHost.prototype，两条路径都成立。
+  //   JS 单继承无法同时 extends 两个类，故用 mixin（Object.getPrototypeOf 遍历
+  //   原型链是 gateway methodParameterNames 的实际查找方式，mixin 后能找到）。
+  const MediaRemoteMethods = {
+    async job(args) { return this.kernel.callHost('job', args ?? {}, 'command', null); },
+    async asset(args) { return this.kernel.callHost('asset', args ?? {}, 'command', null); },
+    async service(args) { return this.kernel.callHost('service', args ?? {}, 'command', null); },
+  };
+  // 把 mixin 的方法定义到 target.prototype 上（跳过 constructor），返回 target
+  // 以便链式用于 class 表达式（const X = mixin(class {...})）。
+  function mixinRemoteMethods(target) {
+    for (const key of Object.keys(MediaRemoteMethods)) {
+      if (key === 'constructor') continue;
+      Object.defineProperty(target.prototype, key, {
+        configurable: true, writable: true, value: MediaRemoteMethods[key],
+      });
+    }
+    return target;
   }
   // 裸类路径（TypertRemoteService 不可达 / 验收模拟 ctx）：方法 + kernel 字段。
-  class MediaRemoteHostBase extends MediaRemoteMethods {
-    constructor(k) { super(); this.kernel = k; }
+  class MediaRemoteHostBase {
+    constructor(k) { this.kernel = k; }
   }
+  mixinRemoteMethods(MediaRemoteHostBase);
   // 有 TypertRemoteService ⇒ 继承（cordis Service 构造器注册 + bindTypertRemote），
-  // 同时继承 MediaRemoteMethods 拿到 job/asset/service（gateway source-mode 发现
-  // 要求方法在原型链上）。无 ⇒ 退回裸类 + 手动绑定（验收模拟 ctx 等场景）。
+  // 再 mixin 拿到 job/asset/service（gateway source-mode 发现要求方法在原型链上）。
+  // 无 ⇒ 退回裸类 + 手动绑定（验收模拟 ctx 等场景）。
   const MediaRemoteHost = TypertRemoteService
-    ? class extends TypertRemoteService {
+    ? mixinRemoteMethods(class extends TypertRemoteService {
         constructor(k) { super(ctx, 'mediaRemoteHost', { namespace: 'media' }); this.kernel = k; }
-      }
+      })
     : MediaRemoteHostBase;
   Object.defineProperty(MediaRemoteHost.prototype, '@deepseek-ai/dsh-typert-protocol/remote-methods', {
     configurable: true,
