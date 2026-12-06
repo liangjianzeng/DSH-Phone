@@ -181,14 +181,30 @@ export async function apply(ctx, config = {}) {
   };
 
   // ── provider 白名单加载（core 主动 import；失败只记日志，注册表保持空）──
+  // 白名单条目两种形状：
+  //   · 字符串 ＝ 裸模块路径（无 opts；工厂必须能零参构造，如 comfyui 自带默认 baseUrl）
+  //   · `{ spec|module, opts }` ＝ 模块路径 + 工厂 opts（如 music 的 `{ baseUrl }`）
+  // 工厂解析只认 `createProvider ?? createCloudProvider ?? default` 三个名字（各 provider 模块
+  // 以 `createProvider` 别名导出自己的工厂）；解析不到工厂**响亮拒**该条目，绝不把 undefined
+  // 塞进 registerProvider（那会抛 provider_shape，被 catch 吞成"注册表静默保持空"）。
   ctx.effect(() => {
     let dead = false;
     (async () => {
-      for (const spec of config.providers || []) {
+      for (const entry of config.providers || []) {
+        const spec = typeof entry === 'string' ? entry : (entry?.spec ?? entry?.module ?? null);
+        const opts = typeof entry === 'string' ? {} : (entry?.opts ?? {});
+        if (!spec) {
+          log('warn', `provider 白名单条目缺 spec/module：${JSON.stringify(entry)}（跳过，绝不换后端顶上）`);
+          continue;
+        }
         try {
           const mod = await import(spec);
           const factory = mod.createProvider ?? mod.createCloudProvider ?? mod.default;
-          const provider = typeof factory === 'function' ? (mod.createProvider ? factory({}) : factory()) : factory;
+          if (typeof factory !== 'function') {
+            log('warn', `provider ${spec} 没解析到工厂（找过 createProvider/createCloudProvider/default）：该模块须以 createProvider 别名导出工厂（跳过，绝不静默）`);
+            continue;
+          }
+          const provider = factory(opts);
           kernel.registerProvider(provider);
         } catch (e) {
           log('warn', `provider ${spec} 加载失败：${e?.message || e}（注册表保持不含它，绝不换后端顶上）`);

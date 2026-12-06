@@ -486,3 +486,7 @@ export function createMusicProvider(opts = {}) {
   };
   return provider;
 }
+
+// 加载器契约别名（src/index.mjs 的白名单加载只认 createProvider/createCloudProvider/default）。
+// 真工厂是 createMusicProvider；baseUrl 必须经白名单条目的 opts 传入（无默认值，缺了响亮拒）。
+export { createMusicProvider as createProvider };

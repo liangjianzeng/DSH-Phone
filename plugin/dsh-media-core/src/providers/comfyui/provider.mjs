@@ -1078,3 +1078,7 @@ function pngDims(bytes) {
 
 export { normalizePreview };
 export const ATTEST_RUN_FOR_REPLAY = ATTEST_RUNS;
+
+// 加载器契约别名（src/index.mjs 的白名单加载只认 createProvider/createCloudProvider/default）。
+// 真工厂是 createComfyuiProvider；baseUrl 有默认值（回环 :8188），白名单条目可不带 opts。
+export { createComfyuiProvider as createProvider };
