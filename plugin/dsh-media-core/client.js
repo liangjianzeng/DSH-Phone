@@ -46,6 +46,13 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
+    // hooks（2026-12-06 面板数据缝修复）：MediaTabBody 有状态外壳需要这四个。
+    // 生产走真 react（浏览器模块表）；验收 fakeReact 无 hooks ⇒ 回退保证组件
+    // 直调不炸（降级语义：初值＝props.data、effect 不跑、ref/callback 透传）。
+    const useState = React.useState || ((init) => [typeof init === 'function' ? init() : init, () => {}]);
+    const useEffect = React.useEffect || (() => {});
+    const useRef = React.useRef || ((init) => ({ current: init }));
+    const useCallback = React.useCallback || ((fn) => fn);
 
     // ── 常量（与 src/client/ui-manifest.mjs 同源；判据逐字对账）─────────────
     const PLUGIN_ID = '@local/dsh-media-core';
@@ -393,14 +400,35 @@ window.__ModuleLoader__.load({
 
     // ── 页签 body 总入口（sidebar.right.pane.tab 的 Component）──────────────
     // props.data 由 inject 工厂闭包提供（取数在 apply 世界；面板组件是纯渲染）。
+    // 有状态外壳（2026-12-06 面板数据缝修复）：生产路径 inject 只给 load 句柄，
+    // 本层挂载即拉取、数据到达后 setData 触发重渲染；刷新按钮同走 doLoad。
+    // 混合初始化：验收判据直接喂 props.data ⇒ 初值用之（不拉取、不改判据语义）；
+    // Studio 页（sections 路径）喂 data+refresh ⇒ 初值用之、refresh 让位外层。
     function MediaTabBody(props) {
       const panel = props && props.panel;
-      if (panel === TAB_QUEUE) return h(QueuePanel, props);
-      if (panel === TAB_ASSETS) return h(AssetPanel, props);
-      if (panel === TAB_SERVICES) return h(ServicesPanel, props);
-      if (panel === TAB_MODELS) return h(ModelsPanel, props);
+      const t = props && props.t;
+      const initial = props && props.data != null ? props.data : null;
+      const [data, setData] = useState(initial);
+      const loadRef = useRef(null);
+      const doLoad = useCallback(() => {
+        const load = loadRef.current;
+        if (typeof load !== 'function') return;
+        Promise.resolve(load())
+          .then((out) => setData(out && typeof out === 'object' ? out : null))
+          .catch(() => { /* 失败保持现值 → 未知，不编数 */ });
+      }, []);
+      useEffect(() => {
+        loadRef.current = props && typeof props.load === 'function' ? props.load : null;
+        doLoad();
+      }, [panel, doLoad]);
+      const refreshFn = props && typeof props.refresh === 'function' ? props.refresh : doLoad;
+      const merged = { ...props, data, refresh: refreshFn };
+      if (panel === TAB_QUEUE) return h(QueuePanel, merged);
+      if (panel === TAB_ASSETS) return h(AssetPanel, merged);
+      if (panel === TAB_SERVICES) return h(ServicesPanel, merged);
+      if (panel === TAB_MODELS) return h(ModelsPanel, merged);
       // 未知页签：不猜内容，出"未知"占位（不编数据）
-      return h('div', { style: PS.root }, h('div', { style: PS.empty }, unknownLabel(props && props.t)));
+      return h('div', { style: PS.root }, h('div', { style: PS.empty }, unknownLabel(t)));
     }
 
     // ── 页签 title（sidebar.right.pane.tab.title 的 Component，chip 文本）───
@@ -672,19 +700,12 @@ window.__ModuleLoader__.load({
         }
 
         // inject 工厂（slot 注册面的标准注入点，docs/subsystems/slots.md
-        // "Developer-provided injection"）：返回组件需要的数据与回调。
-        // 组件本体是纯渲染（props 驱动，判据可直接喂 props 对账字段）；
-        // 生产路径的数据经这里的闭包：初值 null → 先渲染"未知/暂无数据"，
-        // 首次拉取与刷新按钮到达后更新。M1-11 不承诺推送式刷新（无 store 依赖，
-        // 浏览器模块表只供 react）；父级重渲染（切页签/展开右栏）即取最新快照。
+        // "Developer-provided injection"）：只给 load 句柄；取数与重渲染由
+        // MediaTabBody 有状态外壳负责（挂载即拉、数据到达 setData 重渲染、
+        // 刷新按钮走 doLoad）。旧实现的闭包 refresh() 只改 state.data、无
+        // 重渲染触发 ⇒ 数据永远到不了 UI（2026-12-06 修复的根因之一）。
         function panelInject(panel) {
-          const load = makeLoader(panel);
-          const state = { data: null };
-          const refresh = () => {
-            load().then((out) => { state.data = out; }).catch(() => { /* 失败保持 null → 未知 */ });
-          };
-          refresh();
-          return { panel, refresh, get data() { return state.data; } };
+          return { panel, load: makeLoader(panel) };
         }
 
         // ④ 右栏四页签：tab type 定义（ctx.sidebarRightTabs.register）+
