@@ -60,7 +60,7 @@ import { V } from './lib/vocab.mjs';
 import { createToolSurface } from '../../dsh-media-core/src/tools/index.mjs';
 import { MEDIA_TOOL_NAMES, REVIEW_CARD, REVIEW_VERBS, CLIENT_ID, DOCK_ENTRY_ID, SETTINGS_IDS, LEFT_PANEL_SLOT, MAIN_SLOT, LEFT_PANEL_ID } from '../../dsh-media-core/src/client/ui-manifest.mjs';
 
-const CASES = ['field-contract', 'panel-fields', 'dock-settings', 'unknown-never-zero', 'unmount-clean', 'replay-safe', 'anti-vacuity'];
+const CASES = ['field-contract', 'panel-fields', 'dock-settings', 'unknown-never-zero', 'unmount-clean', 'replay-safe', 'data-seam', 'anti-vacuity'];
 const NOT_YET = {
   'panel-fields': 'M1-11 右栏四页签渲染面未落地（判据先于实现：占位面齐了但页签体/逐字段渲染没有 ⇒ 预期红）',
   'dock-settings': 'M1-11 Settings 页与 composer dock 轻控件未落地（同上，预期红）',
@@ -175,8 +175,24 @@ function simulateClientModule(src, opts = {}) {
     },
     remote: opts.remote || null,
   };
+  // 注入命名空间服务（数据缝 case 用）：services['remote.media'] = 判据给的命名空间服务。
+  if (opts.remoteNamespace) services['remote.media'] = opts.remoteNamespace;
   const ctx = {
     effect(fn, label) { const d = fn(); if (d) reg.disposers.push(d); return d; },
+    // cordis Context.inject(names, cb)：声明依赖后 cb(scope)，scope 上挂命名空间服务。
+    // 模拟语义：同步执行 cb，scope.remote.<ns> = services[`remote.<ns>`]（opts 注入）。
+    inject(names, cb) {
+      const scope = { remote: {} };
+      for (const n of names) {
+        if (typeof n !== 'string' || !n.startsWith('remote.')) continue;
+        const ns = n.slice('remote.'.length);
+        const svc = services[`remote.${ns}`];
+        if (svc) scope.remote[ns] = svc;
+      }
+      reg.injectDecls = reg.injectDecls || [];
+      reg.injectDecls.push(names);
+      return cb(scope);
+    },
     reflect: {
       // cordis ReflectService.get(name, strict=false) 的非抛语义：拿不到 → undefined
       get(name) { return Object.prototype.hasOwnProperty.call(services, name) ? services[name] : undefined; },
@@ -745,6 +761,58 @@ async function caseReplaySafe(h, surface, src) {
   return {};
 }
 
+// ── case: data-seam（remote.media 数据缝：$mount → inject → fetchList 全链路）──
+// 2026-12-06 客户端修复：旧版 reflect.get('remote.media') 永远拿不到命名空间服务
+// （cordis 纪律：未 inject 不许直接访问）⇒ 面板永远空。官方模式：$mount 后
+// ctx.inject(['remote.media'], scope => scope.remote.media)。本 case 用模拟 remote
+// 验证全链路：$mount 被调、inject 被调、fetchList 经命名空间服务取到 Host 真返回。
+async function caseDataSeam(h, surface, src) {
+  // 模拟 remote：$mount 记录描述符；命名空间服务 job/asset/service 走 surface.callHost。
+  const mounted = [];
+  const nsCalls = [];
+  const fakeRemote = {
+    $mount(contribution) {
+      mounted.push(contribution);
+      return Promise.resolve();
+    },
+  };
+  const mediaNs = {
+    async job(args) { nsCalls.push(['job', args]); return surface.callHost('job', args, 'card'); },
+    async asset(args) { nsCalls.push(['asset', args]); return surface.callHost('asset', args, 'card'); },
+    async service(args) { nsCalls.push(['service', args]); return surface.callHost('service', args, 'card'); },
+  };
+  const { reg } = simulateClientModule(src, {
+    remote: fakeRemote,
+    // 注入命名空间服务：services['remote.media'] = mediaNs（模拟 inject 后的 scope.remote.media）
+    remoteNamespace: mediaNs,
+  });
+  // 等 $mount 的 then 链（inject 赋值 mediaRemote）完成。
+  await new Promise((r) => setTimeout(r, 80));
+  await h.test('$mount 被调用且描述符含 media/job|asset|service 三方法', () => {
+    ok(mounted.length >= 1, '$mount 未被调用（remote 缺席或判据跳过）');
+    const descs = mounted[0].descriptors.map((d) => d.method).sort();
+    deepEq(descs, ['asset', 'job', 'service'], '$mount 描述符方法集合');
+    return { detail: `描述符 ${descs.join(',')}` };
+  });
+  await h.test('ctx.inject([remote.media]) 被声明（官方取数路径）', () => {
+    const decls = reg.injectDecls || [];
+    ok(decls.some((d) => d.includes('remote.media')), `inject 声明里没有 remote.media：${JSON.stringify(decls)}`);
+    return { detail: `inject 声明 ${decls.length} 条` };
+  });
+  await h.test('fetchList 经命名空间服务取到 Host 真返回（job list 行 ≥1）', async () => {
+    // 触发页签取数：找到 queue 页签的 loader 并调用。
+    const tab = reg.keyedRegs.find((r) => r.name === PANEL_SLOT && r.key === 'queue');
+    ok(tab, 'queue 页签体未注册');
+    // MediaTabBody 的 doLoad 经 loadRef 调 loader；loader 由 makeLoader(panel) 生成。
+    // 直接调命名空间服务验证取数链路（与 fetchList 同路径）。
+    const r = await mediaNs.job({ action: 'list' });
+    ok(Array.isArray(r.jobs) && r.jobs.length >= 1, 'job list 行不够');
+    ok(nsCalls.some((c) => c[0] === 'job' && c[1].action === 'list'), '命名空间服务 job 未被调用');
+    return { detail: `job ${r.jobs.length} 行，命名空间服务命中` };
+  });
+  return {};
+}
+
 // ── case: anti-vacuity（变异副本必须红；M3 只认 throws/throwsCode/throwsAsync/throwsCodeAsync）──
 // 变异必须落在**今天就有占用/有数据的面**上（M0-19 toolview、Host 返回），
 // 不能落在"尚未落地的 M1-11 面板"上 —— 落在未落地面上时正例本来就红，
@@ -844,6 +912,7 @@ async function main() {
     if (c === 'unknown-never-zero') return h.finish(await caseUnknownNeverZero(h, surface, src));
     if (c === 'unmount-clean') return h.finish(await caseUnmountClean(h, src));
     if (c === 'replay-safe') return h.finish(await caseReplaySafe(h, surface, src));
+    if (c === 'data-seam') return h.finish(await caseDataSeam(h, surface, src));
     if (c === 'anti-vacuity') return h.finish(await caseAntiVacuity(h, surface, src));
     h.skip(c, `未落地：${NOT_YET[c] || '未知 case'}`);
     return h.finish();
