@@ -300,6 +300,43 @@ export async function apply(ctx, config = {}) {
     log('warn', 'ctx.commands 缺席 ⇒ /media 看板未注册（明说跳过，不假注册）');
   }
 
+  // ── ③c 面板数据缝：remote['media'] 命名空间（Host 侧 SRC 注册，纯 .mjs 不走构建产物）──
+  // 客户端四页签取数走 ctx.remote['media']（ui-manifest 约定缝；client.js 以 $mount
+  // 挂同名描述符组）。官方路径是 TypertRemoteService+编译器产物，本插件无构建链 ⇒
+  // 走 Gateway 的 source-mode 发现：collectSrcClaims/resolveSrcDescriptor 运行时扫
+  // ctx.reflect.props，读 typertRemote 绑定＋原型 remote-methods 描述符，现合成
+  // InvocationDescriptor（方法形参名＝wire 字段名，JSON 直通；srcDescriptor 实证）。
+  // 三件套：① 类实例＋原型描述符（与 @Remote 装饰器写入同形：version 1 + methods[]）
+  // ② ctx.reflect.provide 注册（cordis Service 构造器同款调用，fiber 生命周期自动撤）
+  // ③ typertRemote 绑定三元组（service/serviceKey/namespace，validateBinding 对账）。
+  // 方法体走与四工具同一批 kernel.callHost（caller='command'＝GUI 人类面语义，同
+  // /media 命令）；只读 list 面：asset{get} 发 card_shown 曝光统计 ⇒ remote 面同样
+  // 不开放 get（与 /media 命令同一纪律）。非 owner peer 由 remoteAccess 过滤
+  //（owner 直通＝GUI 用户；无 policy 注册时非 owner 一律拒，fail-closed 默认正确）。
+  class MediaRemoteHost {
+    constructor(k) { this.kernel = k; }
+    async job(args) { return this.kernel.callHost('job', args ?? {}, 'command', null); }
+    async asset(args) { return this.kernel.callHost('asset', args ?? {}, 'command', null); }
+    async service(args) { return this.kernel.callHost('service', args ?? {}, 'command', null); }
+  }
+  Object.defineProperty(MediaRemoteHost.prototype, '@deepseek-ai/dsh-typert-protocol/remote-methods', {
+    configurable: true,
+    value: Object.freeze({
+      version: 1,
+      methods: Object.freeze(['job', 'asset', 'service'].map((m) => Object.freeze({ method: m, invocation: Object.freeze({ kind: 'direct' }) }))),
+    }),
+  });
+  const mediaRemoteHost = new MediaRemoteHost(kernel);
+  mediaRemoteHost.ctx = ctx;
+  mediaRemoteHost.name = 'mediaRemoteHost';
+  mediaRemoteHost.typertRemote = Object.freeze({ service: mediaRemoteHost, serviceKey: 'mediaRemoteHost', namespace: 'media' });
+  // reflect.provide 缺席（验收模拟 ctx 等）⇒ 响亮跳过：面板数据缝不可用，其余面照常。
+  if (ctx.reflect && typeof ctx.reflect.provide === 'function') {
+    ctx.reflect.provide('mediaRemoteHost', mediaRemoteHost, undefined);
+  } else {
+    log('warn', 'ctx.reflect.provide 缺席 ⇒ remote[media] 数据缝未注册（明说跳过，不假注册）');
+  }
+
   // ── ④ 系统提示词慢变段（能力协商结果；注册表空必须明说空）─────────────
   ctx.systemPrompt.section({
     name: 'media-core',

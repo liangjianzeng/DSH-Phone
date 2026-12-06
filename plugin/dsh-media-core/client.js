@@ -573,7 +573,7 @@ window.__ModuleLoader__.load({
       // `ctx.reflect.provide('actionCards', registry)`）；locale 由 dsh-client-locale 提供。
       // inject 只排序激活（practices.md §UI：inject 条目允许且仅允许排序），
       // 缺席的服务由 cordis 让本插件整体不激活，而不是半激活抛错。
-      inject: ['slots', 'actionCards', 'locale'],
+      inject: ['slots', 'actionCards', 'locale', 'remote'],
       apply(ctx) {
         // ① locale：mediaReview 命名空间（zh/en 两组；评审卡、行内联与 M1-11
         //    页签/Settings/dock 共用）。注册挂 ctx.effect：卸载即撤销。
@@ -609,13 +609,41 @@ window.__ModuleLoader__.load({
         const tabs = safeGet(ctx, 'sidebarRightTabs');
         if (!tabs) return;
         const remote = safeGet(ctx, 'remote');
-        const mediaRemote = remote && typeof remote === 'object' && REMOTE_NS in remote ? remote[REMOTE_NS] : null;
 
-        // 取数封装：只走 mediaRemote 的 job/asset/service（与 kernel.callHost 同批
-        // Host 方法；判据侧 2026-12-05 情报：wire.view 等价落地为"走 callHost 通道，
-        // 不直连 storageDomain/ctx.jobs"）。任何失败（命名空间缺席/方法缺席/抛错）
-        // → null（UI 显"未知"），不编数。
+        // 面板数据缝挂载（与 Host 侧 index.mjs ③c 的 SRC 注册同源）：客户端用
+        // ctx.remote.$mount 挂 'media' 命名空间的描述符组。strict identity codec：
+        // wire JSON 直通，宿主方法自带 BAD_SPEC 校验兜底（client $mount 强制
+        // strict codec，src-json 会被 requireStrictInputs 拒）。$mount 异步：
+        // fetchList 先 await 挂载 promise，避免首取撞未挂完的竞态；remote 已有
+        // media（判据注入/重复激活）⇒ 不重复挂；挂载失败 ⇒ 保持"未知"降级，
+        // 不抛错不编数。描述符与宿主 SRC 合成（方法形参名＝wire 字段名）逐字对齐。
+        let mediaMounted = null;
+        if (remote && typeof remote === 'object' && typeof remote.$mount === 'function' && !(REMOTE_NS in remote)) {
+          const strictJson = () => ({ mode: 'strict', typeSymbol: 'media-panel-json', create: () => ({ parse: (v) => v }) });
+          mediaMounted = Promise.resolve(remote.$mount({
+            package: PLUGIN_ID,
+            descriptors: REMOTE_METHODS.map((m) => ({
+              id: `${PLUGIN_ID}:media/${m}`,
+              service: 'mediaRemoteHost',
+              namespace: REMOTE_NS,
+              method: m,
+              invocation: { kind: 'direct' },
+              parameters: [{ name: 'args', wire: 'args', source: 'json', codec: strictJson() }],
+              result: strictJson(),
+            })),
+          })).catch(() => { mediaMounted = null; });
+        }
+        const getMediaRemote = () => {
+          const r = safeGet(ctx, 'remote');
+          return r && typeof r === 'object' && REMOTE_NS in r ? r[REMOTE_NS] : null;
+        };
+
+        // 取数封装：只走 remote['media'] 的 job/asset/service（与 kernel.callHost
+        // 同批 Host 方法，不直连 storageDomain/ctx.jobs）。任何失败（命名空间缺席/
+        // 方法缺席/抛错）→ null（UI 显"未知"），不编数。
         async function fetchList(method, args) {
+          if (mediaMounted) await mediaMounted;
+          const mediaRemote = getMediaRemote();
           if (!mediaRemote || typeof mediaRemote[method] !== 'function') return null;
           try {
             const out = await mediaRemote[method](args);
