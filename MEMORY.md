@@ -704,3 +704,56 @@ cookie 名字对不上 + token 已废 → 主文档 401 → 拿同一个废 toke
   3. ssh→cmd→PowerShell 的内联引号必碎（`& node -e "…"` 的双引号会被吞），
      一律"本地写脚本 → scp → `powershell -File` 执行"，node 侧用落盘 .mjs 而非 `-e`；
   4. 哈希对拍注意 CRLF：PowerShell 输出经 ssh 回来带 `\r`，比对前 `tr -d '\r'`。
+
+## 装机设备事实与格式化红线（2026-12-05，仪表盘验证时摸清）
+
+- **DSH-Phone 的 applicationId 是 `com.dshphone.dsh_phone`**（不是 `com.dgxspark.tongyilite`）。
+  当前装在 **K90**（`100.75.247.55:5555`，Android 17）上，监控实例别名 DgxSpark、顶栏曲线与
+  仪表盘都在 K90 验证通过。K40 上**没有** DSH-Phone。
+- **K40 前台的 `com.dgxspark.tongyilite` 是另一个 app**（TongYi-Lite MiniCPM 聊天客户端），
+  别把它当 DSH-Phone；`pm list packages | grep dshphone` 才是认机器的正确姿势。
+- **K40 的 MIUI 拒绝 adb 安装**：`adb install -r` 报 `INSTALL_FAILED_USER_RESTRICTED`
+  （"USB 安装"受限，开发者选项里那个开关）；用 VIEW intent 拉系统安装器也不弹（file:// 被静默拦）。
+  K90 的 `adb install -r` 正常。给 K40 装包要么先开那个开关，要么人工在文件管理器里点装。
+- **仓库 lib/*.dart 没跑过 dart format**：对它们执行 `dart format` 会产生上千行与需求无关的
+  重排 diff（webview_screen/tunnel_service/host_monitor 在 HEAD 均不合规）。改代码只动逻辑、
+  不顺手格式化整文件；新文件随意。验证以 `flutter analyze` + `flutter test` 为准。
+
+## dsh-web 与插件访问规则（纪律 · 2026-12-07 用户强调 · 勿再回退）
+
+> 这一节是**红线纪律**。我多次在 token 上"回老路"（写死 token、把 token 过期当 bug、让用户
+> 手动贴 token），用户已明确纠正。以下事实与规则**永久有效**，后续任何会话都先读这里。
+
+### 访问架构（事实，非猜测）
+- 用户从 **Windows 机器经 SSH 隧道**访问 DGX 上的 dsh-web，**不是**直连。
+- 用户本机隧道脚本（.bat）：`localhost:3090 → DGX 127.0.0.1:3080`（`ssh -N -L`，断线 5s 自动重连）。
+- dsh-web 监听 `127.0.0.1:3080`，systemd `dsh-web.service`，启动带 `--trusted-host 100.81.83.59:3080`。
+- 用户最终打开 `http://127.0.0.1:3090/?token=<TOKEN>`（3090 是本地隧道口，不是 3080）。
+
+### token 是临时的——这是设计，不是 bug（核心）
+- dsh-web **每次重启都生成新 token**，旧的立即失效。
+- **用户的隧道脚本每次运行会自动**从 `journalctl -u dsh-web` 抓最新 token（脚本里那行
+  `grep -o 'token=...' | tail -1` 就是干这个的）。**用户侧已闭环，token 变化不需要我处理。**
+
+### 我绝不能做的（红线，逐条）
+1. **绝不写死 token**：token 每次重启都变，写死即失效，等于没给。
+2. **绝不把"token 过期/变化"当成要我修的功能 bug**：那是 dsh-web 的正常行为，用户脚本已自动处理。
+3. **绝不要求用户手动复制/粘贴 token**：会打断用户已闭环的隧道流程，是倒退。
+4. **绝不因 token 问题阻塞功能验证**：验证走下面的自测通道，与用户访问解耦。
+
+### 我自测的正确通道（与 3080 解耦，勿碰任务实例）
+- **3080 = 任务实例**：用户在用，**绝不随便重启**（重启要用户点头）。
+- **3083 = 我的自测实例**：独立端口，随便折腾，坏了不影响用户。
+- 起 3083（**必须用 tmux**，bash 工具退出会杀整个进程组，`nohup`/`setsid` 都挡不住）：
+  `tmux new-session -d -s dsh3083 "cd ~ && ~/.npm-global/bin/dsh web --port 3083 --host 127.0.0.1 --no-open 2>&1 | tee /tmp/dsh-3083.log"`
+- 取 token（**动态抓，永不写死**）：`grep -o "token=[A-Za-z0-9_-]*" /tmp/dsh-3083.log | tail -1 | cut -d= -f2`
+- 端到端验证：无头 Chrome（`--remote-debugging-port=9445`）+ CDP，导航到 `http://127.0.0.1:3083/?token=<动态token>`，
+  点侧栏"媒体"，用 `Runtime.evaluate` 查 `[data-media-page]`/`[data-media-create-kind]` 是否出现、
+  `document.body.innerText` 是否含「Remote marker has no prototype method」/「数据获取失败」。
+
+### Host 侧 .mjs 改动必须重启对应实例才生效（时间线教训）
+- 插件 Host 代码（`src/*.mjs`）在 dsh-web **启动时**加载，**无热重载**；改了必须重启。
+- **2026-12-07 复盘**：3080 最后一次重启在 **01:11**，而真正修复 `ed8ac0b` 是 **07:39** 才提交——
+  用户之前那几十次重启**全都发生在修复存在之前**，所以不可能有任何一次生效。这不是用户操作问题，
+  是时间线。**结论：修完 Host 代码，先在我自己的 3083 上重启+验证通过，再请用户重启 3080。**
+- 客户端 `client.js` 走 bundle rev（文件 mtime），浏览器刷新即可，无需重启服务。
