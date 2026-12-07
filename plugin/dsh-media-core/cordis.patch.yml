@@ -68,8 +68,13 @@
           outputLimitBytes: 2048
         webServer:
           # 媒体路由：内容寻址长命中 + ETag=assetId。Range/206 要等 M1 前置实测（§2.8），实测不过只整取。
-          enabled: false
-          path: /media/objects/
+          # 2026-12-07 开启：资产预览/下载/在线播放（功能 A）需要 /media/objects/<assetId> 供字节。
+          # 鉴权由 publishGate.assertAssetVisibleTo 自校验；路由层 WebAuthPolicy:'required'（token 认证），
+          # 无主资产（lineage.sessionId 空）对过鉴权的 caller 可见（job 域 owner-省略原则），有主才比会话。
+          # path 不带尾斜杠：宿主 prefix 匹配是 pathname===prefix || startsWith(prefix+'/')，
+          # 带尾斜杠会要求双斜杠 ⇒ 永不命中（2026-12-07 实测 404 根因）。
+          enabled: true
+          path: /media/objects
           supportsRange: false
         telemetry:
           # 遥测默认关闭，必须显式开启（M0-12）；导出列名一律物理量，禁结算类字段名。

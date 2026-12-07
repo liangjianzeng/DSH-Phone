@@ -406,14 +406,30 @@ export function createToolSurface(deps = {}) {
       if (!tables.manifests) throw fail('DEPENDENCY_MISSING', 'media_assets 表未注入（由 core 的 M0-04 提供）');
       const ids = await tables.manifests.keys();
       const out = [];
+      const items = [];
       for (const id of ids.slice(0, 1000)) {
         const m = await tables.manifests.get(id);
         if (!m) continue;
         if (args.sessionId && m.lineage?.sessionId !== args.sessionId) continue;
         if (args.kind && m.kind !== args.kind) continue;
         out.push(id);
+        // 功能 A（2026-12-07）：list 附带渲染所需的 mime/kind/尺寸 + 内容寻址 objectUrl，
+        // 面板据此选 <img>/<audio>/<video> 与下载链接，无需对每个资产再 get 一次（免 N+1）。
+        // assetIds/total 保持原契约不变（m1_ui field-contract 钉死），items 是增量字段。
+        items.push({
+          assetId: id,
+          mime: m.mime || null,
+          kind: m.kind || null,
+          bytes: Number.isFinite(m.bytes) ? m.bytes : null,
+          width: Number.isFinite(m.width) ? m.width : null,
+          height: Number.isFinite(m.height) ? m.height : null,
+          durationMs: Number.isFinite(m.durationMs) ? m.durationMs : null,
+          objectUrl: `/media/objects/${encodeURIComponent(id)}`,
+        });
       }
-      return { tool: 'media_asset', action, ok: true, assetIds: out.slice(0, args.limit ?? 100), total: out.length };
+      const page = out.slice(0, args.limit ?? 100);
+      const itemPage = items.slice(0, args.limit ?? 100);
+      return { tool: 'media_asset', action, ok: true, assetIds: page, total: out.length, items: itemPage };
     }
     if (action === 'favorite') {
       const id = args.assetId;

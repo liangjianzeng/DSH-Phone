@@ -109,6 +109,7 @@ window.__ModuleLoader__.load({
         refresh: 'Refresh', noData: 'No data yet (data source not connected)', emptyList: 'Empty list',
         summaryPending: 'summary not fetched', truncated: 'list truncated',
         totalLabel: 'total: {n}', cachedLabel: 'cached: {v}',
+        downloadLabel: 'Download', previewLabel: 'Preview', playbackNote: 'Online playback', noPreview: 'No preview',
         credentialSet: 'configured (value not shown)', credentialUnset: 'not configured',
         // dock 紧凑化（2026-12-06 用户裁决：手机端挤压，只留图标+计数）：
         // dockQueue 不再作可见文本，改作无障碍标签（aria-label）；可见文案＝图标+数字
@@ -133,6 +134,7 @@ window.__ModuleLoader__.load({
         refresh: '刷新', noData: '暂无数据（数据源未接入）', emptyList: '空列表',
         summaryPending: '摘要未取回', truncated: '列表已截断',
         totalLabel: '总数：{n}', cachedLabel: '缓存：{v}',
+        downloadLabel: '下载', previewLabel: '预览', playbackNote: '在线播放', noPreview: '无预览',
         credentialSet: '已配置（不回显内容）', credentialUnset: '未配置',
         dockQueue: '媒体队列',
         panelTitle: '媒体', backToChat: '返回会话', mediaLabel: '媒体',
@@ -323,6 +325,26 @@ window.__ModuleLoader__.load({
         messageLine(payload && payload.truncated, t, (v) => tk(t, 'truncated')));
     }
 
+    // 功能 A（2026-12-07）：按 mime 选预览/播放元素。image→<img> 缩略；audio→<audio controls>；
+// video→<video controls>；其余→null（不编预览）。url 是内容寻址 /media/objects/<assetId>，
+// 浏览器经隧道带会话取字节（Host 侧 publishGate 自校验 visibility）。
+function assetPreview(item, t) {
+      const url = item && item.objectUrl;
+      const mime = (item && item.mime) || '';
+      if (!url) return null;
+      const mediaStyle = { maxWidth: '100%', maxHeight: 220, borderRadius: 6, border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-1)' };
+      if (mime.indexOf('image/') === 0) {
+        return h('img', { src: url, alt: tk(t, 'previewLabel'), loading: 'lazy', style: mediaStyle, 'data-media-asset-preview': 'image' });
+      }
+      if (mime.indexOf('audio/') === 0) {
+        return h('audio', { src: url, controls: true, preload: 'metadata', style: { width: '100%' }, 'data-media-asset-preview': 'audio' });
+      }
+      if (mime.indexOf('video/') === 0) {
+        return h('video', { src: url, controls: true, preload: 'metadata', style: mediaStyle, 'data-media-asset-preview': 'video' });
+      }
+      return h('span', { style: PS.meta }, tk(t, 'noPreview'));
+    }
+
     // ── Assets 页签（media_asset{action:"list"} :341-352 + {action:"get"} :325-339）
     // list 返回只有 assetIds[] 与 total：列表行渲染 assetId，total 进消息位。
     // 单项 summary 经 get 取回后渲染（mime/bytes/width/height/durationMs/sha256/
@@ -340,20 +362,36 @@ window.__ModuleLoader__.load({
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : ids.length === 0
             ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
-            : ids.map((id) => {
-              const has = summaries && Object.prototype.hasOwnProperty.call(summaries, id);
-              const summary = has ? summaries[id] : undefined;
-              return h('div', { key: id, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-                h('div', { style: PS.cell },
-                  h('span', { style: PS.val, 'data-media-asset': id }, String(id)),
-                  has ? null : h('span', { style: PS.meta }, tk(t, 'summaryPending'))),
-                has
-                  ? recordRow(['mime', 'bytes', 'width', 'height', 'durationMs', 'sha256', 'truth', 'compliance'], summary, t, (f, v) => {
-                    if (f === 'compliance') return complianceCell(v, t);
-                    return present(v, t);
-                  })
-                  : null);
-            }),
+            : (function () {
+              // 功能 A（2026-12-07）：优先用 list 附带的 items（含 mime/kind/objectUrl），
+              // 无 items（旧契约/判据环境）退回 assetIds + summaries。每条渲染：
+              // assetId 文本 + 按 mime 选 <img>/<audio>/<video> 预览/播放 + 下载链接。
+              const items = payload && Array.isArray(payload.items) ? payload.items : null;
+              const entries = items
+                ? items.map((it) => ({ id: it.assetId, item: it }))
+                : ids.map((id) => ({ id, item: null }));
+              return entries.map(({ id, item }) => {
+                const has = summaries && Object.prototype.hasOwnProperty.call(summaries, id);
+                const summary = has ? summaries[id] : undefined;
+                const url = item && item.objectUrl ? item.objectUrl : null;
+                const mime = (item && item.mime) || '';
+                const isPlayable = mime.indexOf('audio/') === 0 || mime.indexOf('video/') === 0;
+                return h('div', { key: id, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                  h('div', { style: PS.cell },
+                    h('span', { style: PS.val, 'data-media-asset': id }, String(id))),
+                  url ? assetPreview(item, t) : null,
+                  h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                    url ? h('a', { href: url, download: id, style: PS.btn, 'data-media-asset-download': id }, tk(t, 'downloadLabel')) : null,
+                    url && isPlayable ? h('span', { style: PS.meta }, tk(t, 'playbackNote')) : null,
+                    has ? null : h('span', { style: PS.meta }, tk(t, 'summaryPending'))),
+                  has
+                    ? recordRow(['mime', 'bytes', 'width', 'height', 'durationMs', 'sha256', 'truth', 'compliance'], summary, t, (f, v) => {
+                      if (f === 'compliance') return complianceCell(v, t);
+                      return present(v, t);
+                    })
+                    : null);
+              });
+            })(),
         messageLine(payload && payload.total, t, (v) => tk(t, 'totalLabel').replace('{n}', String(v))));
     }
 

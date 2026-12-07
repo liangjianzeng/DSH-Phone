@@ -75,9 +75,15 @@ export function createPublishGate({ store, home, clock, log = () => {}, appendSt
     if (!VISIBILITIES.includes(want)) throw err('BAD_SPEC', `未知 visibility：${want}`, { reasons: [`bad_enum:visibility=${want}`] });
     if (want === 'public') return { allowed: true, visibility: want };
     const owner = manifest?.lineage?.sessionId ?? null;
-    const ok = (want === 'session' || want === 'private')
-      ? !!peer.sessionId && peer.sessionId === owner
-      : !!peer.sessionId;                                    // team：过鉴权即可，成员表由 M1 的 authorization 判
+    // 无主资产（lineage.sessionId 为空，如工具直连产物）沿用 job 域已定原则
+    // （design-implementation §1「owner 省略＝unowned，任何 caller 可见可控」）：
+    // 调用方已过路由层鉴权（WebAuthPolicy:'required' ⇒ token 认证的 owner peer），即可取用。
+    // 有主资产才做会话比对——否则 owner=null 时 `peer.sessionId === owner` 永假，私有资产死锁。
+    const ok = owner == null
+      ? true
+      : (want === 'session' || want === 'private')
+        ? !!peer.sessionId && peer.sessionId === owner
+        : !!peer.sessionId;                                    // team：过鉴权即可，成员表由 M1 的 authorization 判
     if (!ok) {
       await appendStat({
         kind: 'acl_denied', runId: manifest?.runId ?? null, sessionId: peer.sessionId ?? null,

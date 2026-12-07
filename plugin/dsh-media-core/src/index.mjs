@@ -604,23 +604,36 @@ export async function apply(ctx, config = {}) {
 
   // ── 媒体路由（§2.8）：默认关闭。Range/206 要等 M1 前置实测，实测不过只整取，**不许假装支持 206** ──
   if (config.webServer?.enabled) {
-    const routePath = config.webServer.path || '/media/objects/';
+    // 前缀**不许带尾斜杠**：dsh-host-webserver 的 prefix 匹配是
+    // `pathname === prefix || pathname.startsWith(prefix + '/')`，注册 `/media/objects/`
+    // 会要求请求以 `/media/objects//` 开头 ⇒ 永不命中，全部落到通用空体 404（2026-12-07 实测）。
+    const routePath = String(config.webServer.path || '/media/objects').replace(/\/+$/, '') || '/media/objects';
     ctx.effect(() => ctx.webServer.register({
       kind: 'prefix',
       path: routePath,
       // resource 自己算 Content-Type/Content-Length/ETag/Cache-Control；ETag 用 assetId，内容寻址给长命中
-      resource: async (req) => {
-        const assetId = decodeURIComponent(String(req?.url || '').slice(routePath.length).split('?')[0]);
+      // 宿主契约（dsh-host-webserver serveResource）：`resource(FetchRequest, PeerScope)` 两参——
+      // req.url 是**绝对 URL 字符串**（对 `http://x` 解析），req.headers 是 Headers 对象（.get() 读），
+      // peer 是**第二参**，不在 req 上。2026-12-07 实测三处都按此修。
+      resource: async (req, peer) => {
+        let pathname = '';
+        try { pathname = new URL(String(req?.url || '/'), 'http://x').pathname; } catch { /* 畸形 URL 走 404 */ }
+        let assetId = decodeURIComponent(pathname.slice(routePath.length)).replace(/^\/+/, '');
+        // 存储层 sanitizeKey 把 record key 的 `:` 归一成 `-`（文件名 path-safe），list 的 keys()
+        // 因此给横杠形；而 objectPath/磁盘对象是冒号形（assetIdOf 原样）。此处还原冒号形，
+        // manifest.get 两种形态都收（get 侧同样过 sanitizeKey），objectPath 只认冒号形。
+        if (/^sha256-/.test(assetId)) assetId = `sha256:${assetId.slice(7)}`;
         const m = await kernel.store.manifestsTable().get(assetId);
         if (!m) return new Response('not found', { status: 404 });
-        await kernel.publishGate.assertAssetVisibleTo({ manifest: m, peer: req?.peer ?? {} });   // 档位齐 ≠ 免校验
+        await kernel.publishGate.assertAssetVisibleTo({ manifest: m, peer: peer ?? {} });   // 档位齐 ≠ 免校验
         const file = kernel.persist.objectPath(assetId);
         if (!fs.existsSync(file)) return new Response('missing object', { status: 410 });
         const buf = fs.readFileSync(file);
         const etag = `"${assetId}"`;
-        if (req?.headers?.['if-none-match'] === etag) return new Response(null, { status: 304, headers: { etag } });
+        const hdr = (name) => (typeof req?.headers?.get === 'function' ? req.headers.get(name) : req?.headers?.[name] ?? null);
+        if (hdr('if-none-match') === etag) return new Response(null, { status: 304, headers: { etag } });
         const headers = { 'content-type': m.mime || 'application/octet-stream', 'content-length': String(buf.length), etag, 'cache-control': 'public, max-age=31536000, immutable' };
-        const range = computeRange(buf, req?.headers?.range, config.webServer.supportsRange === true);
+        const range = computeRange(buf, hdr('range'), config.webServer.supportsRange === true);
         if (range) {
           // 只有 supportsRange 且带 Range 头才走 206（computeRange 对未实测/无头一律返回 null ⇒ 整取）；
           // 宁可不给拖动，也不假装支持 206（§2.8）。切片逻辑抽在 src/web-range.mjs，判据测的就是这份真实现。
