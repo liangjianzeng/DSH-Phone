@@ -98,6 +98,7 @@ const SUITES = {
     { script: 'm0_egress.mjs', args: [], note: 'M0-07 worker 侧唯一出口+规则表+/free 永久拒（5 真变异反证）；core 侧 lib/egress.js 双收口未落地，留 1 条诚实 skipped(M0-07-core-body)，--strict 下计红是设计' },
     { script: 'm0_promptcaps.mjs', args: ['--case', 'all'], note: 'M0-10 提示词字节冻结（10 轮 sha256 对账）+能力清单三态机检（内置真变异反证）；基线/清单缺失拒绝判绿，勿自动重算' },
     { script: 'm0_schemas.mjs', args: [], note: 'M0-06/§2 契约实现位清单（9 契约现查盘上文件+符号）+ 各契约正/反用例 + 5 真变异反证；AssetRef 实现位（core/artifact.mjs assertAssetRef）由 assetref-fix 落地后登记，inventory 9/9 齐' },
+    { script: 'm0_core.mjs', args: ['--case', 'review-persist'], note: 'P1-5 评审记录持久化（2026-12-08）：真 review.mjs + 假域盘上重启——recordRun/markReflow/rerollParams 写穿落盘，重开域 hydrate 回填（记录/reflow/轮次齐），重启后 reroll 轮次接着涨且 seed 换血（idemKey 不被去重吞）；无表降级纯内存不假回填；anti-vacuity＝盘删⇒新面 hydrate 0⇒reroll 响亮拒（持久化只认盘）' },
   ],
 
   M1: [

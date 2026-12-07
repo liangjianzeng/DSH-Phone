@@ -31,7 +31,7 @@ import { startFakeCloud, blobBytes, blobSha256, DEFAULT_CANARY } from '../../tes
 import { TEST_ONLY } from './fakes/core_fake.mjs';
 import { V } from './lib/vocab.mjs';   // 枚举只准从唯一词表之家取（取不到即 VOCAB_UNKNOWN）
 
-const CASES = ['tools', 'ipc-ledger', 'persist-gate', 'publish-gate', 'gc', 'vram-attribution', 'impl', 'schemas', 'egress', 'prompt-freeze', 'caps', 'deps', 'ui-slots', 'skill'];
+const CASES = ['tools', 'ipc-ledger', 'persist-gate', 'publish-gate', 'gc', 'vram-attribution', 'impl', 'schemas', 'egress', 'prompt-freeze', 'caps', 'deps', 'ui-slots', 'skill', 'review-persist'];
 const NOT_YET = {
   schemas: 'seam（M0-06）在 Lane B/C 名下，落盘即接 --impl',
   egress: 'lib/egress.js（M0-07）未落地',
@@ -57,6 +57,7 @@ async function main() {
     if (c === 'deps') return h.finish(await caseDeps(h));  // M0-11：机检读盘即可，不需要 boot core
     if (c === 'ui-slots') return h.finish(await caseUiSlots(h)); // M0-19：client 是浏览器侧，机检读盘 + 模拟槽位，不 boot core
     if (c === 'skill') return h.finish(await caseSkill(h));       // M2-05：skill 本体，读盘 + 真跑注册面（替身只扮 ctx.skills/logger），不 boot core
+    if (c === 'review-persist') return h.finish(await caseReviewPersist(h)); // P1-5：评审记录持久化（真 review.mjs + 假域盘上重启），不 boot 全核
     const ctx = await boot({ home, argv, cloud, h });
     if (c === 'tools') return h.finish(await caseTools(h, ctx));
     if (c === 'ipc-ledger') return h.finish(await caseIpcLedger(h, ctx));
@@ -784,6 +785,95 @@ async function caseUiSlots(h) {
   });
 
   h.skip('活体浏览器 Slots.listSubTree 占用', 'Node 验收环境无浏览器运行时与活体 Slots 服务：占用形状已由模拟槽位（cordis inject/register/effect 语义）+ 源码对账机检覆盖；活体 listSubTree 复核留给连了页面的 cordis_inspect（本会话已现取槽位实名：tool.call.toolview keyed/session、评审卡框架在 conversation.chat.turnTail）');
+  return {};
+}
+
+// ── case: review-persist（P1-5 评审记录持久化）─────────────────────────────
+// DoD（台账 P1-5 行）：重启后评审卡仍可用；reroll 不拒。
+// 判据语义：**真 review.mjs + 假域盘上重启**——recordRun/markReflow/rerollParams 写穿
+// 落盘（store_fake 的 put 是原子 rename，kill -9 不留半截 JSON），重开域 + 新 review 面
+// hydrate 回填 ⇒ 记录/轮次/reflow 态都回来，reroll 接着涨轮不撞 idemKey 去重。
+// 不 boot 全核：这条判的是 review 面自己的持久化语义，kernel 只当 callHost 占位。
+async function caseReviewPersist(h) {
+  const { openDomain } = await import('./lib/store_fake.mjs');
+  const { createReviewSurface } = await import(pathToFileURL(path.join(REPO_ROOT, 'dsh-media-core', 'src', 'core', 'review.mjs')).href);
+  const reviewDomainDir = path.join(REPO_ROOT, 'plugin', 'tools', 'accept', 'out', 'review-persist-domain');
+  // 域目录挂在 accept out 下（判据产物纪律：可再生/能自清由 artifact_clean 管）；每跑先清旧账。
+  fs.rmSync(reviewDomainDir, { recursive: true, force: true });
+  const mkKernel = () => ({ callHost: async () => ({ ok: true }), clock: () => 1764752013000, home: {} });
+  const spec = { name: 'media_review', version: 1, layout: 'per-record', global: { lastHydrateAt: 0 }, tables: ['records'], dir: reviewDomainDir };
+  const openFresh = () => openDomain(spec).table('records');
+
+  const SPEC = { kind: 'image', prompt: '一只在月面上走路的猫', render: { seed: 42, variants: 1 } };
+  let d1 = null;   // 第一程 reroll 结果（跨 test 共享：重启后 seed 对账要用）
+
+  await h.test('第一程：登记 + reflow 回填 + reroll 一轮，轮次写穿落盘', async () => {
+    const t1 = openFresh();
+    const r1 = createReviewSurface({ kernel: mkKernel(), reviewTable: t1 });
+    await r1.recordRun({ runId: 'mr-p1', sessionId: 'ses-1', provider: 'comfyui', spec: SPEC, assetIds: ['sha256:abc'], kind: 'image', model: 'flux-dev', estimate: { gpuMs: 1000 } });
+    await r1.markReflow('mr-p1', { via: 'skipped', reason: 'fixture', refs: [], frames: [] });
+    d1 = await r1.rerollParams({ runId: 'mr-p1', verb: 'reroll' });
+    eq(d1.round, 1, '第一程 reroll 轮次必须是 1');
+    ok(d1.seed !== 42, `reroll 必须换 seed（42 是原值，换血后不得还是 42；实得 ${d1.seed}）`);
+    const onDisk1 = await t1.get('mr-p1');
+    ok(onDisk1 && onDisk1.__rounds && onDisk1.__rounds.reroll === 1, `轮次必须写穿落盘（盘上 __rounds=${JSON.stringify(onDisk1?.__rounds ?? null)}）`);
+    return { detail: `round=1 seed=${d1.seed} 盘上轮次=1` };
+  });
+
+  await h.test('重启：重开域 + 新 review 面 hydrate，记录/reflow/轮次全回来', async () => {
+    const t2 = openFresh();
+    const r2 = createReviewSurface({ kernel: mkKernel(), reviewTable: t2 });
+    eq(r2.records.size, 0, '重启后内存 Map 必须是空的（持久化不是靠内存蒙混）');
+    const hydrated = await r2.hydrate();
+    eq(hydrated, 1, `hydrate 必须回填 1 条（实得 ${hydrated}）`);
+    const rec2 = r2.getRecord('mr-p1');
+    ok(rec2, '重启后 getRecord 必须拿得到记录');
+    eq(rec2.spec.prompt, SPEC.prompt, 'spec 深快照必须原样回来');
+    eq(rec2.reflow?.via, 'skipped', 'reflow 回填态必须回来');
+    eq(rec2.__rounds?.reroll, 1, '轮次必须从盘上回来（不回＝重启后 reroll 从 1 起算撞 idemKey 去重）');
+    return { detail: 'hydrate=1 条：spec/reflow/rounds 齐' };
+  });
+
+  await h.test('重启后 reroll：轮次接着涨（2），seed 与第一程不同（idemKey 不被去重吞）', async () => {
+    const t2 = openFresh();
+    const r2 = createReviewSurface({ kernel: mkKernel(), reviewTable: t2 });
+    await r2.hydrate();
+    const d2 = await r2.rerollParams({ runId: 'mr-p1', verb: 'reroll' });
+    eq(d2.round, 2, '重启后 reroll 轮次必须接着涨（2 不是 1）');
+    ok(d2.seed !== d1.seed, `重启后 seed 必须与第一程不同（d1=${d1.seed} d2=${d2.seed}）——相同＝idemKey 去重会吞掉重跑`);
+    const onDisk2 = await t2.get('mr-p1');
+    eq(onDisk2.__rounds.reroll, 2, '第二程轮次也必须写穿（盘上=2）');
+    return { detail: `round 1→2 seed ${d1.seed}→${d2.seed} 盘上=2` };
+  });
+
+  await h.test('无表降级：纯内存旧语义，hydrate 0 不假回填', async () => {
+    const rNoTable = createReviewSurface({ kernel: mkKernel() });
+    await rNoTable.recordRun({ runId: 'mr-mem', spec: SPEC });
+    ok(rNoTable.getRecord('mr-mem'), '无表降级：内存记录照常可用');
+    eq(await rNoTable.hydrate(), 0, '无表降级：hydrate 必须 0（不假回填）');
+    return { detail: '无 reviewTable ⇒ 内存面照常，hydrate=0' };
+  });
+
+  await h.test('anti-vacuity：盘上记录被删 ⇒ 新面 hydrate 回 0 ⇒ reroll 响亮拒（持久化只认盘）', async () => {
+    // 真反证：持久化面**只**认盘——盘上没了就是没了，不拿内存蒙混。独立目录，
+    // 不与上一程的 mr-p1 混账（混账则 hydrate 计数对不上）。
+    const antiDir = reviewDomainDir + '-anti';
+    fs.rmSync(antiDir, { recursive: true, force: true });
+    const t3 = openDomain({ ...spec, dir: antiDir }).table('records');
+    const r3 = createReviewSurface({ kernel: mkKernel(), reviewTable: t3 });
+    await r3.recordRun({ runId: 'mr-del', spec: SPEC });
+    await t3.delete('mr-del');   // 模拟"记录被外部清掉"（只删盘）
+    const r4 = createReviewSurface({ kernel: mkKernel(), reviewTable: t3 });
+    const n4 = await r4.hydrate();
+    eq(n4, 0, `新面 hydrate 必须回 0 条（盘上被清＝重启后记录真丢，不拿内存蒙混）`);
+    let refused = null;
+    try { await r4.rerollParams({ runId: 'mr-del', verb: 'reroll' }); } catch (e) { refused = e; }
+    ok(refused && refused.code === 'BAD_SPEC' && (refused.reasons || []).includes('REVIEW_RECORD_MISSING'), `新面 reroll 必须响亮拒（code=${refused?.code} reasons=${JSON.stringify(refused?.reasons ?? null)}）`);
+    fs.rmSync(antiDir, { recursive: true, force: true });
+    return { detail: '盘删⇒hydrate 0⇒reroll 拒（BAD_SPEC/REVIEW_RECORD_MISSING）' };
+  });
+
+  fs.rmSync(reviewDomainDir, { recursive: true, force: true }); // 自清（判据产物纪律）
   return {};
 }
 

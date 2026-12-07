@@ -1,4 +1,4 @@
-// 七张 storageDomain 的声明（§2.6 域清单落成代码）
+// 八张 storageDomain 的声明（§2.6 域清单落成代码；config/review 两张是清单外的追加域）
 // ────────────────────────────────────────────────────────────────────────────
 // 宿主里由 `src/index.mjs` 拿去 `ctx.storageDomain.defineDomain(...).open()`；
 // 判据侧 `tools/accept/lib/domains.mjs` 有一份同形状的对照物（`name/version/layout/global/tables`），
@@ -22,9 +22,13 @@ export const DOMAIN_SPECS = Object.freeze({
   // 整文档重写可接受）；entries 表按 `${kind}:${name}` 存 provider/model 登记，
   // global.credentialKeys 只存凭据键名（密钥本体走 ctx.credentials，永不落盘明文）。
   config: { name: 'media_config', version: 1, layout: 'single', global: { credentialKeys: [] }, tables: ['entries'] },
+  // P1-5（2026-12-08）：评审记录持久化。per-record 布局（一条 run 一行，写穿即 put，
+  // 重启 hydrate 回来 ⇒ reroll 不拒）；records 表按 runId 存评审记录（spec 深快照 +
+  // assetIds + reflow + __rounds）。global 只记 hydrate 时刻（对账用，不存记录本体）。
+  review: { name: 'media_review', version: 1, layout: 'per-record', global: { lastHydrateAt: 0 }, tables: ['records'] },
 });
 
-/** 七张域的名字（自检用：注册表少一张就是配错）。 */
+/** 八张域的名字（自检用：注册表少一张就是配错）。 */
 export const DOMAIN_KEYS = Object.freeze(Object.keys(DOMAIN_SPECS));
 
 /**

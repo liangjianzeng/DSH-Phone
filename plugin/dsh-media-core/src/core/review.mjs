@@ -45,6 +45,9 @@ function mimeToMediaType(mime) {
  * @param {(l:string,t:string)=>void} [deps.log]
  * @param {()=>number} [deps.clock]
  * @param {string} [deps.tempDir]  抽帧临时目录（缺省 kernel.home.temp）
+ * @param {object} [deps.reviewTable]  P1-5：评审记录持久化表（media_review/records，async KV 形状）。
+ *   给了 ⇒ recordRun/markReflow/rerollParams 写穿落盘 + hydrate() 重启回填；不给 ⇒ 纯内存
+ *   （判据/测试环境的降级姿势，语义同旧版）。
  */
 export function createReviewSurface(deps = {}) {
   const kernel = deps.kernel;
@@ -52,20 +55,65 @@ export function createReviewSurface(deps = {}) {
   const log = deps.log || (() => {});
   const clock = deps.clock || kernel.clock || (() => Date.now());
   const tempDir = deps.tempDir || kernel.home?.temp || null;
+  const reviewTable = deps.reviewTable && typeof deps.reviewTable.put === 'function' ? deps.reviewTable : null;
 
-  /** runId → 评审记录。会话级生命周期（与 tools 层 cardShownSeen 同口径），不随账本持久化。 */
+  /** runId → 评审记录。P1-5 起：有 reviewTable 时写穿持久化（重启 hydrate 回填），
+   *  无 reviewTable 时仍是会话级内存 Map（与 tools 层 cardShownSeen 同口径）。 */
   const records = new Map();
   const RECORDS_MAX = 1_000;
+
+  /** 写穿落盘（P1-5）：有表才写；写失败**响亮不静默**——评审记录是 reroll 保真的唯一依据，
+   *  落盘失败明说（调用方在 reflow 钩子的 try/catch 里，不影响生成结论，但日志必须带出来）。 */
+  async function persistRec(rec) {
+    if (!reviewTable || !rec) return;
+    try {
+      await reviewTable.put(rec.runId, JSON.parse(JSON.stringify(rec)));
+    } catch (e) {
+      log('warn', `评审记录落盘失败（run ${rec.runId}）：${e?.message || e}——本条记录只在内存里，重启即丢`);
+    }
+  }
+
+  /**
+   * 重启回填（P1-5）：把盘上的评审记录读回内存 Map。调用方（index.mjs boot）在装配后
+   * await 一次。空表/读失败都如实：读失败响亮抛（DEPENDENCY_MISSING 不装样子——评审面
+   * 是 reroll 的唯一依据，读不回来就该说，不静默当"没有记录"）。
+   * @returns {Promise<number>} 回填条数
+   */
+  async function hydrate() {
+    if (!reviewTable) return 0;
+    let entries;
+    try {
+      entries = await reviewTable.entries();
+    } catch (e) {
+      throw err('DEPENDENCY_MISSING', `评审记录域读不回来：${e?.message || e}`, { reasons: ['review_table_unreadable'] });
+    }
+    // 按 recordedAt 升序入 Map（写入序＝淘汰序的依据；盘上无序，时刻才是序）
+    const rows = entries
+      .map(([k, v]) => (v && typeof v === 'object' && v.runId === k ? v : { ...v, runId: k }))
+      .sort((a, b) => (a.recordedAt ?? 0) - (b.recordedAt ?? 0));
+    for (const rec of rows) {
+      if (records.size >= RECORDS_MAX) {
+        const oldest = records.keys().next().value;
+        records.delete(oldest);
+        // 淘汰的最旧记录也同步删盘（否则盘比内存大，重启又把它 hydrate 回来＝淘汰失效）
+        if (reviewTable) reviewTable.delete(oldest).catch(() => {});
+      }
+      records.set(rec.runId, rec);
+    }
+    return records.size;
+  }
 
   /**
    * generate 成功后登记（index.mjs reflow 钩子调）。spec 是 normalizeSpec 之后的产物
    * （providerParams 已过 declaredParams 闸），快照即"当时真正提交的参数"。
+   * P1-5 起 async：有 reviewTable 时写穿落盘（await 完才返回——调用方都在 async 上下文里）。
    */
-  function recordRun({ runId, sessionId, provider, spec, assetIds, kind, model, estimate } = {}) {
+  async function recordRun({ runId, sessionId, provider, spec, assetIds, kind, model, estimate } = {}) {
     if (!runId || !spec) throw err('BAD_SPEC', 'recordRun 需要 runId + spec（参数保真的唯一依据）', { reasons: ['missing:runId|spec'] });
     if (records.size >= RECORDS_MAX) {
       const oldest = records.keys().next().value;
       records.delete(oldest); // 写入序淘汰最旧（有界防长会话膨胀，与 tools 层同款手法）
+      if (reviewTable) reviewTable.delete(oldest).catch(() => {}); // P1-5：盘上同删（淘汰才真淘汰）
     }
     const rec = {
       runId, sessionId: sessionId ?? null, provider: provider ?? null,
@@ -77,6 +125,7 @@ export function createReviewSurface(deps = {}) {
       reflow: null, // { via:'image'|'frames'|'skipped', refs:[], frames:[], reason:string|null }
     };
     records.set(runId, rec);
+    await persistRec(rec);
     return rec;
   }
 
@@ -84,11 +133,12 @@ export function createReviewSurface(deps = {}) {
     return typeof runId === 'string' && runId.length ? records.get(runId) ?? null : null;
   }
 
-  /** reflow 计划回填（抽帧/存图完成后）。 */
-  function markReflow(runId, reflow) {
+  /** reflow 计划回填（抽帧/存图完成后）。P1-5 起 async：回填也写穿（重启后 reflow 态不丢）。 */
+  async function markReflow(runId, reflow) {
     const rec = getRecord(runId);
     if (!rec) return null;
     rec.reflow = reflow;
+    await persistRec(rec);
     return rec;
   }
 
@@ -101,12 +151,13 @@ export function createReviewSurface(deps = {}) {
    *   为基（不填 0 冒充"seed=0 是原样"——0 是合法 seed 值，填它会改变语义）。
    * · round：同 runId 同动词的第几次重跑（进哈希 ⇒ 每次点击参数不同，幂等键随 seed 变，
    *   不会撞 idemKey 去重被吞）。
-   * @returns {{spec:object, seed:number, round:number, baseSeed:number|null}}
+   * @returns {Promise<{spec:object, seed:number, round:number, baseSeed:number|null}>}
+   * P1-5 起 async：轮次计数（__rounds）写穿落盘——重启后 round 接着涨，不回到 1 撞 idemKey 去重。
    */
-  function rerollParams({ runId, verb, providerOverride } = {}) {
+  async function rerollParams({ runId, verb, providerOverride } = {}) {
     const rec = getRecord(runId);
     if (!rec) {
-      throw err('BAD_SPEC', `run ${runId || '(空)'} 无评审记录（重启后内存记录不保留）⇒ 拒 reroll：不拿 manifest 的 promptHash 猜参数`, { reasons: ['REVIEW_RECORD_MISSING'], runId: runId ?? null });
+      throw err('BAD_SPEC', `run ${runId || '(空)'} 无评审记录（域读不回来或确未登记）⇒ 拒 reroll：不拿 manifest 的 promptHash 猜参数`, { reasons: ['REVIEW_RECORD_MISSING'], runId: runId ?? null });
     }
     if (!['reroll', 'variation', 'retry-with-model'].includes(verb)) throw err('BAD_SPEC', `rerollParams 只认 reroll|variation|retry-with-model（收到 ${verb}）`, { reasons: [`bad_enum:verb=${verb}`] });
     const spec = JSON.parse(JSON.stringify(rec.spec));
@@ -117,6 +168,7 @@ export function createReviewSurface(deps = {}) {
     const seed = deriveSeed({ baseSeed, runId, verb, round });
     spec.render = { ...(spec.render || {}), seed };
     if (providerOverride) spec.provider = providerOverride; // retry-with-model：点名换 provider（仍走 selectProvider 闸）
+    await persistRec(rec); // P1-5：轮次写穿（重启后不撞 idemKey 去重）
     return { spec, seed, round, baseSeed };
   }
 
@@ -222,7 +274,7 @@ export function createReviewSurface(deps = {}) {
     return { kind, assetIds, frames, bytes, skipped };
   }
 
-  return { records, recordRun, getRecord, markReflow, rerollParams, rerollGate, chargeReroll, regenerate, newRunId, reportCard, reflowPlan };
+  return { records, recordRun, getRecord, markReflow, rerollParams, rerollGate, chargeReroll, regenerate, newRunId, reportCard, reflowPlan, hydrate };
 }
 
 /**

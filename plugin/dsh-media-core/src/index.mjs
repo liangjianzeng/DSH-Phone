@@ -524,8 +524,23 @@ export async function apply(ctx, config = {}) {
   //   · reflow 钩子：generate 成功后登记评审记录 + 产物回灌会话（image block → agent 自评）。
   //     钩子包在 kernel.callHost 外面（不改工具线一行）：generate 成功且有 agent ⇒ 回灌；
   //     回灌失败绝不影响生成结论（try/catch 全包，产物已在账本/资产库）。
-  const review = createReviewSurface({ kernel, log });
+  // P1-5（2026-12-08）：评审记录持久化——review 面接 media_review/records 表（写穿 + 启动
+  //   hydrate 回填），重启后评审卡仍可用、reroll 不拒（__rounds 同盘，不撞 idemKey 去重）。
+  //   域缺席（storageDomain 没给 review）⇒ 纯内存降级（旧语义），不假持久化。
+  const reviewDomain = domains.review ?? null;
+  const reviewTable = reviewDomain ? reviewDomain.table('records') : null;
+  const review = createReviewSurface({ kernel, log, reviewTable });
   kernel.review = review; // remote.review 方法体与自检要用（configApi 同款挂载纪律）
+  if (reviewTable) {
+    try {
+      const n = await review.hydrate();
+      log('info', `评审记录回填：${n} 条（media_review/records）`);
+    } catch (e) {
+      // 域读不回来 ⇒ 响亮记日志（评审面是 reroll 保真的唯一依据，不静默当"没有记录"）；
+      // 但不打死 boot——生成/看板面照常，评审面降级为"新记录可用、旧记录不可用"。
+      log('error', `评审记录回填失败（评审面降级：旧记录不可用，新记录照常登记）：${e?.message || e}`);
+    }
+  }
   const reflow = createReflowHook({ review, attachments: ctx.attachments ?? null, log });
   // callHost 包装：只拦 generate 的成功返回做回灌，其余原样透传（四工具双射不破——
   // 包的是 kernel.callHost 这个闭包入口，不是 hostMethods 的定义面）。

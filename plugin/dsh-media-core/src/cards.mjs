@@ -118,7 +118,7 @@ export function createMediaReviewKind(deps = {}) {
   async function rerollFlow(agent, proposal, verb, runId, sessionId, { providerOverride } = {}) {
     let derived;
     try {
-      derived = review.rerollParams({ runId, verb, providerOverride });
+      derived = await review.rerollParams({ runId, verb, providerOverride }); // P1-5：async（轮次写穿落盘）
     } catch (e) {
       return { status: 'refused', reason: `参数保真推导失败：${e?.message || e}` };
     }
@@ -212,18 +212,19 @@ export function createReflowHook(deps = {}) {
   async function onGenerateSucceeded({ runId, payload, rawSpec, agent, sessionId, caller } = {}) {
     const summary = payload?.summary || {};
     // ① 登记评审记录（reroll 参数保真的唯一依据；spec 深快照在 recordRun 里）
-    const rec = review.recordRun({
+    //    P1-5：recordRun/markReflow 改 async（写穿持久化），这里全部 await。
+    const rec = await review.recordRun({
       runId, sessionId: sessionId ?? null, provider: summary.provider ?? null,
       spec: rawSpec, assetIds: payload?.assetIds ?? [],
       kind: summary.kind ?? null, model: summary.model ?? null, estimate: payload?.estimate ?? null,
     });
     // ② 回灌：无 agent（卡片/GUI 调用）⇒ 不回灌、明说；有 agent ⇒ 素材→附件→inbox 消息。
     if (!agent || typeof agent.inbox?.send !== 'function') {
-      review.markReflow(runId, { via: 'skipped', reason: agent ? 'agent.inbox 缺席' : '无 agent（非工具调用）⇒ 不回灌', refs: [], frames: [] });
+      await review.markReflow(runId, { via: 'skipped', reason: agent ? 'agent.inbox 缺席' : '无 agent（非工具调用）⇒ 不回灌', refs: [], frames: [] });
       return { recorded: true, reflowed: false, reason: '无 agent ⇒ 未回灌（产物与评审记录照常落账）' };
     }
     if (!attachments || typeof attachments.saveImages !== 'function') {
-      review.markReflow(runId, { via: 'skipped', reason: 'ctx.attachments 缺席 ⇒ 无法存附件', refs: [], frames: [] });
+      await review.markReflow(runId, { via: 'skipped', reason: 'ctx.attachments 缺席 ⇒ 无法存附件', refs: [], frames: [] });
       log('warn', `run ${runId} 回灌跳过：attachments 服务缺席（明说，不假存）`);
       return { recorded: true, reflowed: false, reason: 'attachments 缺席' };
     }
@@ -236,7 +237,7 @@ export function createReflowHook(deps = {}) {
       inputs.push({ data: fs.readFileSync(fp), mediaType: 'image/png', name: `${runId}-${pathBase(fp)}` });
     }
     if (!inputs.length) {
-      review.markReflow(runId, { via: 'skipped', reason: (plan.skipped || []).join('；') || '无可回灌素材', refs: [], frames: [] });
+      await review.markReflow(runId, { via: 'skipped', reason: (plan.skipped || []).join('；') || '无可回灌素材', refs: [], frames: [] });
       return { recorded: true, reflowed: false, reason: (plan.skipped || [])[0] || '无可回灌素材' };
     }
     // 存附件（宿主校验字节/限额；超限抛 AttachmentError ⇒ 如实记，不降级不截断冒充）
@@ -244,7 +245,7 @@ export function createReflowHook(deps = {}) {
     try {
       refs = await attachments.saveImages(inputs);
     } catch (e) {
-      review.markReflow(runId, { via: 'skipped', reason: `saveImages 拒：${e?.message || e}`, refs: [], frames: [] });
+      await review.markReflow(runId, { via: 'skipped', reason: `saveImages 拒：${e?.message || e}`, refs: [], frames: [] });
       log('warn', `run ${runId} 回灌存附件失败：${e?.message || e}`);
       return { recorded: true, reflowed: false, reason: String(e?.message || e) };
     }
@@ -256,7 +257,7 @@ export function createReflowHook(deps = {}) {
     ];
     const message = { id: randomUUID(), role: 'user', content, source: { kind: 'user' } };
     agent.inbox.send(message, 'next-turn', true);
-    review.markReflow(runId, { via: plan.bytes?.length ? 'image' : 'frames', refs, frames: plan.frames || [], skipped: plan.skipped || [] });
+    await review.markReflow(runId, { via: plan.bytes?.length ? 'image' : 'frames', refs, frames: plan.frames || [], skipped: plan.skipped || [] });
     return { recorded: true, reflowed: true, refs: refs.length, skipped: plan.skipped || [] };
   }
 

@@ -1,4 +1,4 @@
-// 六张域的声明（照 design-implementation.md §2.6 域清单，一字不差地落成代码）
+// 七张域的声明（照 design-implementation.md §2.6 域清单 + P1-5 review 追加域，一字不差地落成代码）
 // ────────────────────────────────────────────────────────────────────────────
 // 判据脚本用它开"每用例独立 DSH_HOME"下的两本账 + 四张辅助域。宿主真实现里换成
 // `ctx.storageDomain.defineDomain(...)` 即可，**spec 形状一致**（name/version/layout/
@@ -14,6 +14,8 @@ export const DOMAIN_SPECS = {
   models: { name: 'media_models', version: 1, layout: 'per-record', global: { lastProbeAt: 0 }, tables: ['refs', 'origins'] },
   services: { name: 'media_services', version: 1, layout: 'single', global: { bootId: '' }, tables: ['services', 'egress_log'] },
   quota: { name: 'media_quota', version: 1, layout: 'single', global: { day: '' }, tables: ['sessions', 'hosts'] },
+  // P1-5（2026-12-08）：评审记录持久化（与 src/core/domains.mjs 的 review 域同形状）。
+  review: { name: 'media_review', version: 1, layout: 'per-record', global: { lastHydrateAt: 0 }, tables: ['records'] },
 };
 
 /** §23.3-5 的 15 个 StatEvent.kind（M0-05 断言"全部可写"就吃这份清单）。 */

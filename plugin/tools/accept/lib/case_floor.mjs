@@ -13,6 +13,8 @@ export const ASSERTION_FLOOR = {
   'm0_core.mjs': {
     tools: 8, 'persist-gate': 24, 'publish-gate': 6, gc: 5, 'vram-attribution': 4, 'ipc-ledger': 5,
     impl: 16, deps: 1, 'ui-slots': 8,
+    // review-persist（P1-5 评审记录持久化，2026-12-08）：实测 ran=5，下限取 ~80%。
+    'review-persist': 4,
     // skill（M2-05 skill 本体，2026-12-05 判据子智能体交付）：实测 ran=12（pass=11 skipped=1），下限取 ~80%。
     skill: 9, _: 4,
   },
