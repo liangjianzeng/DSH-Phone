@@ -11,3 +11,7 @@ export { perr, requireHttp, assertDeclaredParams, lineageBits, mapSubmitStatus }
 // 音乐通道（DGX ACE-Step 原生 API：release_task/query_result/v1/audio；lead 2026-12-05 裁决改道，
 // 不再走已离线的 GeekPro :8190 壳；破坏性路由在 deny 表、声纹走 release_task 字段需 consent）
 export { createMusicProvider, PROVIDER_NAME as MUSIC_PROVIDER_NAME, DENIED_ROUTES as MUSIC_DENIED_ROUTES, APPROVAL_FOR_DENIED as MUSIC_UNLOAD_APPROVAL, NOT_ADVERTISED as MUSIC_NOT_ADVERTISED } from './music/provider.mjs';
+
+// 语音通道（llama.cpp llama-server OpenAI 兼容 TTS：/v1/audio/speech 同步直取，
+// 2026-12-07 DGX Kokoro-82M 实证；中文等非英文需上游音素化 + providerParams.rawPrompt=true）
+export { createVoiceProvider, PROVIDER_NAME as VOICE_PROVIDER_NAME, SERVICE as VOICE_SERVICE } from './voice/provider.mjs';
