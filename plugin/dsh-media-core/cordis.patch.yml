@@ -113,6 +113,10 @@
           enabled: true
           path: /media/objects
           supportsRange: false
+          # P1-3（2026-12-08）：面板数据 HTTP 后备通道。remote.media 缝断时 client
+          # fetchList 退回这条路（GET 只读闭集匿名 / 写动作 required，loopback-only CORS）。
+          # 逻辑半在 src/core/panel-route.mjs（判据直测）；不带尾斜杠（同 path 教训）。
+          panelPath: /media/panel
         telemetry:
           # 遥测默认关闭，必须显式开启（M0-12）；导出列名一律物理量，禁结算类字段名。
           enabled: false

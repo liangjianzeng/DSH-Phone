@@ -60,7 +60,7 @@ import { V } from './lib/vocab.mjs';
 import { createToolSurface } from '../../dsh-media-core/src/tools/index.mjs';
 import { MEDIA_TOOL_NAMES, REVIEW_CARD, REVIEW_VERBS, CLIENT_ID, DOCK_ENTRY_ID, SETTINGS_IDS, LEFT_PANEL_SLOT, MAIN_SLOT, LEFT_PANEL_ID } from '../../dsh-media-core/src/client/ui-manifest.mjs';
 
-const CASES = ['field-contract', 'panel-fields', 'dock-settings', 'unknown-never-zero', 'unmount-clean', 'replay-safe', 'data-seam', 'anti-vacuity'];
+const CASES = ['field-contract', 'panel-fields', 'dock-settings', 'unknown-never-zero', 'unmount-clean', 'replay-safe', 'data-seam', 'panel-fallback', 'anti-vacuity'];
 const NOT_YET = {
   'panel-fields': 'M1-11 右栏四页签渲染面未落地（判据先于实现：占位面齐了但页签体/逐字段渲染没有 ⇒ 预期红）',
   'dock-settings': 'M1-11 Settings 页与 composer dock 轻控件未落地（同上，预期红）',
@@ -849,6 +849,151 @@ async function caseDataSeam(h, surface, src) {
   return {};
 }
 
+// ── case: panel-fallback（P1-3/P1-4 client 半，2026-12-08）─────────────────
+// P1-3 DoD"remote 缝断时面板仍可用（fetch 兜底）"的 client 半：fetchList 的
+// remote 主/fetch 备双通道。host 半（panel-route.mjs 纯逻辑）在 m0_core 的
+// panel-route case 判；这里判**取数封装的路由决策**：
+//   ① remote 成功 ⇒ 不碰 fetch（主路优先，不多打一条 HTTP）；
+//   ② 命名空间方法缺席 / remote 传输抛错 ⇒ fetch 后备接住（GET 只读闭集、
+//      POST 写动作，URL/体与 host 侧 resolvePanelCall 口径对齐）；
+//   ③ 业务拒（ok:false）**不**兜底重打（config save/cancel 是写动作，双写不可接受）；
+//   ④ 两路都断 ⇒ 错误带 trace（可操作，不装"暂无数据"）；
+//   ⑤ P1-4：host job list 真返回随附 poll 节奏（服务端下发，客户端只夹取）；
+//   ⑥ 取消按钮只出现在非终态行（TERMINAL_STATES 纪律），cancelJob 缺席不渲染。
+// fetch/localStorage 用替身（Node 判据环境没有浏览器），测完恢复——不污染后续 case。
+async function casePanelFallback(h, surface, src) {
+  const realFetch = globalThis.fetch;
+  const realLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const spies = [];
+  const installFetch = (handler) => {
+    globalThis.fetch = async (url, init) => {
+      const rec = { url: String(url), method: (init && init.method) || 'GET', body: init && init.body ? String(init.body) : null };
+      spies.push(rec);
+      return handler(rec);
+    };
+  };
+  const jsonResponse = (obj, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => obj, text: async () => JSON.stringify(obj) });
+  const okPayload = { tool: 'media_job', action: 'list', ok: true, jobs: [{ runId: 'fb-1', state: 'running', kind: 'image', provider: 'comfyui', externalId: null, updatedAt: 1 }], truncated: false, poll: { panelMs: 60000, badgeMs: 30000 } };
+
+  // ① remote 主路成功 ⇒ fetch 零调用（主路优先）。
+  await h.test('①remote.media 主路成功 ⇒ 不碰 fetch 后备（主路优先，不多打 HTTP）', async () => {
+    installFetch(() => { throw new Error('①号判据不该走到 fetch'); });
+    const mediaNs = { async job(args) { return { ok: true, value: okPayload }; } };
+    const { reg } = simulateClientModule(src, { remote: { $mount: () => Promise.resolve() }, remoteNamespace: mediaNs });
+    await new Promise((r) => setTimeout(r, 80));
+    const tab = reg.keyedRegs.find((r) => r.name === PANEL_SLOT && r.key === 'queue');
+    ok(tab, 'queue 页签体未注册');
+    const out = await tab.inject().load();
+    ok(out && Array.isArray(out.jobs) && out.jobs.length === 1, 'remote 主路必须解出裸 payload');
+    eq(spies.length, 0, 'remote 成功时 fetch 后备必须零调用');
+    return { detail: 'remote 主路命中、fetch 0 次' };
+  });
+
+  // ② remote 缝断（命名空间方法缺席）⇒ fetch 后备接住：GET 只读闭集走 query。
+  await h.test('②remote 方法缺席 ⇒ fetch 后备接住（GET /media/panel/job?action=list 解出 payload）', async () => {
+    spies.length = 0;
+    installFetch(() => jsonResponse({ ok: true, value: okPayload }));
+    // remoteNamespace={} ⇒ inject 成功但方法缺席（真"命名空间缺席"要等 2s 注入超时，
+    // 同一条兜底分支，这里用快路径判分派口径）。
+    const { reg } = simulateClientModule(src, { remote: { $mount: () => Promise.resolve() }, remoteNamespace: {} });
+    await new Promise((r) => setTimeout(r, 80));
+    const tab = reg.keyedRegs.find((r) => r.name === PANEL_SLOT && r.key === 'queue');
+    const out = await tab.inject().load();
+    ok(out && Array.isArray(out.jobs) && out.jobs[0].runId === 'fb-1', 'fetch 后备必须解出 {ok:true,value} 的 value');
+    eq(spies.length, 1, 'fetch 后备必须恰一次调用');
+    eq(spies[0].method, 'GET', 'job.list 是只读闭集 ⇒ 必须 GET');
+    ok(spies[0].url.startsWith('/media/panel/job') && spies[0].url.includes('action=list'), `URL 口径必须与 host resolvePanelCall 对齐（实得 ${spies[0].url}）`);
+    return { detail: `GET ${spies[0].url} → payload 解出` };
+  });
+
+  // ②b remote 传输抛错（网关炸/连接断）⇒ 同样落 fetch 后备。
+  await h.test('②b remote 传输抛错 ⇒ fetch 后备接住（传输失败才兜底）', async () => {
+    spies.length = 0;
+    installFetch(() => jsonResponse({ ok: true, value: okPayload }));
+    const mediaNs = { async job() { throw new Error('gateway down'); } };
+    const { reg } = simulateClientModule(src, { remote: { $mount: () => Promise.resolve() }, remoteNamespace: mediaNs });
+    await new Promise((r) => setTimeout(r, 80));
+    const tab = reg.keyedRegs.find((r) => r.name === PANEL_SLOT && r.key === 'queue');
+    const out = await tab.inject().load();
+    ok(out && out.jobs && out.jobs[0].runId === 'fb-1', '传输抛错后 fetch 后备必须接住');
+    eq(spies.length, 1, 'fetch 后备恰一次');
+    return { detail: 'remote 抛错 → fetch 接住' };
+  });
+
+  // ③ 业务拒不兜底重打（ok:false ⇒ 上抛，fetch 零调用——写动作双写不可接受）。
+  await h.test('③业务拒（ok:false）⇒ 不碰 fetch 后备、原因上抛（防写动作双打）', async () => {
+    spies.length = 0;
+    installFetch(() => { throw new Error('③号判据不该走到 fetch'); });
+    const mediaNs = { async job() { return { ok: false, error: { message: 'BAD_SPEC: media_job 未知 action：nope' } }; } };
+    const { reg } = simulateClientModule(src, { remote: { $mount: () => Promise.resolve() }, remoteNamespace: mediaNs });
+    await new Promise((r) => setTimeout(r, 80));
+    const tab = reg.keyedRegs.find((r) => r.name === PANEL_SLOT && r.key === 'queue');
+    let threw = null;
+    try { await tab.inject().load(); } catch (e) { threw = e; }
+    ok(threw, '业务拒必须上抛（外壳渲染进面板，不装无数据）');
+    ok(String(threw && threw.message).includes('BAD_SPEC'), `上抛原因必须带 host 的拒因（实得 ${threw && threw.message}）`);
+    eq(spies.length, 0, '业务拒不得重打 fetch（双写不可接受）');
+    return { detail: 'ok:false → 上抛、fetch 0 次' };
+  });
+
+  // ④ 两路都断 ⇒ 错误带 trace（可操作定位，不装"暂无数据"）。
+  await h.test('④两路都断 ⇒ 上抛原因带通道 trace（可操作，不装无数据）', async () => {
+    spies.length = 0;
+    installFetch(() => jsonResponse({ ok: false, error: 'HTTP 路由缺席' }, 404));
+    const mediaNs = { async job() { throw new Error('gateway down'); } };
+    const { reg } = simulateClientModule(src, { remote: { $mount: () => Promise.resolve() }, remoteNamespace: mediaNs });
+    await new Promise((r) => setTimeout(r, 80));
+    const tab = reg.keyedRegs.find((r) => r.name === PANEL_SLOT && r.key === 'queue');
+    let threw = null;
+    try { await tab.inject().load(); } catch (e) { threw = e; }
+    ok(threw, '两路都断必须上抛');
+    ok(String(threw && threw.message).includes('trace'), `上抛原因必须带 trace（实得 ${threw && threw.message}）`);
+    ok(String(threw && threw.message).includes('404') || String(threw && threw.message).includes('路由'), 'trace 必须能看出断在哪一层');
+    return { detail: `两路断 ⇒ ${String(threw && threw.message).slice(0, 80)}…` };
+  });
+
+  // ⑤ P1-4：host job list 真返回随附 poll 节奏（服务端下发；行键锚点不受影响）。
+  await h.test('⑤host job list 真返回随附 poll.panelMs/badgeMs（P1-4 服务端下发节奏）', async () => {
+    const r = await surface.callHost('job', { action: 'list' }, 'card');
+    ok(r.poll && typeof r.poll === 'object', 'job list 必须随附 poll 对象');
+    eq(r.poll.panelMs, 60000, 'poll.panelMs 必须 60s（与客户端 PANEL_MS 兜底同值）');
+    eq(r.poll.badgeMs, 30000, 'poll.badgeMs 必须 30s（dock 节奏）');
+    // 行键锚点不动（field-contract 的 ANCHORS.jobs deepEq 不受 poll 影响）。
+    deepEq(Object.keys(r.jobs[0]).sort(), ['externalId', 'kind', 'provider', 'runId', 'state', 'updatedAt'].sort(), '行键集合必须仍是六字段锚点');
+    return { detail: `poll=${JSON.stringify(r.poll)}，行键不变` };
+  });
+
+  // ⑥ 取消按钮只出现在非终态行；cancelJob 缺席 ⇒ 不渲染（降级纪律同 svcAction）。
+  await h.test('⑥取消按钮：非终态行有、终态行无、cancelJob 缺席不渲染（P1-4）', async () => {
+    const mediaNs = { async job() { return { ok: true, value: okPayload }; } };
+    const { reg } = simulateClientModule(src, { remote: { $mount: () => Promise.resolve() }, remoteNamespace: mediaNs });
+    await new Promise((r) => setTimeout(r, 80));
+    const tab = reg.keyedRegs.find((r) => r.name === PANEL_SLOT && r.key === 'queue');
+    const data = {
+      jobs: [
+        { runId: 'q-run', state: 'running', kind: 'image', provider: 'comfyui', externalId: null, updatedAt: 1 },
+        { runId: 'q-done', state: 'succeeded', kind: 'image', provider: 'comfyui', externalId: null, updatedAt: 2 },
+      ],
+      truncated: false,
+    };
+    const elWith = renderEntry(tab, { panel: 'queue', data, cancelJob: async () => ({ ok: true, applied: true }) });
+    const btns = findAll(elWith, (n) => n.type === 'button' && n.props && n.props['data-media-cancel'] !== undefined);
+    deepEq(btns.map((b) => b.props['data-media-cancel']), ['q-run'], '取消按钮必须只在非终态行（succeeded 行不得有）');
+    const elWithout = renderEntry(tab, { panel: 'queue', data });
+    const btns2 = findAll(elWithout, (n) => n.type === 'button' && n.props && n.props['data-media-cancel'] !== undefined);
+    eq(btns2.length, 0, 'cancelJob 句柄缺席 ⇒ 按钮不渲染（不抛错、不装可取消）');
+    // cancel 动作走同一条 fetchList 通道：cancelJob 句柄在 inject 产出里（POST 写路径）。
+    const inj = tab.inject();
+    ok(typeof inj.cancelJob === 'function', 'queue 页签 inject 必须给 cancelJob 句柄');
+    return { detail: `非终态 ${btns.length} 按钮 / 终态 0 / 缺席 0` };
+  });
+
+  // 收尾：恢复全局替身（不污染后续 case）。
+  globalThis.fetch = realFetch;
+  if (realLocalStorage) Object.defineProperty(globalThis, 'localStorage', realLocalStorage);
+  return {};
+}
+
 // ── case: anti-vacuity（变异副本必须红；M3 只认 throws/throwsCode/throwsAsync/throwsCodeAsync）──
 // 变异必须落在**今天就有占用/有数据的面**上（M0-19 toolview、Host 返回），
 // 不能落在"尚未落地的 M1-11 面板"上 —— 落在未落地面上时正例本来就红，
@@ -962,6 +1107,7 @@ async function main() {
     if (c === 'unmount-clean') return h.finish(await caseUnmountClean(h, src));
     if (c === 'replay-safe') return h.finish(await caseReplaySafe(h, surface, src));
     if (c === 'data-seam') return h.finish(await caseDataSeam(h, surface, src));
+    if (c === 'panel-fallback') return h.finish(await casePanelFallback(h, surface, src));
     if (c === 'anti-vacuity') return h.finish(await caseAntiVacuity(h, surface, src));
     h.skip(c, `未落地：${NOT_YET[c] || '未知 case'}`);
     return h.finish();

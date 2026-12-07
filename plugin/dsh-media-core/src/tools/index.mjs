@@ -19,6 +19,10 @@ const JOB_READ_MAX = 65_536;
 const ASSET_ACTIONS = ['get', 'list', 'favorite', 'delete', 'publish'];
 const JOB_ACTIONS = ['get', 'list', 'read', 'cancel'];
 const SERVICE_ACTIONS = ['list', 'status', 'start', 'stop', 'models', 'probe', 'logs'];
+// P1-4（2026-12-08）：job list 载荷随附的服务端轮询节奏（device-manager 同款：
+// 前后端不许各写一份间隔，Host 下发、客户端 clampMs 夹到 MIN 下限）。
+const JOB_POLL_PANEL_MS = 60_000;
+const JOB_POLL_BADGE_MS = 30_000;
 
 /**
  * @param {object} deps core 注入面（缺项即 DEPENDENCY_MISSING，不静默兜底）
@@ -390,7 +394,10 @@ export function createToolSurface(deps = {}) {
         if (args.state && r.state !== args.state) continue;
         out.push({ runId: r.runId ?? id, state: r.state, kind: r.kind ?? null, provider: r.provider ?? null, externalId: r.externalId ?? null, updatedAt: r.updatedAt ?? null });
       }
-      return { tool: 'media_job', action, ok: true, jobs: out.slice(0, args.limit ?? 50), truncated: out.length > (args.limit ?? 50) };
+      // P1-4（2026-12-08）：近实时更新的服务端下发节奏（device-manager 同款——
+      // Host 统一下发，客户端只夹取不各写一份）。panelMs＝页签静默轮询间隔，
+      // badgeMs＝dock 计数刷新间隔。行字段锚点（ANCHORS.jobs）不动，只加信封键。
+      return { tool: 'media_job', action, ok: true, jobs: out.slice(0, args.limit ?? 50), truncated: out.length > (args.limit ?? 50), poll: { panelMs: JOB_POLL_PANEL_MS, badgeMs: JOB_POLL_BADGE_MS } };
     }
     if (action === 'get') {
       const id = args.runId || args.jobId;

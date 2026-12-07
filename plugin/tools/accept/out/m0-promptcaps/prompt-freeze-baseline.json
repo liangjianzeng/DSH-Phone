@@ -2,7 +2,7 @@
   "case": "prompt-freeze",
   "criteria": "docs/design-implementation.md M0-10：连续 10 轮文本零变化；文本变化却未更新基线 → 判红（风险 11）",
   "rounds": 10,
-  "generatedAt": "2026-12-07T18:13:51.724Z",
+  "generatedAt": "2026-12-07T19:14:48.879Z",
   "generatedBy": "node tools/accept/m0_promptcaps.mjs --case prompt-freeze --update-baseline",
   "generator": {
     "node": "v22.23.1",
@@ -36,8 +36,8 @@
   "provenance": {
     "files": {
       "dsh-media-core/src/index.mjs": {
-        "sha256": "5cf3f25a5957811338625e1fea905bfc2508ec615c2211b98ce263b2f16f9efe",
-        "bytes": 79353
+        "sha256": "53950de8bba1525e7abe4c2b480c95543ed620b473a5c24568b42a0ced2b4615",
+        "bytes": 81036
       },
       "dsh-media-core/src/core/kernel.mjs": {
         "sha256": "34b9b6c13160415eae67406f00f20c780b8030f6a832e02fc33aa691433db722",

@@ -92,6 +92,44 @@ window.__ModuleLoader__.load({
     // 功能 B（2026-12-07）：+config（图形化配置 CRUD 数据缝，Host 侧 kernel.configApi）。
     const REMOTE_METHODS = ['job', 'asset', 'service', 'config'];
 
+    // ── P1-3（2026-12-08）：fetch 后备通道 ─────────────────────────────────
+    // remote.media 主路缺席/抛错时退回 Host 的 /media/panel HTTP 路由
+    // （src/core/panel-route.mjs）。只读闭集与 Host 侧 PANEL_READ_ONLY 逐字同源
+    // （判据对账两边集合）：GET 走 query，其余一律 POST JSON 体。
+    const PANEL_BASE_DEFAULT = '/media/panel';
+    const PANEL_BASE_STORAGE_KEY = 'mediaPanel.baseUrl';   // localStorage 覆盖（端口转发/代理场景）
+    const FETCH_READ_ONLY = new Set([
+      'job.list',
+      'asset.list',
+      'service.list', 'service.models', 'service.status',
+      'config.list', 'config.capabilities', 'config.fleet', 'config.quota',
+    ]);
+
+    // ── P1-4（2026-12-08）：近实时更新的节奏常量（device-manager 同款）──────
+    // 间隔优先取服务端下发的 data.poll.panelMs / badgeMs（Host tools/index.mjs
+    // job list 随附），这两个常量只是读不到时的兜底；MIN_* 是夹取下限——服务端
+    // 下发畸形值（字符串/0/负数/过小）时不许把面板打成每秒刷新。
+    const PANEL_MS = 60_000;
+    const BADGE_MS = 30_000;
+    const MIN_PANEL_MS = 5_000;
+    const MIN_BADGE_MS = 10_000;
+
+    /** 服务端下发的间隔可能是 undefined/字符串/0/负数 ⇒ 一律夹到合法区间（纯函数，判据直测）。 */
+    function clampMs(value, fallback, min) {
+      const num = Number(value);
+      if (!Number.isFinite(num) || num <= 0) return fallback;
+      return Math.max(min, Math.round(num));
+    }
+
+    /** document 可能不存在（SSR/Node 判据环境），取不到就当作可见，别抛异常。 */
+    function isPageHidden() {
+      try {
+        return typeof document !== 'undefined' && document.hidden === true;
+      } catch {
+        return false;
+      }
+    }
+
     const DICT = {
       en: {
         thumbnail: 'image asset', audio: 'audio asset', video: 'video first frame',
@@ -103,6 +141,8 @@ window.__ModuleLoader__.load({
         // M1-11 页签/面板
         assetsTitle: 'Assets', queueTitle: 'Queue', servicesTitle: 'Services', modelsTitle: 'Models',
         svcProbe: 'Probe', svcProbing: '…', svcProbed: 'Probe ok', svcProbeFailed: 'Probe failed',
+        // P1-4（2026-12-08）：队列取消按钮（非终态行才渲染；job{cancel} 幂等）
+        cancelJob: 'Cancel', cancelBusy: '…', cancelFailed: 'Cancel failed', cancelDone: 'Cancel sent',
         // P0（2026-12-06）：创作页签
         createTitle: 'Create', createKind: 'Kind', createPrompt: 'Prompt', createNegative: 'Negative',
         createVariants: 'Variants', createQuality: 'Quality', createSubmit: 'Generate',
@@ -147,6 +187,8 @@ window.__ModuleLoader__.load({
         // M1-11 页签/面板
         assetsTitle: '资产', queueTitle: '队列', servicesTitle: '服务', modelsTitle: '模型',
         svcProbe: '探活', svcProbing: '…', svcProbed: '探活通过', svcProbeFailed: '探活失败',
+        // P1-4（2026-12-08）：队列取消按钮（非终态行才渲染；job{cancel} 幂等）
+        cancelJob: '取消', cancelBusy: '…', cancelFailed: '取消失败', cancelDone: '取消已发出',
         // P0（2026-12-06）：创作页签
         createTitle: '创作', createKind: '类型', createPrompt: '提示词', createNegative: '负面提示',
         createVariants: '变体数', createQuality: '质量', createSubmit: '生成',
@@ -406,10 +448,26 @@ window.__ModuleLoader__.load({
     // 记录字段：runId / state / kind / provider / externalId / updatedAt（逐字）。
     // 消息位：truncated（有值才渲染）。数据缺失（payload 为 null）→ noData 占位，
     // 不编 0 条作业。
+    // P1-4（2026-12-08）：非终态行渲染取消按钮（cancelJob 句柄由 panelInject 给，
+    // 走同一条 fetchList 通道；缺席 ⇒ 按钮不渲染、不抛错——ServicesPanel 的
+    // svcAction 同款降级纪律）。行内 busy/结果如实上屏，不装"已取消"。
     function QueuePanel(props) {
       const t = props && props.t;
       const payload = props && props.data;
       const jobs = payload && Array.isArray(payload.jobs) ? payload.jobs : null;
+      const cancelJob = props && typeof props.cancelJob === 'function' ? props.cancelJob : null;
+      const [cancelState, setCancelState] = useState({});
+      const doCancel = (runId) => {
+        if (!cancelJob) return;
+        setCancelState((s) => ({ ...s, [runId]: { busy: true } }));
+        Promise.resolve(cancelJob({ action: 'cancel', runId }))
+          .then((r) => {
+            const ok = !!(r && r.ok);
+            const note = r && (r.note ?? r.error ?? null);
+            setCancelState((s) => ({ ...s, [runId]: { busy: false, ok, text: ok ? `${tk(t, 'cancelDone')}${note ? `: ${note}` : ''}` : `${tk(t, 'cancelFailed')}: ${note ?? 'unknown'}` } }));
+          })
+          .catch((e) => setCancelState((s) => ({ ...s, [runId]: { busy: false, ok: false, text: `${tk(t, 'cancelFailed')}: ${e && e.message ? e.message : String(e)}` } })));
+      };
       return h('div', { style: PS.root, 'data-media-panel': 'queue' },
         h('div', { style: PS.head },
           h('span', { style: PS.title }, tk(t, 'queueTitle')),
@@ -418,8 +476,21 @@ window.__ModuleLoader__.load({
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : jobs.length === 0
             ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
-            : jobs.map((job, i) => h('div', { key: (job && job.runId) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              recordRow(['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt'], job, t))),
+            : jobs.map((job, i) => {
+              const cs = job && job.runId ? cancelState[job.runId] : null;
+              const cancellable = !!(cancelJob && job && !TERMINAL_STATES.has(job.state));
+              return h('div', { key: (job && job.runId) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                recordRow(['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt'], job, t),
+                cancellable
+                  ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                    h('button', {
+                      type: 'button', style: { ...PS.btn, opacity: cs && cs.busy ? 0.6 : 1 },
+                      disabled: !!(cs && cs.busy),
+                      onClick: () => doCancel(job.runId), 'data-media-cancel': job.runId,
+                    }, cs && cs.busy ? tk(t, 'cancelBusy') : tk(t, 'cancelJob')),
+                    cs && cs.text ? h('span', { style: PS.meta }, cs.text) : null)
+                  : null);
+            }),
         messageLine(payload && payload.truncated, t, (v) => tk(t, 'truncated')));
     }
 
@@ -812,6 +883,25 @@ function assetPreview(item, t) {
         loadRef.current = props && typeof props.load === 'function' ? props.load : null;
         doLoad();
       }, [panel, doLoad]);
+      // P1-4（2026-12-08）：近实时静默轮询——queue/services 页签按服务端下发的
+      // poll.panelMs（Host tools/index.mjs job list 随附；读不到兜底 PANEL_MS、
+      // 下限 MIN_PANEL_MS）定时重拉 doLoad；页面隐藏（isPageHidden）跳过本轮，
+      // 不跟后台标签页抢 Host。静默＝不碰 error 态以外的 UI：刷新失败保留旧数据
+      // 与旧错误（下一次 tick 再试），不像首拉那样把面板打成错误页。
+      const pollMs = clampMs(data && data.poll && data.poll.panelMs, PANEL_MS, MIN_PANEL_MS);
+      const pollable = panel === TAB_QUEUE || panel === TAB_SERVICES;
+      useEffect(() => {
+        if (!pollable) return undefined;
+        const timer = setInterval(() => {
+          if (isPageHidden()) return;
+          const load = loadRef.current;
+          if (typeof load !== 'function') return;
+          Promise.resolve(load())
+            .then((out) => { setData(out && typeof out === 'object' ? out : null); })
+            .catch(() => { /* 静默：轮询失败保留旧数据，下轮再试 */ });
+        }, pollMs);
+        return () => clearInterval(timer);
+      }, [pollable, pollMs]);
       // 失败可见（2026-12-06）：取数抛错且无数据 ⇒ 面板直接渲染原因文本，
       // 用户看一眼面板即可转述，无需 F12。成功路径与判据路径不受影响。
       if (data == null && error) {
@@ -1416,35 +1506,110 @@ function assetPreview(item, t) {
           }).catch((e) => { console.warn('[media-panel] $mount 失败:', e); });
         }
 
-        // 取数封装：只走 remote.media 命名空间的 job/asset/service（与 kernel.callHost
-        // 同批 Host 方法，不直连 storageDomain/ctx.jobs）。mediaRemote 由 $mount
-        // 后的 ctx.inject 赋值（官方路径）；缺席/方法缺席/抛错 → 上抛原因，
-        // 外壳渲染进面板，不编数。
-        async function fetchList(method, args) {
-          // 等 inject 完成（mediaRemote 赋值）；最多等 2s，超时按缺席处理。
-          for (let i = 0; i < 40 && !mediaRemote; i++) await new Promise((r) => setTimeout(r, 50));
-          if (!mediaRemote || typeof mediaRemote[method] !== 'function') {
-            const reason = mediaRemote ? `方法 ${method} 缺席` : 'remote.media 命名空间缺席——挂载或注入失败';
-            console.warn(`[media-panel] fetch ${method}: ${reason}`);
-            throw new Error(reason);
+        // 取数封装：主路 remote.media 命名空间（与 kernel.callHost 同批 Host 方法，
+        // 不直连 storageDomain/ctx.jobs）；P1-3（2026-12-08）加 fetch 后备通道——
+        // 命名空间缺席/**传输层**抛错时退回 Host 的 /media/panel HTTP 路由
+        // （device-manager webServer+fetch 双保险范式；台账 DoD"remote 缝断时
+        // 面板仍可用"）。业务拒（ok:false，如 BAD_SPEC）不兜底重打——HTTP 路由
+        // 走同一条 kernel.callHost 方法体，只会得到同一个拒，重试双写更不可接受
+        // （config save/cancel 都是写动作）。失败上抛原因进 trace，外壳渲染进
+        // 面板，不编数。
+        // ── fetch 后备通道本体（P1-3）────────────────────────────────────
+        // baseUrl 可覆盖：页面可能被端口转发/代理（如 127.0.0.1:3083）提供，
+        // 而插件跑在另一个 DSH 实例（如 127.0.0.1:3080）。浏览器控制台执行一次：
+        //   localStorage.setItem('mediaPanel.baseUrl', 'http://127.0.0.1:3080/media/panel')
+        async function fetchViaHttp(method, args, trace) {
+          if (typeof fetch !== 'function') throw new Error('fetch 不可用（浏览器模块表或 Node 判据环境）');
+          let base = PANEL_BASE_DEFAULT;
+          let crossOrigin = false;
+          try {
+            const override = typeof localStorage !== 'undefined' && localStorage.getItem(PANEL_BASE_STORAGE_KEY);
+            if (override) { base = String(override).replace(/\/+$/, ''); crossOrigin = !base.startsWith('/'); }
+          } catch { /* 隐私模式 localStorage 不可用 ⇒ 同源默认 */ }
+          const action = args && args.action;
+          const read = FETCH_READ_ONLY.has(`${method}.${action}`);
+          const query = new URLSearchParams();
+          for (const [k, v] of Object.entries(args || {})) {
+            if (k === 'action' || v === undefined || v === null || v === '') continue;
+            query.set(k, String(v));
           }
-          // 失败上抛（2026-12-06）：外壳接住后把原因渲染进面板，用户无需 F12。
-          // RemoteResult 解包（2026-12-06 面板无数据根因）：命名空间服务方法
-          // （RemoteNamespaceService.job/asset/service）返回 {ok:true, value} 或
-          // {ok:false, error} 包装；面板组件期望裸 payload（payload.jobs/assetIds/
-          // providers…）。旧版把整个包装对象交给面板 ⇒ payload.jobs 是 undefined ⇒
-          // 永远 noData。此处解出 value；ok:false 上抛 error 让外壳渲染原因。
-          const out = await mediaRemote[method](args);
+          // 只读闭集走 GET（query 带 action+参数）；其余一律 POST JSON 体。
+          // 路径尾段=method、query/body 带 action——与 Host 侧 resolvePanelCall
+          // 的解析口径逐字对齐（src/core/panel-route.mjs）。
+          const qs = query.toString();
+          const url = read
+            ? `${base}/${method}?action=${encodeURIComponent(String(action))}${qs ? `&${qs}` : ''}`
+            : `${base}/${method}`;
+          const opts = read
+            ? { method: 'GET', credentials: crossOrigin ? 'include' : 'same-origin', cache: 'no-store' }
+            : { method: 'POST', credentials: crossOrigin ? 'include' : 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args && typeof args === 'object' ? args : { action }) };
+          trace.push(`${read ? 'GET' : 'POST'} ${url}`);
+          const response = await fetch(url, opts);
+          trace.push(`→ ${response.status}`);
+          if (response.status === 404) {
+            // 可操作提示（device-manager 同款）：404＝这个地址没有这条路由，
+            // 多半页面由端口转发/代理提供、只转了 SPA。给出两条活路，不装"无数据"。
+            const here = typeof location !== 'undefined' ? location.origin : '?';
+            throw new Error(`${here} 上没有 ${base} 路由——多半页面由端口转发/代理提供。两条路：` +
+              `① 直接打开跑插件的 DSH 实例地址；② 浏览器控制台执行 ` +
+              `localStorage.setItem('${PANEL_BASE_STORAGE_KEY}', 'http://127.0.0.1:<实例端口>${base}') 后刷新。`);
+          }
+          if (!response.ok) {
+            const head = String((await response.text().catch(() => '')) || '').slice(0, 160).replace(/\s+/g, ' ');
+            throw new Error(`HTTP ${response.status}${head ? ` ${head}` : ''}（${trace.join(' ')}）`);
+          }
+          // Host 回包与 remote 缝同构：{ok:true, value} / {ok:false, error, code}。
+          const out = await response.json();
           if (out && out.ok === true) {
             const v = out.value;
             return v && typeof v === 'object' ? v : null;
           }
           if (out && out.ok === false) {
-            const e = out.error || {};
-            throw new Error(String(e.message || e.code || 'remote 调用失败'));
+            throw new Error(String(out.error || out.code || 'HTTP 取数失败'));
           }
-          // 兜底：非包装结构（理论不会到这）原样返回，不编数。
+          // 兜底：非包装结构原样返回，不编数。
           return out && typeof out === 'object' ? out : null;
+        }
+
+        async function fetchList(method, args) {
+          // 等 inject 完成（mediaRemote 赋值）；最多等 2s，超时按缺席处理。
+          for (let i = 0; i < 40 && !mediaRemote; i++) await new Promise((r) => setTimeout(r, 50));
+          const trace = [];
+          if (mediaRemote && typeof mediaRemote[method] === 'function') {
+            // RemoteResult 解包（2026-12-06 面板无数据根因）：命名空间服务方法返回
+            // {ok:true, value} 或 {ok:false, error} 包装；面板组件期望裸 payload。
+            let out = null;
+            try {
+              out = await mediaRemote[method](args);
+            } catch (e) {
+              // 传输层失败（网关炸/连接断）⇒ 记 trace 落 fetch 后备。业务拒不在
+              // 此列：ok:false 走下面的显式抛出，不进兜底。
+              trace.push(`remote 抛出 ${String(e?.message ?? e).slice(0, 140)}`);
+              out = null;
+            }
+            if (out != null) {
+              if (out && out.ok === true) {
+                const v = out.value;
+                return v && typeof v === 'object' ? v : null;
+              }
+              if (out && out.ok === false) {
+                const e = out.error || {};
+                throw new Error(String(e.message || e.code || 'remote 调用失败'));
+              }
+              // 非包装结构（理论不会到这）原样返回，不编数。
+              return out && typeof out === 'object' ? out : null;
+            }
+          } else {
+            trace.push(mediaRemote ? `方法 ${method} 缺席` : 'remote.media 命名空间缺席——挂载或注入失败');
+          }
+          // P1-3：remote 缝断 ⇒ fetch 后备通道（Host /media/panel 路由）。
+          // 两路都断 ⇒ 汇总 trace + 404 可操作提示上抛，外壳渲染进面板。
+          try {
+            return await fetchViaHttp(method, args, trace);
+          } catch (e) {
+            const msg = String(e?.message ?? e);
+            throw new Error(trace.length ? `${msg}［通道 trace：${trace.join(' ｜ ')}］` : msg);
+          }
         }
 
         // 每页签一个取数句柄：refresh 回调重拉一次（按钮/挂载时调）。
@@ -1474,6 +1639,9 @@ function assetPreview(item, t) {
           // 服务页签：probe/status 动作句柄（2026-12-07）——面板行内按钮走与
           // 列表同一条 remote 通道；结果如实呈现（fleet 缺席/未登记都上屏，不装）。
           if (panel === TAB_SERVICES) return { ...base, svcAction: (args) => fetchList('service', args) };
+          // 队列页签：取消句柄（P1-4，2026-12-08）——非终态行的取消按钮走与列表
+          // 同一条 fetchList 通道（remote 主、fetch 备）；host 侧 cancel 幂等。
+          if (panel === TAB_QUEUE) return { ...base, cancelJob: (args) => fetchList('job', args) };
           if (panel !== TAB_CREATE) return base;
           // 创作页签：解析当前会话的 conversation 服务，提供 send 句柄。
           const sessions = safeGet(ctx, 'sessions');

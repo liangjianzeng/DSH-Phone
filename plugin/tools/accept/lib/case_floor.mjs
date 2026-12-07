@@ -15,6 +15,8 @@ export const ASSERTION_FLOOR = {
     impl: 16, deps: 1, 'ui-slots': 8,
     // review-persist（P1-5 评审记录持久化，2026-12-08）：实测 ran=5，下限取 ~80%。
     'review-persist': 4,
+    // panel-route（P1-3 面板数据 HTTP 后备通道，2026-12-08）：实测 ran=9，下限取 ~80%。
+    'panel-route': 7,
     // skill（M2-05 skill 本体，2026-12-05 判据子智能体交付）：实测 ran=12（pass=11 skipped=1），下限取 ~80%。
     skill: 9, _: 4,
   },
@@ -28,7 +30,7 @@ export const ASSERTION_FLOOR = {
   // m1_ui.mjs（M1-11 Client UI 面，2026-12-05 判据子智能体交付）：实测断数约 70-80% 取下限。
   // field-contract/anti-vacuity 已注册且绿；panel-fields/dock-settings/unknown-never-zero/unmount-clean/replay-safe
   // 待 m11-ui 落地后注册（落地前应红，不提前挂 expectRed 免维护债）。
-  'm1_ui.mjs': { 'field-contract': 4, 'panel-fields': 4, 'dock-settings': 3, 'unknown-never-zero': 3, 'unmount-clean': 3, 'replay-safe': 2, 'anti-vacuity': 7, _: 3 },
+  'm1_ui.mjs': { 'field-contract': 4, 'panel-fields': 4, 'dock-settings': 3, 'unknown-never-zero': 3, 'unmount-clean': 3, 'replay-safe': 2, 'anti-vacuity': 7, 'panel-fallback': 5, _: 3 },
   // m1_exposure.mjs（M1-12 曝光口径，2026-12-05 交付）：实测 ran=10（pass=10 skipped=1），下限 ~80%。
   'm1_exposure.mjs': { exposure: 8, _: 8 },
   // m2_music.mjs（M2 音乐线 · DGX ACE-Step 原生 API，2026-12-05 交付）：实测 contract=7 / ref-consent=5 /

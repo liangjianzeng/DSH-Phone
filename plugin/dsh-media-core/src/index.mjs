@@ -26,6 +26,8 @@ import { createRefDeleteChannel } from './core/ref_delete.mjs';
 import { createWorkerChannel } from './worker/channel.mjs';
 import { EgressGate } from './worker/egress.mjs';
 import { computeRange } from './web-range.mjs';
+// P1-3（2026-12-08）：面板数据 HTTP 后备通道的纯逻辑半（判据同测真实现）。
+import { makePanelNodeHandler, panelAuthOf } from './core/panel-route.mjs';
 // P1 评审回环（2026-12-07）：review 面（参数保真/配额闸/回灌计划）+ 评审卡 host 半 + reflow 钩子。
 import { createReviewSurface } from './core/review.mjs';
 import { createMediaReviewKind, createReflowHook } from './cards.mjs';
@@ -1124,6 +1126,26 @@ export async function apply(ctx, config = {}) {
         return new Response(buf, { status: 200, headers });
       },
     }), 'media:webServer.route');
+  }
+
+  // ── P1-3（2026-12-08）：面板数据 HTTP 后备通道 /media/panel ────────────────
+  // remote.media 命名空间缝断（$mount 失败/inject 未达/页面被端口转发代理）时，
+  // client.js fetchList 退回这条 HTTP 路（fetch 主、remote 备是 device-manager 的
+  // 方向；本插件按台账 DoD"remote 缝断时面板仍可用"定为 remote 主、fetch 备）。
+  // 纯逻辑半（解析/鉴权口径/CORS/分派）在 src/core/panel-route.mjs——判据 import
+  // 它测真实现（web-range.mjs 同款纪律）；这里只做 node req/res ↔ Fetch 适配壳。
+  // 与 /media/objects 不同点：要收 POST（cancel 等写动作），而宿主 resource 路由
+  // 按设计只应答 GET/HEAD（device-manager 2026-11-25 实测 405 教训）⇒ 注册 handler
+  // 自适配；auth 与分派共用 panelAuthOf 同一口径（只读 GET 匿名、其余 required）。
+  if (config.webServer?.enabled && mediaRemoteHost) {
+    const panelPath = String(config.webServer.panelPath || '/media/panel').replace(/\/+$/, '') || '/media/panel';
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'prefix',
+      path: panelPath,
+      auth: (request) => panelAuthOf(request, panelPath),
+      handler: makePanelNodeHandler({ host: mediaRemoteHost, basePath: panelPath }),
+    }), 'media:webServer.panel-route');
+    log?.('info', `面板数据后备路由已注册：${panelPath}（remote 缝断时 client fetch 兜底）`);
   }
 
   log?.('info', `media-core ready：domains=6 providers=${kernel.providers.size} telemetry=${config.telemetry?.enabled === true ? 'on' : 'off(默认)'}`);

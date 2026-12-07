@@ -31,7 +31,7 @@ import { startFakeCloud, blobBytes, blobSha256, DEFAULT_CANARY } from '../../tes
 import { TEST_ONLY } from './fakes/core_fake.mjs';
 import { V } from './lib/vocab.mjs';   // 枚举只准从唯一词表之家取（取不到即 VOCAB_UNKNOWN）
 
-const CASES = ['tools', 'ipc-ledger', 'persist-gate', 'publish-gate', 'gc', 'vram-attribution', 'impl', 'schemas', 'egress', 'prompt-freeze', 'caps', 'deps', 'ui-slots', 'skill', 'review-persist'];
+const CASES = ['tools', 'ipc-ledger', 'persist-gate', 'publish-gate', 'gc', 'vram-attribution', 'impl', 'schemas', 'egress', 'prompt-freeze', 'caps', 'deps', 'ui-slots', 'skill', 'review-persist', 'panel-route'];
 const NOT_YET = {
   schemas: 'seam（M0-06）在 Lane B/C 名下，落盘即接 --impl',
   egress: 'lib/egress.js（M0-07）未落地',
@@ -58,6 +58,7 @@ async function main() {
     if (c === 'ui-slots') return h.finish(await caseUiSlots(h)); // M0-19：client 是浏览器侧，机检读盘 + 模拟槽位，不 boot core
     if (c === 'skill') return h.finish(await caseSkill(h));       // M2-05：skill 本体，读盘 + 真跑注册面（替身只扮 ctx.skills/logger），不 boot core
     if (c === 'review-persist') return h.finish(await caseReviewPersist(h)); // P1-5：评审记录持久化（真 review.mjs + 假域盘上重启），不 boot 全核
+    if (c === 'panel-route') return h.finish(await casePanelRoute(h));   // P1-3：面板数据 HTTP 后备通道（真 panel-route.mjs 纯逻辑半直测），不 boot 全核
     const ctx = await boot({ home, argv, cloud, h });
     if (c === 'tools') return h.finish(await caseTools(h, ctx));
     if (c === 'ipc-ledger') return h.finish(await caseIpcLedger(h, ctx));
@@ -874,6 +875,139 @@ async function caseReviewPersist(h) {
   });
 
   fs.rmSync(reviewDomainDir, { recursive: true, force: true }); // 自清（判据产物纪律）
+  return {};
+}
+
+// ── case: panel-route（P1-3 面板数据 HTTP 后备通道，2026-12-08）────────────
+// 判据原文（build-tracking §2 P1-3）："fetch 后备通道：抄 device-manager 的
+// webServer+fetch 双保险"；DoD"remote 缝断时面板仍可用（fetch 兜底）"。
+// 本 case 判 host 半的**纯逻辑**（src/core/panel-route.mjs——路由真正跑的代码，
+// web-range.mjs 同款"判据 import 真实现"纪律）：解析口径 / 只读闭集与鉴权档位 /
+// CORS loopback-only / 分派与业务错包装 / node 适配壳。client 半（fetchList 的
+// remote 主 fetch 备）在 m1_ui 的 panel-fallback case 判。
+// 变异纪律：每条正例配"喂违规 ⇒ 必拒"（写动作装 GET 匿名 / 公网源要 CORS /
+// 未知 method 兜默认），从不红的检查是死检查。
+async function casePanelRoute(h) {
+  const PR = await import(pathToFileURL(path.join(REPO_ROOT, 'dsh-media-core', 'src', 'core', 'panel-route.mjs')).href);
+  // 假 host：记录被调方法/参数；job 回带 poll 的真形状（与 tools/index.mjs 同构）。
+  const calls = [];
+  const mkHost = (over = {}) => ({
+    async job(args) { calls.push(['job', args]); return over.job ?? { tool: 'media_job', action: args.action, ok: true, jobs: [], truncated: false, poll: { panelMs: 60000, badgeMs: 30000 } }; },
+    async asset(args) { calls.push(['asset', args]); return over.asset ?? { tool: 'media_asset', action: args.action, ok: true, assetIds: [], total: 0 }; },
+    async service(args) { calls.push(['service', args]); return over.service ?? { tool: 'media_service', action: args.action, ok: true, services: [] }; },
+    async config(args) { calls.push(['config', args]); return over.config ?? { ok: true, providers: [] }; },
+  });
+  const host = mkHost();
+  const handler = PR.makePanelHandler({ host });
+  const req = (url, init) => new Request(new URL(url, 'http://localhost'), init);
+
+  await h.test('①GET 只读闭集：?method=job&action=list 分派到 host.job 且回 {ok:true,value} 信封', async () => {
+    const r = await handler(req('/media/panel?method=job&action=list'));
+    eq(r.status, 200, '只读 GET 必须 200');
+    const body = await r.json();
+    ok(body.ok === true, `信封必须 ok:true（实得 ${JSON.stringify(body).slice(0, 120)}）`);
+    ok(body.value && Array.isArray(body.value.jobs), 'value 必须是裸 payload（面板期望 jobs 数组）');
+    ok(body.value.poll && body.value.poll.panelMs === 60000, 'job list 必须随附 poll.panelMs（P1-4 服务端下发节奏）');
+    ok(calls.some((c) => c[0] === 'job' && c[1].action === 'list'), 'host.job 必须被以 action=list 调用');
+    return { detail: `GET job.list → ${JSON.stringify(body.value.poll)}` };
+  });
+
+  await h.test('②路径尾段=method、POST 体=action+args：cancel 走 POST JSON 体分派', async () => {
+    const r = await handler(req('/media/panel/job', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'cancel', runId: 'run-42' }) }));
+    eq(r.status, 200, 'POST 分派必须 200（业务错也是 200+ok:false）');
+    const body = await r.json();
+    ok(body.ok === true, 'POST 信封必须 ok:true');
+    ok(calls.some((c) => c[0] === 'job' && c[1].action === 'cancel' && c[1].runId === 'run-42'), 'host.job 必须以 cancel+runId 被调');
+    return { detail: 'POST /media/panel/job {action:cancel,runId} 分派命中' };
+  });
+
+  await h.test('③鉴权档位：只读 GET 匿名、写动作/POST/OPTIONS 预检/解析失败一律 required', () => {
+    eq(PR.panelAuthOf({ method: 'GET', url: 'http://x/media/panel?method=job&action=list' }), 'anonymous', '只读 job.list GET 必须匿名');
+    eq(PR.panelAuthOf({ method: 'GET', url: 'http://x/media/panel?method=service&action=list' }), 'anonymous', '只读 service.list GET 必须匿名');
+    eq(PR.panelAuthOf({ method: 'GET', url: 'http://x/media/panel?method=config&action=fleet' }), 'anonymous', '只读 config.fleet GET 必须匿名');
+    eq(PR.panelAuthOf({ method: 'GET', url: 'http://x/media/panel?method=job&action=cancel' }), 'required', 'job.cancel 是写动作 ⇒ required');
+    eq(PR.panelAuthOf({ method: 'POST', url: 'http://x/media/panel/job' }), 'required', '任何 POST 一律 required');
+    eq(PR.panelAuthOf({ method: 'OPTIONS', url: 'http://x/media/panel' }), 'anonymous', 'OPTIONS 预检必须放行（否则跨 loopback 源 POST 全废）');
+    eq(PR.panelAuthOf({ method: 'GET', url: 'http://x/media/panel' }), 'required', '解析不出 method/action ⇒ required（宁可多要凭据）');
+    eq(PR.panelAuthOf({ method: 'GET', url: 'http://x/elsewhere' }), 'required', '非 panel 路径 ⇒ required');
+    return { detail: '只读匿名 / 写+POST+解析失败 required / OPTIONS 放行' };
+  });
+
+  await h.test('④CORS：loopback 源放行带凭据；公网源/畸形源一律不给头', () => {
+    const loop = PR.corsHeadersFor({ headers: new Headers({ origin: 'http://127.0.0.1:3083' }) });
+    eq(loop['access-control-allow-origin'], 'http://127.0.0.1:3083', 'loopback 源必须回显 origin');
+    eq(loop['access-control-allow-credentials'], 'true', 'loopback 源必须带凭据');
+    const evil = PR.corsHeadersFor({ headers: new Headers({ origin: 'https://evil.example.com' }) });
+    eq(Object.keys(evil).length, 0, `公网源不得给任何 CORS 头（实得 ${JSON.stringify(evil)}）`);
+    const bogus = PR.corsHeadersFor({ headers: new Headers({ origin: 'not-a-url' }) });
+    eq(Object.keys(bogus).length, 0, '畸形 origin 不得给头');
+    const none = PR.corsHeadersFor({ headers: new Headers() });
+    eq(Object.keys(none).length, 0, '无 origin 不给头');
+    return { detail: 'loopback 放行 / 公网+畸形+缺席一律 {}' };
+  });
+
+  await h.test('⑤业务错包装：host 抛 BAD_SPEC ⇒ 200 + {ok:false,error,code}（不吞不炸）', async () => {
+    const badHost = { async job() { const e = new Error('media_job 未知 action：nope'); e.code = 'BAD_SPEC'; throw e; } };
+    const bh = PR.makePanelHandler({ host: badHost });
+    const r = await bh(req('/media/panel?method=job&action=nope'));
+    eq(r.status, 200, '业务错必须 200（HTTP 状态码只表达传输/鉴权层）');
+    const body = await r.json();
+    ok(body.ok === false, '业务错信封必须 ok:false');
+    eq(body.code, 'BAD_SPEC', 'code 必须透出');
+    ok(String(body.error).includes('未知 action'), `error 必须带人话原因（实得 ${JSON.stringify(body.error)}）`);
+    return { detail: 'BAD_SPEC → 200+{ok:false,code}' };
+  });
+
+  await h.test('⑥host 方法缺席 ⇒ DEPENDENCY_MISSING 响亮拒（不静默兜底）', async () => {
+    const r = await handler(req('/media/panel?method=config&action=list', { headers: {} }));
+    // host.config 存在 ⇒ 这条正例先过；再喂空 host 判缺席路径。
+    ok(r.status === 200, 'config.list 正常路径必须 200');
+    const emptyHandler = PR.makePanelHandler({ host: {} });
+    const r2 = await emptyHandler(req('/media/panel?method=job&action=list'));
+    const body2 = await r2.json();
+    ok(body2.ok === false, 'host 缺席必须 ok:false');
+    eq(body2.code, 'DEPENDENCY_MISSING', '缺席 code 必须 DEPENDENCY_MISSING');
+    return { detail: '空 host ⇒ DEPENDENCY_MISSING（不静默）' };
+  });
+
+  await h.test('⑦解析口径：畸形 URL/POST 非对象体 ⇒ 400+ok:false；缺 action ⇒ 拒（不默认 list）', async () => {
+    const r1 = await handler(new Request('http://localhost/media/panel?method=job', { method: 'GET' }));
+    // 缺 action ⇒ resolvePanelCall 抛 ⇒ 400
+    eq(r1.status, 400, '缺 action 必须 400（不默认 list——默认会把写判成匿名读）');
+    const r2 = await handler(req('/media/panel/job', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '[1,2]' }));
+    eq(r2.status, 400, 'POST 体是数组 ⇒ 400（必须 JSON 对象）');
+    const r3 = await handler(req('/media/panel?method=nope&action=list'));
+    eq(r3.status, 400, '未知 method ⇒ 400（不猜）');
+    return { detail: '缺 action/非对象体/未知 method 全 400 响亮拒' };
+  });
+
+  await h.test('⑧node 适配壳：假 req/res 直调 makePanelNodeHandler ⇒ writeHead/end 收到 200+JSON Buffer', async () => {
+    const written = { status: null, headers: null, payload: null };
+    const res = {
+      writeHead(status, headers) { written.status = status; written.headers = headers; },
+      end(payload) { written.payload = payload; },
+    };
+    const nodeHandler = PR.makePanelNodeHandler({ host });
+    const bodyStr = JSON.stringify({ action: 'list' });
+    // 假 node req：async iterable（for await 收体）+ headers 对象 + url/method
+    async function* chunks() { yield Buffer.from(bodyStr); }
+    const fakeReq = Object.assign(chunks(), { method: 'POST', url: '/media/panel/job', headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(bodyStr)) } });
+    await nodeHandler(fakeReq, res);
+    eq(written.status, 200, 'node 壳必须 writeHead 200');
+    ok(Buffer.isBuffer(written.payload), 'res.end 必须收 Buffer（arrayBuffer 直传会 ERR_INVALID_ARG_TYPE）');
+    const back = JSON.parse(written.payload.toString('utf8'));
+    ok(back.ok === true && back.value && Array.isArray(back.value.jobs), 'node 壳回包必须解得出 {ok:true,value.jobs}');
+    eq(written.headers['content-type'], 'application/json; charset=utf-8', 'content-type 必须 JSON');
+    return { detail: 'node req/res → 200 + JSON Buffer（cancel 写动作可过壳）' };
+  });
+
+  await h.test('⑨变异对照：只读闭集不含任何写动作（PANEL_READ_ONLY 逐字对账）', () => {
+    const writes = ['job.cancel', 'service.start', 'service.stop', 'service.probe', 'asset.favorite', 'asset.delete', 'asset.publish', 'config.saveProvider', 'config.setCredential'];
+    for (const w of writes) ok(!PR.PANEL_READ_ONLY.has(w), `写动作 ${w} 不得进只读闭集（进了＝匿名可写，是安全漏洞）`);
+    ok(PR.isReadOnlyCall('job', 'list') && !PR.isReadOnlyCall('job', 'cancel'), 'isReadOnlyCall 必须与闭集一致');
+    return { detail: `${writes.length} 个写动作全不在闭集` };
+  });
+
   return {};
 }
 

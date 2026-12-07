@@ -99,6 +99,7 @@ const SUITES = {
     { script: 'm0_promptcaps.mjs', args: ['--case', 'all'], note: 'M0-10 提示词字节冻结（10 轮 sha256 对账）+能力清单三态机检（内置真变异反证）；基线/清单缺失拒绝判绿，勿自动重算' },
     { script: 'm0_schemas.mjs', args: [], note: 'M0-06/§2 契约实现位清单（9 契约现查盘上文件+符号）+ 各契约正/反用例 + 5 真变异反证；AssetRef 实现位（core/artifact.mjs assertAssetRef）由 assetref-fix 落地后登记，inventory 9/9 齐' },
     { script: 'm0_core.mjs', args: ['--case', 'review-persist'], note: 'P1-5 评审记录持久化（2026-12-08）：真 review.mjs + 假域盘上重启——recordRun/markReflow/rerollParams 写穿落盘，重开域 hydrate 回填（记录/reflow/轮次齐），重启后 reroll 轮次接着涨且 seed 换血（idemKey 不被去重吞）；无表降级纯内存不假回填；anti-vacuity＝盘删⇒新面 hydrate 0⇒reroll 响亮拒（持久化只认盘）' },
+    { script: 'm0_core.mjs', args: ['--case', 'panel-route'], note: 'P1-3 面板数据 HTTP 后备通道（2026-12-08）：真 panel-route.mjs 纯逻辑半直测——GET 只读闭集分派/POST 写动作分派/鉴权档位（只读匿名、写+POST+解析失败 required、OPTIONS 放行）/CORS loopback-only/业务错 200+ok:false 包装/host 缺席 DEPENDENCY_MISSING/畸形解析 400/node 适配壳 Buffer 回包；变异对照＝写动作不得进只读闭集' },
   ],
 
   M1: [
@@ -137,6 +138,7 @@ const SUITES = {
     { script: 'm1_ui.mjs', args: ['--case', 'unmount-clean'], note: 'M1-11 卸载无残留：四页签×2+Settings 三页+dock 占用存在 → disposer 全跑完后右栏/Settings/dock/M0-19 面（toolview/评审卡/locale/inject 声明）同步清空' },
     { script: 'm1_ui.mjs', args: ['--case', 'replay-safe'], note: 'M1-11 会话重放：四路 list 重复下发 3 轮零抛错且逐轮相等（UI 数据层幂等）+ 页签体对同一返回重复渲染不抛 + 重放不给缺字段行补 0/空串' },
     { script: 'm1_ui.mjs', args: ['--case', 'data-seam'], note: 'M1-11 数据缝全链路（2026-12-06 客户端修复）：remote.$mount 描述符 + ctx.inject([remote.media]) 官方取数路径 + fetchList 经命名空间服务取 Host 真返回。旧版 reflect.get 永远拿不到命名空间服务 ⇒ 面板永远空，本 case 补上验收盲区' },
+    { script: 'm1_ui.mjs', args: ['--case', 'panel-fallback'], note: 'P1-3/P1-4 client 半（2026-12-08）：fetchList remote 主/fetch 备双通道——remote 成功零 fetch；方法缺席/传输抛错落 fetch 后备（GET 只读闭集 URL 口径与 host resolvePanelCall 对齐）；业务拒不重打（防写动作双打）；两路断带 trace 上抛；host job list 随附 poll 节奏（行键锚点不动）；取消按钮只出现在非终态行、cancelJob 缺席不渲染' },
   ],
 
   // M2 · 音乐线（lead 2026-12-05 裁决：走 DGX ACE-Step 原生 API，不走已离线的 GeekPro :8190 壳）
