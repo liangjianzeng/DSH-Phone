@@ -2,10 +2,10 @@
   "case": "prompt-freeze",
   "criteria": "docs/design-implementation.md M0-10：连续 10 轮文本零变化；文本变化却未更新基线 → 判红（风险 11）",
   "rounds": 10,
-  "generatedAt": "2026-12-06T10:46:51.556Z",
+  "generatedAt": "2026-12-07T16:00:53.124Z",
   "generatedBy": "node tools/accept/m0_promptcaps.mjs --case prompt-freeze --update-baseline",
   "generator": {
-    "node": "v25.2.0",
+    "node": "v22.23.1",
     "platform": "linux"
   },
   "promptSha256": "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
@@ -36,12 +36,12 @@
   "provenance": {
     "files": {
       "dsh-media-core/src/index.mjs": {
-        "sha256": "5fc29a336ba50bb8b0e8b51e49ec0bea5f72d5fe1f4479523271049917e2e164",
-        "bytes": 44717
+        "sha256": "90bcc688f62106f8e3824939be6fdd06f604d768d1fdc9ec0c8385e13cdb513e",
+        "bytes": 74507
       },
       "dsh-media-core/src/core/kernel.mjs": {
-        "sha256": "29771d967f635a35579bd61ef29db5cfff4d30ac7a6cfd629c2f115c5e7bc36a",
-        "bytes": 32324
+        "sha256": "34b9b6c13160415eae67406f00f20c780b8030f6a832e02fc33aa691433db722",
+        "bytes": 36718
       },
       "dsh-media-core/src/core/admission.mjs": {
         "sha256": "ccc9c14f5f82b076c4a97b8df5350368affaee22cc05f53cd9e8e0f13386e054",
@@ -52,8 +52,8 @@
         "bytes": 69549
       },
       "dsh-media-core/src/providers/music/provider.mjs": {
-        "sha256": "367393519291635937553518ad56886fda1019fbd538478fbca64a6778c1a618",
-        "bytes": 33324
+        "sha256": "a896fa6c77bb585f45cac1562ec88429cd471ccba9c23aeb52cbece0c2470722",
+        "bytes": 33685
       },
       "dsh-media-core/src/providers/cloud-provider.mjs": {
         "sha256": "aa095de1c1e890cc111880e6916c26a7aeb8a56c330a98aab8d230a83a39bfca",

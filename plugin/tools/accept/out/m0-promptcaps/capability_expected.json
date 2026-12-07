@@ -1,10 +1,10 @@
 {
   "case": "caps",
   "criteria": "docs/design-implementation.md M0-10：required/absent/optional 与注册表源码一致；\"本来就没有\"与\"悄悄掉了\"混为一谈 → 判红",
-  "generatedAt": "2026-12-06T08:03:46.989Z",
+  "generatedAt": "2026-12-07T16:00:53.204Z",
   "generatedBy": "node tools/accept/m0_promptcaps.mjs --case caps --update-caps",
   "generator": {
-    "node": "v25.2.0",
+    "node": "v22.23.1",
     "platform": "linux"
   },
   "derivation": "required 条目取自真实 provider capabilities() 现算；absent 名单取自 music 源码 NOT_ADVERTISED 常量；字段判据取自 comfyui capability 声明；optional 记录验收装配的在册状态",
@@ -69,16 +69,16 @@
   "provenance": {
     "files": {
       "dsh-media-core/src/core/kernel.mjs": {
-        "sha256": "29771d967f635a35579bd61ef29db5cfff4d30ac7a6cfd629c2f115c5e7bc36a",
-        "bytes": 32324
+        "sha256": "34b9b6c13160415eae67406f00f20c780b8030f6a832e02fc33aa691433db722",
+        "bytes": 36718
       },
       "dsh-media-core/src/providers/comfyui/provider.mjs": {
         "sha256": "601815e1387e9b0127d962fcdd3ab696f08fbd30d5dec1475f4e4e81346b171d",
         "bytes": 69549
       },
       "dsh-media-core/src/providers/music/provider.mjs": {
-        "sha256": "367393519291635937553518ad56886fda1019fbd538478fbca64a6778c1a618",
-        "bytes": 33324
+        "sha256": "a896fa6c77bb585f45cac1562ec88429cd471ccba9c23aeb52cbece0c2470722",
+        "bytes": 33685
       },
       "dsh-media-core/src/providers/cloud-provider.mjs": {
         "sha256": "aa095de1c1e890cc111880e6916c26a7aeb8a56c330a98aab8d230a83a39bfca",
