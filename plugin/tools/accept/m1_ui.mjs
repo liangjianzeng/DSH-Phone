@@ -792,10 +792,11 @@ async function caseDataSeam(h, surface, src) {
   });
   // 等 $mount 的 then 链（inject 赋值 mediaRemote）完成。
   await new Promise((r) => setTimeout(r, 80));
-  await h.test('$mount 被调用且描述符含 media/job|asset|service 三方法', () => {
+  await h.test('$mount 被调用且描述符含 media/job|asset|service|config 四方法', () => {
     ok(mounted.length >= 1, '$mount 未被调用（remote 缺席或判据跳过）');
     const descs = mounted[0].descriptors.map((d) => d.method).sort();
-    deepEq(descs, ['asset', 'job', 'service'], '$mount 描述符方法集合');
+    // 功能 B（2026-12-07）：+config（图形化配置 CRUD 数据缝，Host 侧 kernel.configApi）。
+    deepEq(descs, ['asset', 'config', 'job', 'service'], '$mount 描述符方法集合');
     return { detail: `描述符 ${descs.join(',')}` };
   });
   await h.test('ctx.inject([remote.media]) 被声明（官方取数路径）', () => {

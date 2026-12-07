@@ -129,11 +129,12 @@ export const PANEL_FIELDS = Object.freeze({
 
 /**
  * 数据面（Client → Host）的约定缝：Host 侧经 remote 命名空间 `media` 暴露与
- * `kernel.callHost` 同名的方法（job/asset/service），本插件只经这一条路取数
- * （不自己折会话事件、不碰 storageDomain）。Host 侧未落地/未注入时，面板把
- * 缺失字段渲染成"未知"而非 0（M1-11 判据），不假装拿到数据。
+ * `kernel.callHost` 同名的方法（job/asset/service）＋功能 B 的配置面 config
+ * （kernel.configApi，非四工具——agent 不自己配自己，只给 GUI 人类面），
+ * 本插件只经这一条路取数（不自己折会话事件、不碰 storageDomain）。Host 侧
+ * 未落地/未注入时，面板把缺失字段渲染成"未知"而非 0（M1-11 判据），不假装拿到数据。
  */
 export const DATA_FACE = Object.freeze({
   remoteNamespace: 'media',
-  methods: Object.freeze(['job', 'asset', 'service']),
+  methods: Object.freeze(['job', 'asset', 'service', 'config']),
 });

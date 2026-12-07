@@ -177,6 +177,29 @@ export function createMediaKernel(opts = {}) {
       return key;
     },
 
+    /**
+     * 功能 B（2026-12-07）：运行时摘除 provider（GUI「停用/删除」用）。
+     * registry 是 registerProvider 的同一张表 ⇒ 摘除即时生效，不需要重启。
+     * 不存在的 key 幂等返回 false（GUI 重复点删除不炸）。
+     */
+    unregisterProvider(name) {
+      const had = registry.delete(String(name ?? ''));
+      if (had) logLine('info', `provider unregistered：${name}`);
+      return had;
+    },
+
+    /**
+     * 功能 B：运行时删除模型登记（GUI「删除」用；persist④ 的对账表同步减员）。
+     * 按语义键（sha256 或 modelSha）删；不存在幂等返回 false。
+     */
+    async removeModel(key) {
+      const k = String(key ?? '');
+      const t = store.modelsTable();
+      const had = await t.delete(k);
+      if (had) logLine('info', `model unregistered：${k}`);
+      return !!had;
+    },
+
     /** ProviderCtx（§2.2）：provider 拿不到裸 fetch/fs，只能经这里给的受控面。 */
     makeProviderCtx({ runId, sessionId, authRef = null, signal } = {}) {
       if (!kernel.egress?.http) {

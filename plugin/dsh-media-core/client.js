@@ -89,7 +89,8 @@ window.__ModuleLoader__.load({
     const LEFT_PANEL_ID = '@local/dsh-media-core:media';
     // M1-11：数据面 Remote 命名空间与 Host 方法（与 src/tools/index.mjs callHost 同批）
     const REMOTE_NS = 'media';
-    const REMOTE_METHODS = ['job', 'asset', 'service'];
+    // 功能 B（2026-12-07）：+config（图形化配置 CRUD 数据缝，Host 侧 kernel.configApi）。
+    const REMOTE_METHODS = ['job', 'asset', 'service', 'config'];
 
     const DICT = {
       en: {
@@ -111,6 +112,13 @@ window.__ModuleLoader__.load({
         totalLabel: 'total: {n}', cachedLabel: 'cached: {v}',
         downloadLabel: 'Download', previewLabel: 'Preview', playbackNote: 'Online playback', noPreview: 'No preview',
         credentialSet: 'configured (value not shown)', credentialUnset: 'not configured',
+        // 功能 B（2026-12-07）：图形化配置（provider/模型/凭据 CRUD）
+        cfgProviders: 'Providers', cfgModels: 'Models', cfgCredentials: 'Credentials',
+        cfgAddProvider: '+ Add provider', cfgAddModel: '+ Register model', cfgAddCredential: '+ Add credential', cfgRef: 'Key name', cfgName: 'Name',
+        cfgSpec: 'Module path', cfgBaseUrl: 'Base URL', cfgModel: 'Model', cfgSha256: 'sha256',
+        cfgLicense: 'License', cfgSave: 'Save', cfgCancel: 'Cancel', cfgRemove: 'Remove',
+        cfgRegistered: 'registered', cfgNotRegistered: 'not registered',
+        cfgSaveFailed: 'Save failed', cfgSecretNote: 'Secrets go to the credential store; only the key name is kept here.',
         // dock 紧凑化（2026-12-06 用户裁决：手机端挤压，只留图标+计数）：
         // dockQueue 不再作可见文本，改作无障碍标签（aria-label）；可见文案＝图标+数字
         dockQueue: 'media queue',
@@ -136,6 +144,13 @@ window.__ModuleLoader__.load({
         totalLabel: '总数：{n}', cachedLabel: '缓存：{v}',
         downloadLabel: '下载', previewLabel: '预览', playbackNote: '在线播放', noPreview: '无预览',
         credentialSet: '已配置（不回显内容）', credentialUnset: '未配置',
+        // 功能 B（2026-12-07）：图形化配置（provider/模型/凭据 CRUD）
+        cfgProviders: 'Provider', cfgModels: '模型', cfgCredentials: '凭据',
+        cfgAddProvider: '+ 添加 Provider', cfgAddModel: '+ 登记模型', cfgAddCredential: '+ 添加凭据', cfgRef: '键名', cfgName: '名称',
+        cfgSpec: '模块路径', cfgBaseUrl: 'Base URL', cfgModel: '模型名', cfgSha256: 'sha256',
+        cfgLicense: '许可', cfgSave: '保存', cfgCancel: '取消', cfgRemove: '删除',
+        cfgRegistered: '已注册', cfgNotRegistered: '未注册',
+        cfgSaveFailed: '保存失败', cfgSecretNote: '密钥只进凭据库，这里只存键名（永不回显）。',
         dockQueue: '媒体队列',
         panelTitle: '媒体', backToChat: '返回会话', mediaLabel: '媒体',
         fieldMissing: '未知',
@@ -607,26 +622,230 @@ function assetPreview(item, t) {
     }
 
     // ── Settings 页（settings.section 的 Component；三页：provider/fleet/quota）
-    // provider：凭据登记态（只报"已配置/未配置"，绝不回显密钥本体）；
+    // provider：功能 B（2026-12-07）升级为**可编辑**——provider/模型/凭据三段 CRUD，
+    // 数据走 config remote 方法（media_config 域真值源），保存即写域＋当场重注册（免重启）。
+    // 凭据只报"已配置/未配置"，密钥本体永不回显（进 ctx.credentials 宿主密钥库）。
     // fleet：成员清单与可达性（src/fleet/ 的 Host 面）；
     // quota：配额快照（src/core/quota.mjs 的 projection 字段；只用物理量词表
     // gpuMs/vramMs/vramPeakMiB/queueWaitMs 及 quota 快照原字段，无计费语言）。
     // 数据缺失逐字段"未知"，不编数。
+    const cfgInputStyle = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', padding: '4px 8px', fontSize: 12, width: '100%', boxSizing: 'border-box' };
+    const cfgFieldStyle = { display: 'flex', flexDirection: 'column', gap: 3 };
+    const cfgLabelStyle = { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' };
+
+    /** 一行 CRUD 动作按钮（保存/删除），带 busy 态。 */
+    function cfgActionBtn(t, label, onClick, { danger = false, busy = false } = {}) {
+      return h('button', {
+        type: 'button',
+        style: { ...PS.btn, opacity: busy ? 0.6 : 1, color: danger ? 'var(--dsw-alias-status-error, #e55)' : undefined },
+        disabled: busy, onClick, 'data-media-cfg-action': true,
+      }, busy ? '…' : label);
+    }
+
+    /** provider 表单（新增；编辑＝预填后再保存）。 */
+    function ProviderForm({ t, editing, onSubmit, onCancel }) {
+      const [name, setName] = useState(editing?.name ?? '');
+      const [spec, setSpec] = useState(editing?.spec ?? '');
+      const [baseUrl, setBaseUrl] = useState(editing?.opts?.baseUrl ?? '');
+      const [model, setModel] = useState(editing?.opts?.model ?? '');
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState(null);
+      const submit = () => {
+        setBusy(true); setError(null);
+        const opts = {};
+        if (baseUrl.trim()) opts.baseUrl = baseUrl.trim();
+        if (model.trim()) opts.model = model.trim();
+        Promise.resolve(onSubmit({ name: name.trim(), spec: spec.trim(), opts }))
+          .then(() => setBusy(false))
+          .catch((e) => { setBusy(false); setError(e && e.message ? String(e.message) : String(e)); });
+      };
+      return h('div', { style: PS.row, 'data-media-cfg-provider-form': true },
+        h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgName')),
+          h('input', { type: 'text', style: cfgInputStyle, value: name, onChange: (e) => setName(e.target.value), disabled: !!editing, 'data-media-cfg-name': true })),
+        h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgSpec')),
+          h('input', { type: 'text', style: cfgInputStyle, value: spec, onChange: (e) => setSpec(e.target.value), placeholder: '@local/dsh-media-core/providers/music/provider', 'data-media-cfg-spec': true })),
+        h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
+          h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgBaseUrl')),
+            h('input', { type: 'text', style: cfgInputStyle, value: baseUrl, onChange: (e) => setBaseUrl(e.target.value), placeholder: 'http://127.0.0.1:8900', 'data-media-cfg-baseurl': true })),
+          h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgModel')),
+            h('input', { type: 'text', style: cfgInputStyle, value: model, onChange: (e) => setModel(e.target.value), 'data-media-cfg-model': true }))),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+          cfgActionBtn(t, tk(t, 'cfgSave'), submit, { busy }),
+          cfgActionBtn(t, tk(t, 'cfgCancel'), onCancel),
+          error ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, `${tk(t, 'cfgSaveFailed')}: ${error}`) : null));
+    }
+
+    /** 模型登记表单。 */
+    function ModelForm({ t, onSubmit, onCancel }) {
+      const [model, setModel] = useState('');
+      const [sha256, setSha256] = useState('');
+      const [bytes, setBytes] = useState('');
+      const [licenseUsage, setLicenseUsage] = useState('unknown');
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState(null);
+      const submit = () => {
+        setBusy(true); setError(null);
+        Promise.resolve(onSubmit({ model: model.trim(), sha256: sha256.trim(), bytes: bytes.trim() ? Number(bytes) : null, licenseUsage: licenseUsage === 'unknown' ? null : licenseUsage }))
+          .then(() => setBusy(false))
+          .catch((e) => { setBusy(false); setError(e && e.message ? String(e.message) : String(e)); });
+      };
+      return h('div', { style: PS.row, 'data-media-cfg-model-form': true },
+        h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
+          h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgModel')),
+            h('input', { type: 'text', style: cfgInputStyle, value: model, onChange: (e) => setModel(e.target.value), 'data-media-cfg-model-name': true })),
+          h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgSha256')),
+            h('input', { type: 'text', style: cfgInputStyle, value: sha256, onChange: (e) => setSha256(e.target.value), placeholder: 'sha256:<64hex>', 'data-media-cfg-sha': true }))),
+        h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
+          h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, 'bytes'),
+            h('input', { type: 'number', style: cfgInputStyle, value: bytes, onChange: (e) => setBytes(e.target.value) })),
+          h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgLicense')),
+            h('select', { style: { ...cfgInputStyle, cursor: 'pointer' }, value: licenseUsage, onChange: (e) => setLicenseUsage(e.target.value), 'data-media-cfg-license': true },
+              ['unknown', 'commercial-ok', 'non-commercial', 'no-redistribution', 'attribution', 'missing'].map((v) => h('option', { key: v, value: v }, v))))),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+          cfgActionBtn(t, tk(t, 'cfgSave'), submit, { busy }),
+          cfgActionBtn(t, tk(t, 'cfgCancel'), onCancel),
+          error ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, `${tk(t, 'cfgSaveFailed')}: ${error}`) : null));
+    }
+
+    /** 凭据行：键名 + configured 态 + 设置/清除（密钥输入框只进 credentials，不回显）。 */
+    function CredentialRow({ t, cred, onSet, onUnset, refresh }) {
+      const [value, setValue] = useState('');
+      const [busy, setBusy] = useState(false);
+      const set = () => {
+        if (!value) return;
+        setBusy(true);
+        Promise.resolve(onSet(cred.ref, value)).then(() => { setValue(''); setBusy(false); refresh(); })
+          .catch(() => setBusy(false));
+      };
+      return h('div', { key: cred.ref, style: PS.row, 'data-media-cfg-credential': cred.ref },
+        h('span', { style: PS.cell }, h('span', { style: PS.key }, 'ref:'), h('span', { style: PS.val }, cred.ref)),
+        h('span', { style: PS.cell }, h('span', { style: PS.key }, 'state:'),
+          h('span', { style: PS.val }, cred.configured ? tk(t, 'credentialSet') : tk(t, 'credentialUnset'))),
+        h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+          h('input', { type: 'password', style: { ...cfgInputStyle, flex: 1 }, value, onChange: (e) => setValue(e.target.value), placeholder: 'secret…', autoComplete: 'off', 'data-media-cfg-secret': cred.ref }),
+          cfgActionBtn(t, tk(t, 'cfgSave'), set, { busy: busy || !value }),
+          cred.configured ? cfgActionBtn(t, tk(t, 'cfgRemove'), () => Promise.resolve(onUnset(cred.ref)).then(refresh), { danger: true }) : null));
+    }
+
+    /** 凭据新增表单：键名 + 密钥值（值只进 ctx.credentials 宿主密钥库，域里只记键名，永不回显）。 */
+    function CredentialForm({ t, onSubmit, onCancel }) {
+      const [ref, setRef] = useState('');
+      const [value, setValue] = useState('');
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState(null);
+      const submit = () => {
+        if (!ref.trim() || !value) return;
+        setBusy(true); setError(null);
+        Promise.resolve(onSubmit({ ref: ref.trim(), value }))
+          .then(() => setBusy(false))
+          .catch((e) => { setBusy(false); setError(e && e.message ? String(e.message) : String(e)); });
+      };
+      return h('div', { style: PS.row, 'data-media-cfg-credential-form': true },
+        h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
+          h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, 'ref'),
+            h('input', { type: 'text', style: cfgInputStyle, value: ref, onChange: (e) => setRef(e.target.value), placeholder: 'media:API_KEY', 'data-media-cfg-cred-ref': true })),
+          h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, 'value'),
+            h('input', { type: 'password', style: cfgInputStyle, value, onChange: (e) => setValue(e.target.value), placeholder: 'secret…', autoComplete: 'off', 'data-media-cfg-cred-value': true }))),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+          cfgActionBtn(t, tk(t, 'cfgSave'), submit, { busy: busy || !ref.trim() || !value }),
+          cfgActionBtn(t, tk(t, 'cfgCancel'), onCancel),
+          error ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, `${tk(t, 'cfgSaveFailed')}: ${error}`) : null));
+    }
+
+    /** provider 设置页：有状态 CRUD 外壳（挂载即拉 config list，保存/删除后重拉）。 */
     function ProviderSettingsPage(props) {
       const t = props && props.t;
-      const payload = props && props.data;
-      const providers = payload && Array.isArray(payload.providers) ? payload.providers : null;
+      const initial = props && props.data != null ? props.data : null;
+      const [data, setData] = useState(initial);
+      const [error, setError] = useState(null);
+      const [showProviderForm, setShowProviderForm] = useState(false);
+      const [showModelForm, setShowModelForm] = useState(false);
+      const [showCredentialForm, setShowCredentialForm] = useState(false);
+      const loadRef = useRef(null);
+      const doLoad = useCallback(() => {
+        const load = loadRef.current;
+        if (typeof load !== 'function') return;
+        Promise.resolve(load())
+          .then((out) => { setData(out && typeof out === 'object' ? out : null); setError(null); })
+          .catch((e) => setError(e && e.message ? String(e.message) : String(e)));
+      }, []);
+      useEffect(() => {
+        loadRef.current = props && typeof props.load === 'function' ? props.load : null;
+        doLoad();
+      }, [doLoad]);
+      const refresh = useCallback(() => doLoad(), [doLoad]);
+      // mutate 句柄由 inject 工厂传入：fetchList 定义在 apply 作用域，本组件在 factory
+      // 作用域，直接引用会 ReferenceError（判据 fakeReact 不触发变更、测不出，浏览器
+      // 必炸）。与创作页签 send 句柄同一模式：闭包在 apply 里建好再喂进来。
+      const call = (action, args) => {
+        const m = props && typeof props.mutate === 'function' ? props.mutate : null;
+        if (!m) return Promise.reject(new Error('config mutate 句柄缺席（inject 未提供 mutate）'));
+        return Promise.resolve(m(action, args ?? {})).then(refresh);
+      };
+
+      const providers = data && Array.isArray(data.providers) ? data.providers : null;
+      const models = data && Array.isArray(data.models) ? data.models : null;
+      const credentials = data && Array.isArray(data.credentials) ? data.credentials : null;
+      const registered = data && Array.isArray(data.registeredProviders) ? data.registeredProviders : null;
+
       return h('div', { style: PS.section, 'data-media-settings': 'provider' },
-        h('div', { style: PS.sectionTitle }, tk(t, 'providersSection')),
+        h('div', { style: PS.head },
+          h('div', { style: PS.sectionTitle }, tk(t, 'providersSection')),
+          h('div', { style: { display: 'flex', gap: 6 } },
+            cfgActionBtn(t, tk(t, 'refresh'), refresh),
+            cfgActionBtn(t, tk(t, 'cfgAddProvider'), () => setShowProviderForm((v) => !v)))),
+        error ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, error) : null,
+        showProviderForm ? h(ProviderForm, {
+          t, editing: null,
+          onSubmit: (v) => call('saveProvider', v).then(() => setShowProviderForm(false)),
+          onCancel: () => setShowProviderForm(false),
+        }) : null,
+        // ── provider 段 ──
+        h('div', { style: PS.sectionTitle }, tk(t, 'cfgProviders')),
         providers === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : providers.length === 0
             ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
-            : providers.map((p, i) => h('div', { key: (p && p.id) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              recordRow(['id', 'type', 'credential', 'endpoint'], p, t, (f, v) => {
-                if (f === 'credential') return credentialCell(v, t);
-                return present(v, t);
-              }))));
+            : providers.map((p) => h('div', { key: p.name, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              recordRow(['name', 'spec', 'endpoint', 'state'], { name: p.name, spec: p.spec, endpoint: p.opts && p.opts.baseUrl, state: registered && registered.includes(p.name) ? tk(t, 'cfgRegistered') : tk(t, 'cfgNotRegistered') }, t),
+              h('div', { style: { display: 'flex', gap: 6 } },
+                cfgActionBtn(t, tk(t, 'cfgRemove'), () => call('removeProvider', { name: p.name }), { danger: true })))),
+        // ── 模型段 ──
+        h('div', { style: { ...PS.head, marginTop: 8 } },
+          h('div', { style: PS.sectionTitle }, tk(t, 'cfgModels')),
+          cfgActionBtn(t, tk(t, 'cfgAddModel'), () => setShowModelForm((v) => !v))),
+        showModelForm ? h(ModelForm, {
+          t,
+          onSubmit: (v) => call('saveModel', v).then(() => setShowModelForm(false)),
+          onCancel: () => setShowModelForm(false),
+        }) : null,
+        models === null
+          ? h('div', { style: PS.empty }, tk(t, 'noData'))
+          : models.length === 0
+            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            : models.map((m) => h('div', { key: m.sha256 || m.model, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+              recordRow(['model', 'sha256', 'bytes', 'licenseUsage'], m, t),
+              h('div', { style: { display: 'flex', gap: 6 } },
+                cfgActionBtn(t, tk(t, 'cfgRemove'), () => call('removeModel', { model: m.model, sha256: m.sha256 }), { danger: true })))),
+        // ── 凭据段 ──
+        h('div', { style: { ...PS.head, marginTop: 8 } },
+          h('div', { style: PS.sectionTitle }, tk(t, 'cfgCredentials')),
+          cfgActionBtn(t, tk(t, 'cfgAddCredential'), () => setShowCredentialForm((v) => !v))),
+        h('div', { style: PS.meta }, tk(t, 'cfgSecretNote')),
+        showCredentialForm ? h(CredentialForm, {
+          t,
+          onSubmit: (v) => call('setCredential', v).then(() => setShowCredentialForm(false)),
+          onCancel: () => setShowCredentialForm(false),
+        }) : null,
+        credentials === null
+          ? h('div', { style: PS.empty }, tk(t, 'noData'))
+          : credentials.length === 0
+            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            : credentials.map((c) => h(CredentialRow, {
+              key: c.ref, t, cred: c, refresh,
+              onSet: (ref, value) => call('setCredential', { ref, value }),
+              onUnset: (ref) => call('unsetCredential', { ref }),
+            })));
     }
 
     function credentialCell(v, t) {
@@ -974,7 +1193,12 @@ function assetPreview(item, t) {
           ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
             name: 'settings.section', id: page, order: 50, locale: LOCALE_NS,
             label: () => (page === 'provider' ? DICT.zh.providersSection : page === 'fleet' ? DICT.zh.fleetSection : DICT.zh.quotaSection),
-            inject: () => ({ page, data: null, refresh: () => {} }),
+            // 功能 B（2026-12-07）：provider 页升级为可编辑——inject 工厂给 load 句柄
+            // （走 config remote 方法取 provider/模型/凭据三段），CRUD 由 ConfigSettingsPage
+            // 有状态外壳负责（保存后 refresh 重拉）。fleet/quota 页维持只读（data:null）。
+            inject: () => (page === 'provider'
+              ? { page, data: null, load: () => fetchList('config', { action: 'list' }), mutate: (action, args) => fetchList('config', { action, ...(args || {}) }), refresh: () => {} }
+              : { page, data: null, refresh: () => {} }),
           }, (props) => h(MediaSettingsPage, props))), `media-client:settings(${page})`);
         }
 

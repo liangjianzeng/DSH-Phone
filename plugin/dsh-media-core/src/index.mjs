@@ -113,6 +113,20 @@ export async function apply(ctx, config = {}) {
     // 审计落 $DSH_HOME/media/temp（home.temp 已建）；写失败只记日志，绝不影响放行结论
     try { fs.appendFileSync(path.join(home.temp, 'egress-audit.ndjson'), JSON.stringify(e) + '\n'); } catch { /* 落盘失败不改业务结论 */ }
   };
+  // 功能 B（2026-12-07）：GUI 新增 provider 的 baseUrl origin 运行时追加进 allowlist。
+  // EgressGate 的 allowlist 是构造时收的**同一数组引用**（this.allowlist = allowlist），
+  // push 即时生效。**只增不删**：撤放行仍要改文件重启（GUI 不做减法放行，防误操作放开口子）。
+  const addEgressOrigin = (baseUrl) => {
+    if (typeof baseUrl !== 'string') return null;
+    try {
+      const origin = new URL(baseUrl).origin;
+      if (!egressAllowlist.some((a) => a.origin === origin)) {
+        egressAllowlist.push({ origin, enabled: true });
+        log('info', `egress allowlist 追加：${origin}（GUI 登记的 provider baseUrl）`);
+      }
+      return origin;
+    } catch { return null; }
+  };
   const egressGate = new EgressGate({ allowlist: egressAllowlist, requireAllowlist: true, audit: egressAudit });
   const workerChannel = createWorkerChannel({
     home, tempDir: home.temp, noNet: config.noNet === true,
@@ -201,6 +215,148 @@ export async function apply(ctx, config = {}) {
   // dispose 经 ctx.effect 在插件卸载时收通道（worker 子进程随进程退出兜底，LIVE_REAPERS）。
   kernel.egress = workerChannel;
   ctx.effect(() => () => workerChannel.dispose('plugin-dispose'), 'media:egress-channel');
+
+  // ── 功能 B（2026-12-07）：图形化配置层 kernel.configApi ────────────────────
+  // 真值源＝media_config 域（entries 表按 `${kind}:${name}` 存登记；global.credentialKeys
+  // 只存凭据键名，密钥本体走 ctx.credentials，永不落盘明文）。GUI「保存」＝写域＋当场
+  // registerProvider/seedModels（免重启）；启动时域优先、cordis.patch.yml 兜底引导
+  // （引导逻辑在下方 loadProviders 段，读同一份 configApi）。
+  // 凭据服务缺席 ⇒ set/unset 响亮拒（DEPENDENCY_MISSING），不假装修好了。
+  const configDomain = domains.config ?? null;
+  const configEntries = () => (configDomain ? configDomain.table('entries') : null);
+  const configGlobal = () => (configDomain ? configDomain.global : null);
+  const credService = () => (typeof ctx.reflect?.get === 'function' ? ctx.reflect.get('credentials', false) : undefined);
+  kernel.configApi = {
+    /** 列出全部登记（provider/model）＋凭据键名（只报 configured 态，不回显密钥）。 */
+    async list() {
+      const t = configEntries();
+      const entries = t ? await t.entries() : [];
+      const providers = [];
+      const models = [];
+      for (const [key, rec] of entries) {
+        if (rec?.kind === 'provider') providers.push({ name: rec.name, spec: rec.spec ?? null, opts: rec.opts ?? {}, updatedAt: rec.updatedAt ?? null });
+        else if (rec?.kind === 'model') models.push({ model: rec.model ?? rec.name, sha256: rec.sha256 ?? null, bytes: rec.bytes ?? null, source: rec.source ?? null, licenseUsage: rec.licenseUsage ?? null, licenseSource: rec.licenseSource ?? null, updatedAt: rec.updatedAt ?? null });
+      }
+      const g = configGlobal ? await configGlobal().get() : null;
+      const credKeys = Array.isArray(g?.credentialKeys) ? g.credentialKeys : [];
+      const creds = [];
+      const cs = credService();
+      for (const ref of credKeys) {
+        let configured = false;
+        try { configured = cs ? (await cs.describe(ref)).configured === true : false; } catch { /* 读失败按未配置报，不编数 */ }
+        creds.push({ ref, configured });
+      }
+      // 注册表实况（运行时真值）：GUI 列表要能看出「登记了但没注册成功」的条目。
+      const registered = [...kernel.providers.keys?.() ?? []];
+      return { providers, models, credentials: creds, registeredProviders: registered, domainBacked: !!t };
+    },
+    /**
+     * 保存 provider 登记：写域＋当场 import()+registerProvider（免重启）。
+     * 形状不合响亮拒（BAD_SPEC）；import/工厂失败如实报 error，域里**不落**半条登记
+     * （先判后动：注册成功才写域，与 persist/publish 闸门同一纪律）。
+     */
+    async saveProvider({ name, spec, opts } = {}) {
+      const key = String(name ?? '').trim();
+      const mod = String(spec ?? '').trim();
+      if (!key || !mod) throw Object.assign(new Error('BAD_SPEC: saveProvider 需要 name 与 spec'), { code: 'BAD_SPEC' });
+      const entryOpts = opts && typeof opts === 'object' ? opts : {};
+      // 与 boot 加载同一条路：import(spec) → createProvider ?? createCloudProvider ?? default → factory(opts)。
+      const loaded = await import(mod);
+      const factory = loaded.createProvider ?? loaded.createCloudProvider ?? loaded.default;
+      if (typeof factory !== 'function') throw Object.assign(new Error(`provider ${mod} 没解析到工厂（createProvider/createCloudProvider/default）`), { code: 'BAD_SPEC' });
+      // opts.model 与模型登记对得上 ⇒ 注入 modelSha（与 boot 同一规则，真值只在模型登记一处）。
+      const modelsT = kernel.store.modelsTable();
+      if (entryOpts.model && !entryOpts.modelSha) {
+        const mRec = await modelsT.get(entryOpts.model);
+        if (mRec?.sha256) entryOpts.modelSha = mRec.sha256;
+      }
+      const provider = factory(entryOpts);
+      kernel.registerProvider(provider, { name: key });
+      // 出网放行：GUI 新增 provider 的 baseUrl 必须进 egress allowlist（fail-closed 不放松，
+      // 只**增**不删——删 allowlist 条目仍要改文件重启，GUI 不做减法放行）。
+      addEgressOrigin(entryOpts.baseUrl);
+      const t = configEntries();
+      if (t) await t.put(`provider:${key}`, { kind: 'provider', name: key, spec: mod, opts: entryOpts, updatedAt: kernel.clock() });
+      log('info', `configApi.saveProvider：${key} 已登记并即时注册（${mod}）`);
+      return { ok: true, name: key, spec: mod };
+    },
+    /** 删除 provider：摘注册表＋删域登记（幂等；baseUrl 的 allowlist 条目不回收——见上注）。 */
+    async removeProvider({ name } = {}) {
+      const key = String(name ?? '').trim();
+      if (!key) throw Object.assign(new Error('BAD_SPEC: removeProvider 需要 name'), { code: 'BAD_SPEC' });
+      kernel.unregisterProvider(key);
+      const t = configEntries();
+      const had = t ? await t.delete(`provider:${key}`) : false;
+      log('info', `configApi.removeProvider：${key}（注册表摘除=${!!had || !kernel.providers.has?.(key)}）`);
+      return { ok: true, name: key };
+    },
+    /** 保存模型登记：写 media_models 表（persist④ 的对账源）＋ licenseBySha ＋ media_config 域。 */
+    async saveModel({ model, sha256, bytes, source, licenseUsage, licenseSource } = {}) {
+      const name = String(model ?? '').trim();
+      const sha = String(sha256 ?? '').trim();
+      if (!name || !/^sha256:[0-9a-f]{64}$/.test(sha)) throw Object.assign(new Error('BAD_SPEC: saveModel 需要 model 与 sha256:<64hex>'), { code: 'BAD_SPEC' });
+      const lic = licenseUsage == null ? null : String(licenseUsage);
+      if (lic != null && !LICENSE_ENUM.includes(lic)) throw Object.assign(new Error(`BAD_SPEC: licenseUsage=${lic} 不在枚举 ${LICENSE_ENUM.join('|')}`), { code: 'BAD_SPEC' });
+      const rec = { model: name, sha256: sha, bytes: Number.isFinite(Number(bytes)) ? Number(bytes) : null, source: source ? String(source) : 'config', ...(lic ? { licenseUsage: lic, licenseSource: licenseSource == null ? null : String(licenseSource) } : {}) };
+      await kernel.seedModels([rec]);
+      if (lic) licenseBySha.set(sha, { licenseUsage: lic, licenseSource: rec.licenseSource ?? null });
+      else licenseBySha.delete(sha);
+      const t = configEntries();
+      if (t) await t.put(`model:${sha}`, { kind: 'model', ...rec, updatedAt: kernel.clock() });
+      log('info', `configApi.saveModel：${name}（${sha.slice(0, 14)}…）已登记`);
+      return { ok: true, model: name, sha256: sha };
+    },
+    /** 删除模型登记：media_models 表＋licenseBySha＋域。 */
+    async removeModel({ model, sha256 } = {}) {
+      const name = String(model ?? '').trim();
+      const sha = String(sha256 ?? '').trim();
+      if (!name && !sha) throw Object.assign(new Error('BAD_SPEC: removeModel 需要 model 或 sha256'), { code: 'BAD_SPEC' });
+      let targetSha = sha;
+      if (!targetSha && name) {
+        const mRec = await kernel.store.modelsTable().get(name);
+        targetSha = mRec?.sha256 ?? null;
+      }
+      if (targetSha) {
+        await kernel.removeModel(targetSha);
+        licenseBySha.delete(targetSha);
+      }
+      const t = configEntries();
+      if (t) await t.delete(`model:${targetSha || name}`);
+      log('info', `configApi.removeModel：${name || targetSha}`);
+      return { ok: true };
+    },
+    /** 写凭据：值只进 ctx.credentials（宿主密钥库），域里只记键名。UI 永不回显本体。 */
+    async setCredential({ ref, value } = {}) {
+      const key = String(ref ?? '').trim();
+      if (!key || typeof value !== 'string' || value.length === 0) throw Object.assign(new Error('BAD_SPEC: setCredential 需要 ref 与非空 value'), { code: 'BAD_SPEC' });
+      const cs = credService();
+      if (!cs || typeof cs.set !== 'function') throw Object.assign(new Error('DEPENDENCY_MISSING: credentials 服务缺席，无法写凭据'), { code: 'DEPENDENCY_MISSING' });
+      await cs.set(key, value);
+      const g = configGlobal();
+      if (g) {
+        const cur = await g.get();
+        const keys = Array.isArray(cur?.credentialKeys) ? cur.credentialKeys : [];
+        if (!keys.includes(key)) await g.set({ ...cur, credentialKeys: [...keys, key] });
+      }
+      log('info', `configApi.setCredential：${key} 已写入（域只记键名）`);
+      return { ok: true, ref: key };
+    },
+    /** 清凭据：credentials.unset ＋ 域里删键名。 */
+    async unsetCredential({ ref } = {}) {
+      const key = String(ref ?? '').trim();
+      if (!key) throw Object.assign(new Error('BAD_SPEC: unsetCredential 需要 ref'), { code: 'BAD_SPEC' });
+      const cs = credService();
+      if (cs && typeof cs.unset === 'function') await cs.unset(key);
+      const g = configGlobal();
+      if (g) {
+        const cur = await g.get();
+        const keys = Array.isArray(cur?.credentialKeys) ? cur.credentialKeys : [];
+        await g.set({ ...cur, credentialKeys: keys.filter((k) => k !== key) });
+      }
+      log('info', `configApi.unsetCredential：${key}`);
+      return { ok: true, ref: key };
+    },
+  };
 
   // ── ② ctx.jobs controller（实测写法：经 ctx.jobs、裸 disposer、插件级 scope）──
   ctx.effect(() => ctx.jobs.attachController(kernel.config.jobs.controllerName || 'media-core'), 'media:jobs-controller');
@@ -342,6 +498,24 @@ export async function apply(ctx, config = {}) {
     async job(args) { return this.kernel.callHost('job', args ?? {}, 'command', null); },
     async asset(args) { return this.kernel.callHost('asset', args ?? {}, 'command', null); },
     async service(args) { return this.kernel.callHost('service', args ?? {}, 'command', null); },
+    // 功能 B（2026-12-07）：图形化配置 CRUD（provider/模型/凭据）。走 kernel.configApi
+    // （index.mjs 注入，吃 media_config 域 + registerProvider/seedModels 即时生效），
+    // 不经 callHost——配置不是四工具之一，工具面不注册它（agent 不自己配自己）。
+    async config(args) {
+      const api = this.kernel?.configApi;
+      if (!api) throw new Error('DEPENDENCY_MISSING: kernel.configApi 未注入');
+      const { action, ...rest } = args ?? {};
+      switch (action) {
+        case 'list': return api.list();
+        case 'saveProvider': return api.saveProvider(rest);
+        case 'removeProvider': return api.removeProvider(rest);
+        case 'saveModel': return api.saveModel(rest);
+        case 'removeModel': return api.removeModel(rest);
+        case 'setCredential': return api.setCredential(rest);
+        case 'unsetCredential': return api.unsetCredential(rest);
+        default: throw new Error(`BAD_SPEC: 未知 config action「${action}」`);
+      }
+    },
   };
   // 把 mixin 的方法定义到 target.prototype 上（跳过 constructor），返回 target
   // 以便链式用于 class 表达式（const X = mixin(class {...})）。
@@ -371,7 +545,10 @@ export async function apply(ctx, config = {}) {
     configurable: true,
     value: Object.freeze({
       version: 1,
-      methods: Object.freeze(['job', 'asset', 'service'].map((m) => Object.freeze({ method: m, invocation: Object.freeze({ kind: 'direct' }) }))),
+      // 功能 B：config 进宿主发现面（gateway 沿原型链找方法，mixin 已拷上）；
+      // client 的 $mount 描述符仍钉死 job/asset/service 三方法（m1_ui data-seam 判据），
+      // config 由 client 直接经命名空间服务调用（$mount 只是声明面，不拦未声明方法的调用）。
+      methods: Object.freeze(['job', 'asset', 'service', 'config'].map((m) => Object.freeze({ method: m, invocation: Object.freeze({ kind: 'direct' }) }))),
     }),
   });
   let mediaRemoteHost;
@@ -508,15 +685,60 @@ export async function apply(ctx, config = {}) {
   // assertRegistryBooted('providers-loaded') 的 throw 经 await 传进 apply ⇒ cordis 记启动失败
   // （此前 IIFE 的 .catch 把那个 throw 吞成 warn，"拒绝启动"只是嘴硬）。
   const loadProviders = (async () => {
-    // 模型登记（部署面 config.models）：persist 闸门④要求 lineage.modelSha 在 media_models 表里
-    // （"禁拿缓存冒充"）。ACE-Step/ComfyUI 服务都不暴露权重 sha256 ⇒ 只能部署侧登记真实值。
+    // 功能 B（2026-12-07）：**域优先、文件兜底引导**。真值源＝media_config 域
+    //（GUI 保存即写域）；域空（首次部署/判据环境）才读 cordis.patch.yml，并把 yml
+    // 配置**播种进域**（bootstrap——之后 GUI 与文件双通道都改域，yml 退为出厂默认）。
+    // 判据环境（fake store 无 config 域）⇒ domainBacked=false ⇒ 走 yml 原路，零改动。
+    const cfgT = configEntries();
+    let providerCfg;
+    let modelsCfg;
+    let domainBacked = false;
+    if (cfgT) {
+      const entries = await cfgT.entries();
+      const provs = [];
+      const mods = [];
+      for (const [, rec] of entries) {
+        if (rec?.kind === 'provider' && rec.name && rec.spec) provs.push({ spec: rec.spec, opts: rec.opts ?? {}, name: rec.name });
+        else if (rec?.kind === 'model' && rec.model && rec.sha256) mods.push(rec);
+      }
+      if (provs.length || mods.length) {
+        domainBacked = true;
+        providerCfg = provs;
+        modelsCfg = mods;
+        log('info', `media_config 域接管配置：providers=${provs.length} models=${mods.length}（cordis.patch.yml 退为出厂默认）`);
+      }
+    }
+    if (!domainBacked) {
+      // 兜底引导：yml 配置播种进域（播种失败只记日志——引导是尽力而为，注册仍按 yml 走）。
+      // 引导名从 spec 的 `providers/<name>/` 段取（`.../providers/music/provider` 的末段是
+      // 'provider'，直接 split('/').pop() 会让 music/video-gen 撞名）。
+      const specName = (spec) => (/providers\/([^/]+)\//.exec(String(spec))?.[1]) || String(spec).split('/').pop() || 'unknown';
+      providerCfg = (config.providers || []).map((entry) => (typeof entry === 'string' ? { spec: entry, opts: {}, name: null } : { spec: entry?.spec ?? entry?.module ?? null, opts: entry?.opts ?? {}, name: null }));
+      modelsCfg = Array.isArray(config.models) ? config.models : [];
+      if (cfgT && (providerCfg.length || modelsCfg.length)) {
+        try {
+          for (const p of providerCfg) {
+            if (!p.spec) continue;
+            const nm = p.name || specName(p.spec);
+            await cfgT.put(`provider:${nm}`, { kind: 'provider', name: nm, spec: p.spec, opts: p.opts, updatedAt: kernel.clock(), bootstrapped: true });
+          }
+          for (const m of modelsCfg) {
+            if (!m?.model || !/^sha256:[0-9a-f]{64}$/.test(String(m?.sha256 ?? ''))) continue;
+            await cfgT.put(`model:${m.sha256}`, { kind: 'model', ...m, updatedAt: kernel.clock(), bootstrapped: true });
+          }
+          log('info', `media_config 域引导完成（yml 配置已播种；之后 GUI/文件改动都写域）`);
+        } catch (e) {
+          log('warn', `media_config 域引导失败（仍按 yml 加载，不拦启动）：${e?.message || e}`);
+        }
+      }
+    }
+    // 模型登记（persist 闸门④要求 lineage.modelSha 在 media_models 表里，"禁拿缓存冒充"）。
     // 行形状 {model, sha256:'sha256:<64hex>', bytes?, source?, licenseUsage?, licenseSource?}；
-    // sha256 不合规就响亮拒该条（绝不拿占位词/夹具指纹冒充）。provider 白名单条目的 opts.modelSha
+    // sha256 不合规就响亮拒该条（绝不拿占位词/夹具指纹冒充）。provider 条目的 opts.modelSha
     // 同步注入（cloud-provider 的取值次序第一优先 opts；music provider 同形支持）。
-    const modelsCfg = Array.isArray(config.models) ? config.models : [];
     const SHA_RE = /^sha256:[0-9a-f]{64}$/;
     const badModels = [];
-    const shaByName = new Map();   // model 名 → sha256（单一真值源：config.models）
+    const shaByName = new Map();   // model 名 → sha256（单一真值源：模型登记）
     for (const m of modelsCfg) {
       const sha = String(m?.sha256 ?? '');
       if (!m?.model || !SHA_RE.test(sha)) { badModels.push(m?.model ?? '(无名)'); continue; }
@@ -530,7 +752,7 @@ export async function apply(ctx, config = {}) {
           lic = { licenseUsage: licUsage, licenseSource: m?.licenseSource == null ? null : String(m.licenseSource) };
           licenseBySha.set(sha, lic);
         } else {
-          log('warn', `config.models[${m.model}] licenseUsage=${licUsage} 不在枚举 ${LICENSE_ENUM.join('|')} ⇒ 忽略（compliance 落 unknown）`);
+          log('warn', `模型登记[${m.model}] licenseUsage=${licUsage} 不在枚举 ${LICENSE_ENUM.join('|')} ⇒ 忽略（compliance 落 unknown）`);
         }
       }
       try {
@@ -539,17 +761,19 @@ export async function apply(ctx, config = {}) {
         log('warn', `模型登记 ${m.model} 失败：${e?.message || e}（persist④ 会对不上，响亮拒）`);
       }
     }
-    if (badModels.length) log('warn', `config.models 有 ${badModels.length} 条形状不合（缺 model 或 sha256 非 sha256:<64hex>）：${badModels.join(', ')}——未登记，generate 会 MODEL_MISSING 拒落`);
-    for (const entry of config.providers || []) {
-      const spec = typeof entry === 'string' ? entry : (entry?.spec ?? entry?.module ?? null);
-      const opts = typeof entry === 'string' ? {} : (entry?.opts ?? {});
+    if (badModels.length) log('warn', `模型登记有 ${badModels.length} 条形状不合（缺 model 或 sha256 非 sha256:<64hex>）：${badModels.join(', ')}——未登记，generate 会 MODEL_MISSING 拒落`);
+    for (const entry of providerCfg) {
+      const spec = entry?.spec ?? null;
+      const opts = { ...(entry?.opts ?? {}) };
       if (!spec) {
-        log('warn', `provider 白名单条目缺 spec/module：${JSON.stringify(entry)}（跳过，绝不换后端顶上）`);
+        log('warn', `provider 配置条目缺 spec/module：${JSON.stringify(entry)}（跳过，绝不换后端顶上）`);
         continue;
       }
-      // 条目 opts.model 与 config.models 登记名对上、且 opts 没显式给 modelSha ⇒ 自动注入
-      //（真值只维护在 config.models 一处；对不上/没登记 ⇒ 不注入，provider 如实 unobserved）。
+      // 条目 opts.model 与模型登记名对上、且 opts 没显式给 modelSha ⇒ 自动注入
+      //（真值只维护在模型登记一处；对不上/没登记 ⇒ 不注入，provider 如实 unobserved）。
       if (opts.model && shaByName.has(String(opts.model)) && !opts.modelSha) opts.modelSha = shaByName.get(String(opts.model));
+      // GUI 登记的 baseUrl origin 进 egress allowlist（与 saveProvider 同规则；只增不删）。
+      addEgressOrigin(opts.baseUrl);
       try {
         const mod = await import(spec);
         const factory = mod.createProvider ?? mod.createCloudProvider ?? mod.default;
@@ -558,7 +782,8 @@ export async function apply(ctx, config = {}) {
           continue;
         }
         const provider = factory(opts);
-        kernel.registerProvider(provider);
+        // 域接管的条目带登记名（GUI 命名）；yml 引导路径 name=null ⇒ 用 provider 自带 name。
+        kernel.registerProvider(provider, entry?.name ? { name: entry.name } : undefined);
       } catch (e) {
         log('warn', `provider ${spec} 加载失败：${e?.message || e}（注册表保持不含它，绝不换后端顶上）`);
       }
