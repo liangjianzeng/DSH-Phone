@@ -6,7 +6,7 @@
 export { createCloudProvider, PROVIDER_NAME, RECIPE_SHA16 } from './cloud-provider.mjs'; // 夹具指纹常量已删：modelSha 只能由 media_models 注入
 export { DIRECT_CAPABILITY, QUEUE_CAPABILITY, normalizeAuthKind, assertNoDangerHeader } from './capabilities.mjs';
 export { observeJobs, observeCloudJob } from './observation.mjs';
-export { perr, requireHttp, assertDeclaredParams, lineageBits, mapSubmitStatus } from './common.mjs';
+export { perr, requireHttp, assertDeclaredParams, lineageBits, mapSubmitStatus, pickModel } from './common.mjs';
 
 // 音乐通道（DGX ACE-Step 原生 API：release_task/query_result/v1/audio；lead 2026-12-05 裁决改道，
 // 不再走已离线的 GeekPro :8190 壳；破坏性路由在 deny 表、声纹走 release_task 字段需 consent）

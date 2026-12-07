@@ -43,6 +43,9 @@ import { normalizeGenerationSpec, M0_REGISTERED_KINDS } from './spec.mjs';
 import { assertArtifactRefs } from './artifact.mjs';   // AssetRef 契约（§1.1/§2.2）的唯一实现位：接在 artifacts() 返回面
 import { assembleAssetManifest } from './manifest.mjs';
 import { computeIdemKey, makeRedactor, randomId, stableStringify } from './util.mjs';
+// P2（2026-12-07）：生成提交前的两道闸（配额准入 + 显存准入）接进工具线。
+// 判定逻辑全在 quota.mjs / admission.mjs / accept-impl/admission.mjs，这里只装配。
+import { createSubmissionGate } from './submission-gate.mjs';
 
 // 注入壳的成员检查在 `store.mjs:createStore()` 里做（那里同时补 core 自己的四张辅助域表）。
 
@@ -88,6 +91,9 @@ export function createMediaKernel(opts = {}) {
     // 缺席 ⇒ sweep 整轮拒（DEPENDENCY_MISSING），绝不 fallback 到 fs.rmSync —— 删除必须走唯一出口。
     refDelete = null,
     registeredKinds = M0_REGISTERED_KINDS, approval = null, faults = {}, config = {},
+    // P2（2026-12-07）：显存准入实例（createAdmission 产物）可显式注入；生产装配在 index.mjs
+    // kernel 创建**之后**经 kernel.setAdmission() 晚注入（构造期 opts 里没有它）。
+    admission = null,
   } = opts;
   if (!home?.objects || !home?.workspace || !home?.temp) throw new Error('createMediaKernel 需要 home.{objects,workspace,temp}');
   const cfg = mergeDefaults(DEFAULT_CONFIG, config);
@@ -115,6 +121,15 @@ export function createMediaKernel(opts = {}) {
   const refTtlSweeper = createRefTtlSweeper({ store, clock, log: logLine, appendStat, deleteFile: refDelete, faults });
   const metricsApi = createMetrics({ store, config: cfg.telemetry });
   const jobs = createJobHost(cfg.jobs);
+  // P2（2026-12-07）：提交闸（配额+显存）的装配。admission 实例**晚到**（index.mjs 在 kernel
+  // 创建后才装 fleet/admission）⇒ 用读取器现取，不在构造期固化。opts.admission 显式注入
+  // （判据/自检用）优先；缺席时 getAdmission() 回 null ⇒ 工具线明说跳过显存闸，不假装已准入。
+  let admissionRef = admission ?? null;
+  const submissionGate = createSubmissionGate({
+    kernel: { quota, clock, log: logLine },
+    getAdmission: () => admissionRef,
+    log: logLine,
+  });
 
   /** @type {Map<string,{provider:any, capabilities:any[]}>} */
   const registry = new Map();
@@ -129,6 +144,10 @@ export function createMediaKernel(opts = {}) {
     refTtl: refTtlSweeper,
     providers: registry, jobOutput, serviceLogs, counters, fleet, egress,
     registeredKinds,
+    // P2（2026-12-07）：提交闸（配额+显存准入）——工具线经 deps 消费；
+    // setAdmission 供 index.mjs 在 kernel 创建后晚注入 fleet/admission（构造期没有它）。
+    submissionGate,
+    setAdmission(a) { admissionRef = a ?? null; },
     newRunId: () => randomId('mr'),
     idemKeyFor: ({ spec, providerName, capability }) => computeIdemKey({
       spec, provider: providerName, recipeSha16: capability?.recipeSha16 ?? null,
@@ -356,7 +375,14 @@ export function createMediaKernel(opts = {}) {
       const out = [];
       for (const [name, h] of registry) {
         for (const c of safeCaps(h.provider)) {
-          out.push({ provider: name, kind: c.kind ?? null, model: c.model ?? null, modes: Array.isArray(c.modes) ? c.modes : [] });
+          // declaredParams 随能力下发（2026-12-07）：创作面板的模型下拉只在
+          // provider 声明了 'model' 键时才出现（providerParams.model 逃生舱的
+          // 声明闸在工具线，未声明的键会被 BAD_SPEC 拒——面板不替它蒙混）。
+          out.push({
+            provider: name, kind: c.kind ?? null, model: c.model ?? null,
+            modes: Array.isArray(c.modes) ? c.modes : [],
+            declaredParams: Array.isArray(c.declaredParams) ? [...c.declaredParams] : [],
+          });
         }
       }
       return out;
@@ -461,6 +487,18 @@ export function createMediaKernel(opts = {}) {
     // 账本先行（§2.5）与 service 起停：工具线要求 core 提供写入口，缺一项它自己 DEPENDENCY_MISSING
     recordRun, putRun: recordRun, markRun, attachExternalId, recordUsage, registerRefPaths,
     getRun: (id) => queue.getRun(id), controlService,
+    // P2（2026-12-07）：提交闸（配额+显存准入）经 deps 注入工具线（generate 在账本落行前调一次）。
+    // 判据/替身装配（accept-impl/tools.mjs）不给 ⇒ 工具线 requireDep 明说缺件，不静默跳过。
+    admissionGate: submissionGate.admissionGate,
+    chargeQuota: submissionGate.chargeSuccess,
+    markQuotaIdle: submissionGate.markIdle,
+    releaseGrant: submissionGate.releaseGrant,
+    // P2（2026-12-07）：media_service 的 fleet 只读面（probe/logs/status-live）。
+    // **调用时现取 kernel.fleet**（index.mjs 在 kernel 创建后才注入 ⇒ 构造期固化会永远 null）。
+    // fleet 缺席 ⇒ 三个函数都不存在 ⇒ 工具线明说 deferred/跳过（不假装探过、不返回空串冒充）。
+    get fleetProbe() { return kernel.fleet?.probe ? (candidate) => kernel.fleet.probe(candidate) : undefined; },
+    get fleetLogs() { return kernel.fleet?.logs ? (name, q) => kernel.fleet.logs(name, q) : undefined; },
+    get controlServiceLive() { return kernel.fleet?.status ? (o) => kernel.fleet.status(o.service, { live: true }) : undefined; },
     owner: config?.owner ?? 'dsh-local', scene: config?.scene ?? null, workspace: home?.workspace ?? null,
     tickets: kernel.tickets ?? undefined,
     clock, log: logLine, tempDir: home?.temp ?? null, crypto,

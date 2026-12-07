@@ -100,6 +100,7 @@ window.__ModuleLoader__.load({
         retryWithModel: 'Retry with model', reviewTitle: 'Review this generation',
         // M1-11 页签/面板
         assetsTitle: 'Assets', queueTitle: 'Queue', servicesTitle: 'Services', modelsTitle: 'Models',
+        svcProbe: 'Probe', svcProbing: '…', svcProbed: 'Probe ok', svcProbeFailed: 'Probe failed',
         // P0（2026-12-06）：创作页签
         createTitle: 'Create', createKind: 'Kind', createPrompt: 'Prompt', createNegative: 'Negative',
         createVariants: 'Variants', createQuality: 'Quality', createSubmit: 'Generate',
@@ -108,6 +109,7 @@ window.__ModuleLoader__.load({
         createSendFailed: 'Send failed', createNoSession: 'No active session — open a conversation first.',
         // 2026-12-07：注册表驱动的类型/后端选择
         createProvider: 'Provider', createAuto: 'Auto (pick by kind)',
+        createModel: 'Model', createModelAuto: 'Default (provider registered)',
         createNoCaps: 'No provider registered yet — add one under Settings → Providers. Kinds shown are fallback candidates only.',
         createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
         createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation.',
@@ -137,6 +139,7 @@ window.__ModuleLoader__.load({
         retryWithModel: '换模型重试', reviewTitle: '评审本次生成',
         // M1-11 页签/面板
         assetsTitle: '资产', queueTitle: '队列', servicesTitle: '服务', modelsTitle: '模型',
+        svcProbe: '探活', svcProbing: '…', svcProbed: '探活通过', svcProbeFailed: '探活失败',
         // P0（2026-12-06）：创作页签
         createTitle: '创作', createKind: '类型', createPrompt: '提示词', createNegative: '负面提示',
         createVariants: '变体数', createQuality: '质量', createSubmit: '生成',
@@ -145,6 +148,7 @@ window.__ModuleLoader__.load({
         createSendFailed: '发送失败', createNoSession: '没有活跃会话——请先打开一个对话。',
         // 2026-12-07：注册表驱动的类型/后端选择
         createProvider: 'Provider', createAuto: '自动（按类型选）',
+        createModel: '模型', createModelAuto: '默认（provider 登记值）',
         createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加；当前类型仅为兜底候选。',
         createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
         createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。',
@@ -437,6 +441,22 @@ function assetPreview(item, t) {
       const t = props && props.t;
       const payload = props && props.data;
       const services = payload && Array.isArray(payload.services) ? payload.services : null;
+      // probe 行内结果（2026-12-07）：id → {busy, text, ok}。fleet 缺席/未登记/
+      // 探测失败都如实上屏，不装"已探活"。svcAction 缺席（旧注入）⇒ 按钮不渲染。
+      const [probeState, setProbeState] = useState({});
+      const svcAction = props && typeof props.svcAction === 'function' ? props.svcAction : null;
+      const doProbe = (id) => {
+        if (!svcAction) return;
+        setProbeState((s) => ({ ...s, [id]: { busy: true } }));
+        Promise.resolve(svcAction({ action: 'probe', service: id }))
+          .then((r) => {
+            const ok = !!(r && r.ok);
+            const state = r && (r.state ?? r.verdict ?? null);
+            const err = r && (r.error ?? r.reason ?? null);
+            setProbeState((s) => ({ ...s, [id]: { busy: false, ok, text: ok ? `${tk(t, 'svcProbed')}: ${state ?? 'ok'}` : `${tk(t, 'svcProbeFailed')}: ${err ?? state ?? 'unknown'}` } }));
+          })
+          .catch((e) => setProbeState((s) => ({ ...s, [id]: { busy: false, ok: false, text: `${tk(t, 'svcProbeFailed')}: ${e && e.message ? e.message : String(e)}` } })));
+      };
       return h('div', { style: PS.root, 'data-media-panel': 'services' },
         h('div', { style: PS.head },
           h('span', { style: PS.title }, tk(t, 'servicesTitle')),
@@ -445,11 +465,26 @@ function assetPreview(item, t) {
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : services.length === 0
             ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
-            : services.map((svc, i) => h('div', { key: (svc && svc.id) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              recordRow(['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment'], svc, t, (f, v) => {
-                if (f === 'running' || f === 'observationOnly') return presentBool(v, t);
-                return present(v, t);
-              }))));
+            : services.map((svc, i) => {
+              const id = (svc && svc.id) || null;
+              const ps = id ? probeState[id] : null;
+              return h('div', { key: id || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                recordRow(['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment'], svc, t, (f, v) => {
+                  if (f === 'running' || f === 'observationOnly') return presentBool(v, t);
+                  return present(v, t);
+                }),
+                svcAction && id
+                  ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+                    h('button', {
+                      type: 'button', style: { ...PS.btn, opacity: ps && ps.busy ? 0.6 : 1 },
+                      disabled: !!(ps && ps.busy),
+                      onClick: () => doProbe(id), 'data-media-svc-probe': id,
+                    }, ps && ps.busy ? tk(t, 'svcProbing') : tk(t, 'svcProbe')),
+                    ps && !ps.busy && ps.text
+                      ? h('span', { style: { fontSize: 11, color: ps.ok ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-status-error, #e55)' }, 'data-media-svc-probe-result': id }, ps.text)
+                      : null)
+                  : null);
+            }));
     }
 
     // ── Models 页签（media_service{action:"models"}，:404-408）──────────────
@@ -494,6 +529,7 @@ function assetPreview(item, t) {
       const loadCaps = props && typeof props.loadCaps === 'function' ? props.loadCaps : null;
       const [kind, setKind] = useState('image');
       const [provider, setProvider] = useState(''); // '' = 自动（按 kind 选注册 provider）
+      const [model, setModel] = useState(''); // '' = provider 登记默认；选定 ⇒ providerParams.model（仅声明 'model' 的 provider 显示）
       const [caps, setCaps] = useState(null); // null=未接通 | {capabilities,kinds,providers}
       const [capsError, setCapsError] = useState(null);
       const [prompt, setPrompt] = useState('');
@@ -524,6 +560,12 @@ function assetPreview(item, t) {
       const kindOptions = caps && Array.isArray(caps.kinds) && caps.kinds.length ? caps.kinds : CREATE_KINDS_FALLBACK;
       const providerOptions = [...new Set(capList.filter((c) => !kind || c.kind === kind).map((c) => c.provider))];
       const effectiveProvider = providerOptions.includes(provider) ? provider : '';
+      // 模型下拉（2026-12-07）：只在生效 provider 声明了 'model' 参数时出现（comfyui
+      // 固定配方不声明 ⇒ 不显示，不装样子）；选项＝media_models 登记实况。
+      const effCap = capList.find((c) => c.provider === effectiveProvider && (!kind || c.kind === kind));
+      const modelSupported = !!(effCap && Array.isArray(effCap.declaredParams) && effCap.declaredParams.includes('model'));
+      const modelFeed = caps && Array.isArray(caps.models) ? caps.models : [];
+      const modelOptions = [...new Set(modelFeed.map((m) => m && m.model).filter(Boolean))];
 
       const fieldStyle = { display: 'flex', flexDirection: 'column', gap: 4 };
       const labelStyle = { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' };
@@ -536,6 +578,9 @@ function assetPreview(item, t) {
         // 显式点名 provider 时随 spec 下发（pickProvider 支持 spec.provider；
         // 留空＝按 kind 从注册表选，不写死后端）。
         if (effectiveProvider) spec.provider = effectiveProvider;
+        // 选定模型 ⇒ providerParams.model 逃生舱（仅声明 'model' 的 provider；
+        // 工具线对账 media_models 登记，未登记的模型到不了 persist 闸门④）。
+        if (modelSupported && model) spec.providerParams = { model };
         if (negative.trim()) spec.negative = negative.trim();
         const render = {};
         const v = parseInt(variants, 10);
@@ -586,6 +631,14 @@ function assetPreview(item, t) {
           h('select', { style: selectStyle, value: effectiveProvider, onChange: (e) => setProvider(e.target.value), 'data-media-create-provider': true },
             h('option', { value: '' }, tk(t, 'createAuto')),
             providerOptions.map((p) => h('option', { key: p, value: p }, p)))),
+        // 模型（仅 provider 声明 'model' 参数时出现；选项＝media_models 登记实况）
+        modelSupported
+          ? h('div', { style: fieldStyle },
+            h('label', { style: labelStyle }, tk(t, 'createModel')),
+            h('select', { style: selectStyle, value: model, onChange: (e) => setModel(e.target.value), 'data-media-create-model': true },
+              h('option', { value: '' }, tk(t, 'createModelAuto')),
+              modelOptions.map((m) => h('option', { key: m, value: m }, m))))
+          : null,
         // 能力接通状态：未接通/空注册表如实说，不装样子。
         capsError
           ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' }, 'data-media-create-caps-error': true }, `${tk(t, 'createCapsFailed')}: ${capsError}`)
@@ -1046,7 +1099,7 @@ function assetPreview(item, t) {
               // loadCaps/send 同必传（2026-12-07）：旧版显式挑 props 把创作页签的
               // 能力清单句柄与会话 send 句柄丢掉 ⇒ 主区域创作"能力数据缝未接通"、
               // 提交必报"无活跃会话"。句柄原样透传，缺席由组件如实降级。
-              h(MediaTabBody, { panel: s.panel, data: s.data, load: s.load, loadCaps: s.loadCaps, send: s.send, refresh: s.refresh, t })))));
+              h(MediaTabBody, { panel: s.panel, data: s.data, load: s.load, loadCaps: s.loadCaps, send: s.send, refresh: s.refresh, svcAction: s.svcAction, t })))));
     }
 
     // ── 注册面 ────────────────────────────────────────────────────────────
@@ -1180,6 +1233,9 @@ function assetPreview(item, t) {
           // 能力清单句柄（创作页签真值源）：kind/provider 下拉从注册表派生，
           // 客户端不写死类型清单（2026-12-07 去写死）。
           const base = { panel, load: makeLoader(panel), loadCaps: () => fetchList('config', { action: 'capabilities' }) };
+          // 服务页签：probe/status 动作句柄（2026-12-07）——面板行内按钮走与
+          // 列表同一条 remote 通道；结果如实呈现（fleet 缺席/未登记都上屏，不装）。
+          if (panel === TAB_SERVICES) return { ...base, svcAction: (args) => fetchList('service', args) };
           if (panel !== TAB_CREATE) return base;
           // 创作页签：解析当前会话的 conversation 服务，提供 send 句柄。
           const sessions = safeGet(ctx, 'sessions');

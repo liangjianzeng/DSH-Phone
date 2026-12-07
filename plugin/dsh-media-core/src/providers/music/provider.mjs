@@ -36,7 +36,7 @@
 'use strict';
 
 import { createHash } from 'node:crypto';
-import { perr, requireHttp, peerFaultCode, peerContractCode } from '../common.mjs';
+import { perr, requireHttp, peerFaultCode, peerContractCode, pickModel } from '../common.mjs';
 import { evaluateAudio, DEFAULT_EVAL_THRESHOLDS } from './eval.mjs';
 
 const PROVIDER_NAME = 'dsh-media-provider-music';
@@ -216,14 +216,14 @@ export function createMusicProvider(opts = {}) {
       kind: 'music',
       model,
       service: SERVICE,
-      declaredParams: ['prompt', 'lyrics', 'duration_s', 'bpm', 'seed', 'inference_steps', 'thinking', 'guidance_scale', 'key_scale', 'time_signature', 'vocal_language', 'batch_size', 'audio_format', 'reference_audio_path', 'src_audio_path'],
+      declaredParams: ['model', 'prompt', 'lyrics', 'duration_s', 'bpm', 'seed', 'inference_steps', 'thinking', 'guidance_scale', 'key_scale', 'time_signature', 'vocal_language', 'batch_size', 'audio_format', 'reference_audio_path', 'src_audio_path'],
       watch: 'poll', // 原生有 query_result 状态端点 ⇒ 可宣称 poll（不再像 :8190 壳那样"unknown"）
       cancelModes: [], // 原生服务没给取消路由 ⇒ 空数组（不许填个 ['soft'] 好看）
       vramProfile: null, // 没实测过显存 ⇒ null，不许估个数冒充
       transcode: { ...transcode },
       notAdvertised: [...NOT_ADVERTISED],
     }],
-    declaredParams: () => ['prompt', 'lyrics', 'duration_s', 'bpm', 'seed', 'inference_steps', 'thinking', 'guidance_scale', 'key_scale', 'time_signature', 'vocal_language', 'batch_size', 'audio_format', 'reference_audio_path', 'src_audio_path'],
+    declaredParams: () => ['model', 'prompt', 'lyrics', 'duration_s', 'bpm', 'seed', 'inference_steps', 'thinking', 'guidance_scale', 'key_scale', 'time_signature', 'vocal_language', 'batch_size', 'audio_format', 'reference_audio_path', 'src_audio_path'],
 
     async probe(ctx) {
       trace.probes++;
@@ -250,6 +250,7 @@ export function createMusicProvider(opts = {}) {
       if (spec.kind !== 'music') throw perr('BAD_SPEC', `${spec.kind} 不在音乐 provider 的能力矩阵里（只接 kind:'music'）→ 不静默换 kind`);
       const params = { ...(spec.providerParams || {}) };
       const consent = assertVoiceprintConsent(ctx, opts, params); // 无声纹字段 ⇒ null；有而没 consent ⇒ CONSENT_MISSING
+      const sel = pickModel(ctx, model, modelSha); // 创作面板模型下拉 ⇒ ctx.modelSelection（sha 对账在工具线）
       const body = {
         prompt: String(spec.prompt || '').trim(),
         lyrics: typeof params.lyrics === 'string' ? params.lyrics : '',
@@ -262,7 +263,7 @@ export function createMusicProvider(opts = {}) {
         time_signature: typeof params.time_signature === 'string' ? params.time_signature : '',
         vocal_language: typeof params.vocal_language === 'string' ? params.vocal_language : 'en',
         batch_size: Number.isFinite(params.batch_size) ? Number(params.batch_size) : 1,
-        model,
+        model: sel.model,
       };
       // audio_format：对端支持 flac/mp3/opus/aac/wav/wav32（release_task_models.py:115，默认 mp3）。
       // 只在调用方显式给了才透传；没给就让对端用默认（不替它做主）。判据要精确测时长时会要 wav。
@@ -296,7 +297,7 @@ export function createMusicProvider(opts = {}) {
         recipe: { id: 'music-acestep-native', sha16: createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16) },
         traceId: ctx?.runId ?? null,
         idemKey: opts.idemKey || `idem-${ctx?.runId || 'run'}`,
-        modelId: model,
+        modelId: sel.model,
         providerVersion: provider.version,
         body,
         voiceprintRefs,
@@ -329,7 +330,7 @@ export function createMusicProvider(opts = {}) {
         externalIdKind: 'task_id',
         estimate: { gpuMs: null, queueWaitMs: null }, // 对端没给 ⇒ 显示未知，不编数
         usage: null,
-        evidenceBits: { host: 'acestep-native', externalId: String(taskId), providerVersion: provider.version, modelId: model, queuePosition: Number.isFinite(data.queue_position) ? data.queue_position : null, requestId: r.headers?.['x-request-id'] ?? String(taskId), echoTrace: r.headers?.['x-echo-trace'] ?? null },
+        evidenceBits: { host: 'acestep-native', externalId: String(taskId), providerVersion: provider.version, modelId: task.modelId ?? model, queuePosition: Number.isFinite(data.queue_position) ? data.queue_position : null, requestId: r.headers?.['x-request-id'] ?? String(taskId), echoTrace: r.headers?.['x-echo-trace'] ?? null },
       };
     },
 
@@ -417,8 +418,8 @@ export function createMusicProvider(opts = {}) {
           dims: null, // 音频无宽高 ⇒ null（不编）
           duration: Number.isFinite(Number(metas.duration)) ? Number(metas.duration) : null, // 对端自报值；core 探针复算对账，这里只透传
         },
-        lineage: { provider: PROVIDER_NAME, service: SERVICE, recipe: 'music-acestep-native', recipeSha16: null, model, modelSha, seed: null, params: {}, providerVersion: provider.version },
-        evidenceBits: { host: 'acestep-native', externalId: String(externalId), providerVersion: provider.version, modelId: model, modelShaSource, requestId: String(externalId), echoTrace: handle?.evidenceBits?.echoTrace ?? null, audioPathSource: ref.kind },
+        lineage: (() => { const s = pickModel(ctx, model, modelSha); return { provider: PROVIDER_NAME, service: SERVICE, recipe: 'music-acestep-native', recipeSha16: null, model: s.model, modelSha: s.modelSha, seed: null, params: {}, providerVersion: provider.version }; })(),
+        evidenceBits: (() => { const s = pickModel(ctx, model, modelSha); return { host: 'acestep-native', externalId: String(externalId), providerVersion: provider.version, modelId: s.model, modelShaSource: s.modelShaSource, requestId: String(externalId), echoTrace: handle?.evidenceBits?.echoTrace ?? null, audioPathSource: ref.kind }; })(),
       }];
     },
 

@@ -269,10 +269,16 @@ export async function apply(ctx, config = {}) {
      */
     async capabilities() {
       const caps = kernel.providerCapabilities();
+      // models 馈（2026-12-07）：创作面板的模型下拉从 media_models 表派生
+      // （provider 声明了 'model' 参数才显示下拉；sha256 随行走，provider
+      // compile 时按选定模型对账——没登记的模型到不了 persist 闸门④）。
+      let models = [];
+      try { models = (await kernel.store.modelsTable().entries()).map(([, v]) => v); } catch { models = []; }
       return {
         capabilities: caps,
         kinds: [...new Set(caps.map((c) => c.kind).filter(Boolean))],
         providers: [...new Set(caps.map((c) => c.provider))],
+        models: models.map((m) => ({ model: m.model ?? null, sha256: m.sha256 ?? null, bytes: m.bytes ?? null })),
       };
     },
     /**

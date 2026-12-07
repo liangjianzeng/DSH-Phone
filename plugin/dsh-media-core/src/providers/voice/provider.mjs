@@ -22,11 +22,11 @@
 'use strict';
 
 import { createHash } from 'node:crypto';
-import { perr, requireHttp, assertDeclaredParams, lineageBits, mapSubmitStatus } from '../common.mjs';
+import { perr, requireHttp, assertDeclaredParams, lineageBits, mapSubmitStatus, pickModel } from '../common.mjs';
 
 const PROVIDER_NAME = 'dsh-media-provider-voice';
 const SERVICE = 'svc-voice-local';
-const DECLARED_PARAMS = Object.freeze(['voice', 'speed', 'rawPrompt']);
+const DECLARED_PARAMS = Object.freeze(['voice', 'speed', 'rawPrompt', 'model']);
 
 export function createVoiceProvider(opts = {}) {
   const baseUrl = String(opts.baseUrl || '').replace(/\/+$/, '');
@@ -83,7 +83,8 @@ export function createVoiceProvider(opts = {}) {
       assertDeclaredParams(spec, DECLARED_PARAMS, provider.name);
       const input = String(spec.prompt || '').trim();
       if (!input) throw perr('BAD_SPEC', 'prompt 不能为空（不许空文本出货）');
-      const body = { model, input, response_format: 'wav' };
+      const sel = pickModel(ctx, model, modelSha);
+      const body = { model: sel.model, input, response_format: 'wav' };
       if (typeof params.voice === 'string' && params.voice.trim()) body.voice = params.voice.trim();
       if (Number.isFinite(Number(params.speed)) && Number(params.speed) > 0) body.speed = Number(params.speed);
       if (params.rawPrompt === true) body.raw_prompt = true; // input 已是模型词表音素（上游音素化）
@@ -96,7 +97,7 @@ export function createVoiceProvider(opts = {}) {
         recipe: { id: 'voice-llama-server-oai', sha16: createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 16) },
         traceId: ctx?.runId ?? null,
         idemKey: opts.idemKey || `idem-${ctx?.runId || 'run'}`,
-        modelId: model,
+        modelId: sel.model,
         providerVersion: provider.version,
         body,
       };
@@ -142,14 +143,17 @@ export function createVoiceProvider(opts = {}) {
       }
       if (!(bytes instanceof Uint8Array) || bytes.length === 0) throw perr('PEER_CONTRACT', '取回的音频是空字节 ⇒ 丢，不用占位文件冒充成片');
       const sha256 = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+      // 血缘与 compile 同一口径吃选定模型（ctx 从 compile 到 artifacts 同一个对象）：
+      // 换了模型就带新模型的登记 sha，persist 闸门④对得上；没换就沿用登记值。
+      const sel = pickModel(ctx, model, modelSha);
       return [{
         bytesPath: inline.fileRef ?? undefined,
         bytes,
         sha256, // 本地复算，不抄自报值（与 music 同口径）
         contentType: inline.contentType || 'audio/wav',
         reported: { bytes: inline.bytes ?? bytes.length, dims: null, duration: null }, // 时长未实测 ⇒ null（不编）
-        lineage: lineageBits({ provider: PROVIDER_NAME, service: SERVICE, recipe: 'voice-llama-server-oai', recipeSha16: null, model, modelSha, seed: null, params: {} }),
-        evidenceBits: { host: 'llama-server-oai-tts', modelId: model, modelShaSource, providerVersion: provider.version },
+        lineage: lineageBits({ provider: PROVIDER_NAME, service: SERVICE, recipe: 'voice-llama-server-oai', recipeSha16: null, model: sel.model, modelSha: sel.modelSha, seed: null, params: {} }),
+        evidenceBits: { host: 'llama-server-oai-tts', modelId: sel.model, modelShaSource: sel.modelShaSource, providerVersion: provider.version },
       }];
     },
   };

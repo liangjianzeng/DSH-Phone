@@ -37,6 +37,25 @@ export function assertDeclaredParams(spec, declaredParams, providerName) {
 }
 
 /**
+ * 选定模型消费（2026-12-07，voice/music 共用）：创作面板的模型下拉经
+ * `providerParams.model` 进来；**sha 对账在工具线**——generate 在 compile 前把选定
+ * 模型的 media_models 登记解析好，注入 `ctx.modelSelection = {model, modelSha}`
+ * （provider 拿不到表，不许自己猜 sha；compile 与 artifacts 吃的是同一个 ctx）。
+ * 在场且与登记模型不同 ⇒ 用选定的（body.model 与 lineage.modelSha 同进同出，
+ * 绝不拿登记模型的旧 sha 冒充新模型）；缺席 ⇒ 沿用登记值。
+ */
+export function pickModel(ctx, registeredModel, registeredSha) {
+  const sel = ctx?.modelSelection;
+  if (sel && typeof sel.model === 'string' && sel.model.trim() && sel.model !== registeredModel) {
+    if (typeof sel.modelSha !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(sel.modelSha)) {
+      throw perr('PEER_CONTRACT', `ctx.modelSelection 缺合法 modelSha（${JSON.stringify(sel)}）⇒ 对不了账，拒`);
+    }
+    return { model: sel.model.trim(), modelSha: sel.modelSha, modelShaSource: 'media_models' };
+  }
+  return { model: registeredModel, modelSha: registeredSha, modelShaSource: registeredSha ? 'opts' : 'unobserved' };
+}
+
+/**
  * provider 自报的血缘位。**只交出自报值**，实测（sha256/bytes/dims/duration）由 core
  * 用 node:crypto + 探针复算并对账（§2.2 硬校验 2）——这里填的数不参与判定，只用来发现漂移。
  * `modelSha` 缺省值指向 `media_models` 里那条夹具指纹：真部署由 `models.list()` /

@@ -105,7 +105,48 @@ export function createToolSurface(deps = {}) {
     tickets.consume(ticket.id, { sessionId, spec, provider: providerName });
     counters.ticketConsumed++;
 
+    // ── P2（2026-12-07）：提交闸（配额准入 §11 + 显存准入 §12.4）——票批了才进闸；
+    //    拒了**账本不落行**（pre-submit 拒绝不进分母，m0_ledgers 同口径）。
+    //    grant 的 release 在下方 finally（提交失败/异常/取消都走到；TTL 只兜崩溃）。
+    const gateOut = requireDep(deps.admissionGate, '提交闸（admissionGate：配额+显存准入，kernel.submissionGate 注入）')({
+      sessionId, spec, estimate, provider: providerName, runId, idemKey, ticketId: ticket.id,
+      // ask:true（1×~1.2×/并发满）⇒ 第二道确认票（'第三方费用'）；通道缺席时闸内 fail-closed 拒。
+      requestApproval: (detail) => requestApproval(deps, ['第三方费用'], { ...detail, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null }),
+    });
+    counters.admissionGates++;
+
+    // P2：账本落行 + 提交 + 收尾整体包进 try/finally —— finally 里 grant release +
+    // 配额在途销账（成功/失败/取消都走到；release/markIdle 幂等，TTL 只兜崩溃）。
+    // 结构是纯包裹：内部语句逐字不动，出错原样上抛（错误码/票面/账本行为不变）。
+    try {
+    return await generateBody({ args, meta, spec, provider, providerName, capability, runId, jobId, sessionId, estimate, idemKey, submit_hint, ticket, approved, gateOut });
+
+    } finally {
+      if (typeof deps.releaseGrant === 'function') deps.releaseGrant(gateOut?.grant ?? null);
+      if (typeof deps.markQuotaIdle === 'function') await deps.markQuotaIdle({ sessionId, runId });
+    }
+  }
+
+  // generate 的主体（票批之后 → 返回 payload）。抽成内部函数只为让上面的 finally 罩住整段；
+  // 参数全部显式传入，不闭包捕获可变状态（与 generate 同一作用域链，行为不变）。
+  async function generateBody(a) {
+    const { args, meta, spec, provider, providerName, capability, runId, jobId, sessionId, estimate, idemKey, submit_hint, ticket, approved, gateOut } = a;
     const ctx = args.__ctx || requireDep(deps.makeProviderCtx, 'ProviderCtx 装配（makeProviderCtx）')({ runId, jobId, sessionId, spec, signal: args.signal });
+    // ── 模型下拉对账（2026-12-07）：providerParams.model ⇒ 工具线解析选定模型的
+    // media_models 登记（sha256）注入 ctx.modelSelection，provider 的 compile/artifacts
+    // 经 pickModel 消费（同一个 ctx）。未登记/无合法 sha ⇒ fail-loud（persist 闸门④
+    // 同款对账前移——不给未登记模型出任务，也不拿登记模型的旧 sha 冒充）。
+    const requestedModel = typeof spec.providerParams?.model === 'string' ? spec.providerParams.model.trim() : '';
+    if (requestedModel) {
+      const modelTable = args.__models || deps.models;
+      if (!modelTable || typeof modelTable.entries !== 'function') throw fail('DEPENDENCY_MISSING', `providerParams.model=${requestedModel} 覆写需要 media_models 表（deps.models 缺席）⇒ 拒`);
+      const rows = (await modelTable.entries()).map(([, v]) => v);
+      const row = rows.find((x) => x && (x.model === requestedModel || x.name === requestedModel));
+      if (!row) throw fail('MODEL_MISSING', `选定模型 ${requestedModel} 不在 media_models 登记 ⇒ 不提交（先登记该权重的 sha256 再选）`, { candidates: rows.map((x) => x?.model).filter(Boolean) });
+      const sha = typeof row.sha256 === 'string' && /^sha256:[0-9a-f]{64}$/.test(row.sha256.trim()) ? row.sha256.trim() : null;
+      if (!sha) throw fail('MODEL_MISSING', `media_models 里 ${requestedModel} 没有合法 sha256 ⇒ 对不了账，不提交`, { model: requestedModel });
+      ctx.modelSelection = { model: requestedModel, modelSha: sha };
+    }
     await emit({ kind: 'submit', ts: clock(), runId, provider: providerName, service: capability.service || providerName, sessionId, actor: meta.caller || 'tool' });
 
     const task = provider.compile(spec, ctx);
