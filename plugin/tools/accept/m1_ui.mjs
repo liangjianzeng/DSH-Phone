@@ -345,6 +345,27 @@ function assertNoHostSideLeaks(src) {
   const hits = hostSideLeakHits(src);
   ok(!hits.length, `client.js 命中 Host 侧泄漏 ${hits.join(', ')}（数据只从同一 Host 方法取，不直连 storageDomain/ctx.jobs）`);
 }
+/** P1-8 摆设面清零断言（正例过；anti-vacuity 变异⑨喂"无 load"假 reg 必须被它抓到）。
+ *  Settings 三页（provider/fleet/quota）、provider 凭据卡、composer dock 的注册描述符
+ *  必须带 inject 工厂且工厂产出带 load 句柄（挂载即取数；data:null 只许当初始占位，
+ *  不许是"永远未知"的死面）。调用 inject() 只构造载荷、不执行 load 闭包 ⇒ 判据环境
+ *  无 remote.media 服务也安全。 */
+function assertNoOrnamentalFaces(reg) {
+  for (const p of SETTINGS_PAGES) {
+    const entry = reg.listRegs.find((r) => r.name === SETTINGS_SLOT && r.id === p);
+    ok(entry, `Settings '${p}' 页没有注册`);
+    const props = entry.inject ? entry.inject() : null;
+    ok(props && typeof props.load === 'function', `Settings '${p}' 页 inject 没有 load 句柄（摆设面：永远未知）`);
+  }
+  const card = reg.keyedRegs.find((r) => r.name === PROVIDER_CARD_SLOT);
+  ok(card, 'provider 凭据卡没有注册');
+  const cardProps = card.inject ? card.inject() : null;
+  ok(cardProps && typeof cardProps.load === 'function', 'provider 凭据卡 inject 没有 load 句柄（摆设面：永远未知）');
+  const dock = reg.listRegs.find((r) => DOCK_SLOTS.includes(r.name));
+  ok(dock, 'composer dock 轻控件没有注册');
+  const dockProps = dock.inject ? dock.inject() : null;
+  ok(dockProps && typeof dockProps.load === 'function', 'dock inject 没有 load 句柄（摆设面：永远未知）');
+}
 /** 在元素树里找带 data-prop 的元素（页签行/字段格的定位钩子；M1-11 实现自定钩子名时以本判据为准）。 */
 function findAll(el, pred, out = []) {
   if (el == null) return out;
@@ -609,6 +630,13 @@ async function caseDockSettings(h, src) {
     const el2 = materializeTree(page.Component({ t, sections, back: null }));
     eq(findAll(el2, (n) => n.type === 'button' && n.props['data-media-back'] === true).length, 0, 'layout 缺席时不得渲染返回按钮');
     return { detail: 'SVG 图标 + 标题 + 返回会话 + 四分区 + 缺席降级' };
+  });
+  // P1-8（2026-12-08）：摆设面清零——dock 计数/凭据卡/fleet/quota 页从 data:null
+  // "永远未知"升级为真取数（各自 inject 工厂带 load 句柄）。判注册面：注入工厂的
+  // 产出必须带 load 函数。anti-vacuity 变异⑨用"无 load"假 reg 证伪这条判据本身。
+  await h.test('P1-8：dock/凭据卡/fleet/quota 注册面全带 load 句柄（无"永远未知"摆设面）', () => {
+    assertNoOrnamentalFaces(reg);
+    return { detail: 'settings 三页 + 凭据卡 + dock 的 inject 产出都带 load' };
   });
   return {};
 }
@@ -885,13 +913,26 @@ async function caseAntiVacuity(h, surface, src) {
     assertNoHostSideLeaks(src + '\nconst bad = ctx.storageDomain.defineDomain({});\n');
   });
 
+  // 变异⑨：P1-8 摆设面清零断言可被证伪 —— 喂"inject 产出无 load 句柄"的假 reg
+  // ⇒ assertNoOrnamentalFaces 必须抛（settings 第一页就拦下，dock/凭据卡不必再验）。
+  // 落点在**今天就有取数面**上（P1-8 已落地：真 client.js 的三处 inject 都带 load），
+  // 不是落在未落地面上空拦。
+  await h.throwsAsync('变异⑨：假 reg 的 settings 页 inject 无 load 句柄 ⇒ assertNoOrnamentalFaces 必须抛', () => {
+    const fakeReg = {
+      listRegs: SETTINGS_PAGES.map((p) => ({ name: SETTINGS_SLOT, id: p, inject: () => ({ page: p, data: null }) })),
+      keyedRegs: [{ name: PROVIDER_CARD_SLOT, key: 'settings', inject: () => ({ data: null }) }],
+    };
+    assertNoOrnamentalFaces(fakeReg);
+  });
+
   // 正例对照（防"全拒/全放都绿"）：正常 list 必须不抛且行数字段齐
-  await h.test('正例对照：正常 service list 不抛、ok=true（变异①-⑧红 ≠ 恒红）', async () => {
+  await h.test('正例对照：正常 service list 不抛、ok=true（变异①-⑨红 ≠ 恒红）', async () => {
     const r = await surface.callHost('service', { action: 'list' }, 'card');
     ok(Array.isArray(r.services) && r.services.length >= 2, '正常返回行不够');
     ok('ok' in r && r.ok === true, '正常返回 ok=true');
     const { reg } = simulateClientModule(src);
     assertClientOccupancy(reg, MEDIA_TOOL_NAMES);   // M0-19 正例占用今天必须绿
+    assertNoOrnamentalFaces(reg);                   // P1-8 正例取数面今天必须绿（与变异⑨对照）
     return { detail: '正例绿、变异红 ⇒ 机判非恒红' };
   });
   return {};

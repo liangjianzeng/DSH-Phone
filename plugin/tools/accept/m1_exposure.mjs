@@ -40,6 +40,28 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOLS_DIR = path.join(HERE, '..', '..', 'dsh-media-core', 'src', 'tools');
 const LEDGERS_DIR = path.join(HERE, '..', '..', 'dsh-media-core', 'src', 'ledgers');
 
+/**
+ * 把 tools/index.mjs 的静态 import 闭包拷进 tmp（扁平布局）＋跨目录 import 改写为同目录。
+ * 2026-12-08 修复：旧法 `cpSync(TOOLS_DIR)` 只拷 tools/ ⇒ 副本里 tools/index.mjs:16 与
+ * schema.mjs:13 的 `from '../ledgers/vocab.mjs'`（P0-1/P1-7 接唯一词表之家）解析到
+ * /tmp/ledgers/vocab.mjs（不存在）⇒ 变异副本加载即 ERR_MODULE_NOT_FOUND ⇒ 反证①②的
+ * "前置"判红、而反证本体的 throwsAsync 吞掉加载错照样 pass（假绿形状）。
+ * 闭包实测 6 文件（tools/ 5 件 + ledgers/vocab.mjs，vocab 零外部依赖）⇒ 拷齐 + 把
+ * 两处 '../ledgers/vocab.mjs' 改写成 './vocab.mjs'（扁平进同目录）即自洽。
+ * 闭包若将来长出第 7 件，这里会再炸 MODULE_NOT_FOUND——响亮失败好过静默假绿。
+ */
+async function copyToolClosure(tmp) {
+  const files = ['index.mjs', 'definitions.mjs', 'schema.mjs', 'guard.mjs', 'codes.mjs'];
+  for (const f of files) fs.copyFileSync(path.join(TOOLS_DIR, f), path.join(tmp, f));
+  fs.copyFileSync(path.join(LEDGERS_DIR, 'vocab.mjs'), path.join(tmp, 'vocab.mjs'));
+  for (const f of files) {
+    const p = path.join(tmp, f);
+    const src = fs.readFileSync(p, 'utf8');
+    const out = src.split("'../ledgers/vocab.mjs'").join("'./vocab.mjs'");
+    if (out !== src) fs.writeFileSync(p, out);
+  }
+}
+
 async function boot({ home, argv, h }) {
   const domains = makeDomains(home);
   const cli = parseImplSpec(argv.impl);
@@ -127,7 +149,7 @@ async function caseExposure(h, ctx) {
   await h.test('反证①前置：变异副本（摘掉写入侧去重分支）必须能加载（副本不绿则反证是空跑）', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'm12-mut1-'));
     try {
-      fs.cpSync(TOOLS_DIR, tmp, { recursive: true });
+      await copyToolClosure(tmp);
       const src = fs.readFileSync(path.join(tmp, 'index.mjs'), 'utf8');
       // 变异点：只把去重守卫条件短路成 false（重复分支变死代码、首见分支永远走）
       // ＝ 回到"每次 get 都 emit"的修复前行为。注意不能整段替换 if/else 头，
@@ -162,7 +184,7 @@ async function caseExposure(h, ctx) {
   await h.test('反证②前置：变异副本（key 永远 assetId）必须能加载', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'm12-mut2-'));
     try {
-      fs.cpSync(TOOLS_DIR, tmp, { recursive: true });
+      await copyToolClosure(tmp);
       const src = fs.readFileSync(path.join(tmp, 'index.mjs'), 'utf8');
       // 变异点：键选择从"优先 runId"改成"永远 assetId"——同 assetId 不同 runId 的两张卡
       // 会被误并成一张（内容寻址下真库不会同 id 不同 run，替身表模拟这个形状）。

@@ -116,6 +116,7 @@ window.__ModuleLoader__.load({
         createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
         createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation.',
         settingsTitle: 'Media', providersSection: 'Providers', fleetSection: 'Fleet', quotaSection: 'Quota',
+        fleetSource: 'data source: {s}',
         refresh: 'Refresh', noData: 'No data yet (data source not connected)', emptyList: 'Empty list',
         summaryPending: 'summary not fetched', truncated: 'list truncated',
         totalLabel: 'total: {n}', cachedLabel: 'cached: {v}',
@@ -159,6 +160,7 @@ window.__ModuleLoader__.load({
         createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
         createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。',
         settingsTitle: '多媒体', providersSection: 'Provider 凭据', fleetSection: 'Fleet', quotaSection: '配额',
+        fleetSource: '数据源：{s}',
         refresh: '刷新', noData: '暂无数据（数据源未接入）', emptyList: '空列表',
         summaryPending: '摘要未取回', truncated: '列表已截断',
         totalLabel: '总数：{n}', cachedLabel: '缓存：{v}',
@@ -1090,38 +1092,87 @@ function assetPreview(item, t) {
             })));
     }
 
-    function credentialCell(v, t) {
-      if (isMissing(v)) return unknownLabel(t);
-      if (typeof v === 'object') return present(v.state, t);
-      // 字符串凭据只报"已配置"，不回显内容（密钥不进 UI）
-      return String(v).length ? tk(t, 'credentialSet') : tk(t, 'credentialUnset');
-    }
+    // credentialCell 已删（P1-8 2026-12-08，C.2 ⑤ 死代码）：定义后零调用——凭据卡的
+    //  configured 态渲染由 MediaCredentialCard 自己走（同一词表 credentialSet/Unset）。
 
+    // fleet 页（P1-8 2026-12-08）：从 data:null 摆设升级为有状态外壳——inject 给 load 句柄
+    // （config{action:'fleet'} 只读快照），挂载即拉、刷新按钮重拉。行字段对账 Host
+    // configApi.fleet() 真实返回（name/type/mode/endpoint/state/enabled/observationOnly/
+    // reachableFrom/managerFamily/attested）；缺席字段一律"未知"，不编探测结果。
     function FleetSettingsPage(props) {
       const t = props && props.t;
-      const payload = props && props.data;
+      const initial = props && props.data != null ? props.data : null;
+      const [data, setData] = useState(initial);
+      const [error, setError] = useState(null);
+      const loadRef = useRef(null);
+      const doLoad = useCallback(() => {
+        const load = loadRef.current;
+        if (typeof load !== 'function') return;
+        Promise.resolve(load())
+          .then((out) => { setData(out && typeof out === 'object' ? out : null); setError(null); })
+          .catch((e) => setError(e && e.message ? String(e.message) : String(e)));
+      }, []);
+      useEffect(() => {
+        loadRef.current = props && typeof props.load === 'function' ? props.load : null;
+        doLoad();
+      }, [doLoad]);
+      const payload = data;
       const members = payload && Array.isArray(payload.members) ? payload.members : null;
+      const source = payload && typeof payload.source === 'string' ? payload.source : null;
       return h('div', { style: PS.section, 'data-media-settings': 'fleet' },
-        h('div', { style: PS.sectionTitle }, tk(t, 'fleetSection')),
+        h('div', { style: PS.head },
+          h('div', { style: PS.sectionTitle }, tk(t, 'fleetSection')),
+          cfgActionBtn(t, tk(t, 'refresh'), () => doLoad())),
+        error ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, error) : null,
         members === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
-          : members.length === 0
-            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
-            : members.map((m, i) => h('div', { key: (m && m.id) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              recordRow(['id', 'endpoint', 'reachableFrom', 'absenceState'], m, t))));
+          : h(FleetMemberList, { t, members, source }));
     }
 
-    // quota 页：渲染 quota 快照原字段（usedGpuMs/projectedGpuMs/ceilingGpuMs/
-    // maxGpuMs/queueWaitMs/paused）；峰值口径的 peakHonesty 原文进消息位。
+    /** fleet 成员行清单（纯渲染；外壳负责取数与错误）。 */
+    function FleetMemberList({ t, members, source }) {
+      if (members.length === 0) return h('div', { style: PS.empty }, tk(t, 'emptyList'));
+      return h('div', null,
+        members.map((m, i) => h('div', { key: (m && m.name) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+          recordRow(['name', 'type', 'mode', 'endpoint', 'state', 'enabled', 'observationOnly', 'reachableFrom', 'managerFamily', 'attested'], m, t, (f, v) => {
+            if (f === 'enabled' || f === 'observationOnly') return presentBool(v, t);
+            if (f === 'reachableFrom') return Array.isArray(v) ? v.join(',') : present(v, t);
+            return present(v, t);
+          }))),
+        // 数据源如实带出（fleet 台账 vs services 登记表降级），不装"探测过"。
+        messageLine(source, t, (v) => tk(t, 'fleetSource').replace('{s}', String(v))));
+    }
+
+    // quota 页（P1-8 2026-12-08）：同 fleet 升级为有状态外壳（config{action:'quota'}）。
+    // 渲染 quota 快照原字段（usedGpuMs/projectedGpuMs/ceilingGpuMs/maxGpuMs/paused）；
+    // 峰值口径的 peakHonesty 原文进消息位。queueWaitMs 已从快照面砍掉（它是每次提交的
+    // 估计输入不是存量——恒 null 的字段就是摆设，P1-8 DoD）。
     function QuotaSettingsPage(props) {
       const t = props && props.t;
-      const payload = props && props.data;
-      const quota = payload && typeof payload === 'object' ? payload : null;
+      const initial = props && props.data != null ? props.data : null;
+      const [data, setData] = useState(initial);
+      const [error, setError] = useState(null);
+      const loadRef = useRef(null);
+      const doLoad = useCallback(() => {
+        const load = loadRef.current;
+        if (typeof load !== 'function') return;
+        Promise.resolve(load())
+          .then((out) => { setData(out && typeof out === 'object' ? out : null); setError(null); })
+          .catch((e) => setError(e && e.message ? String(e.message) : String(e)));
+      }, []);
+      useEffect(() => {
+        loadRef.current = props && typeof props.load === 'function' ? props.load : null;
+        doLoad();
+      }, [doLoad]);
+      const quota = data && typeof data === 'object' ? data : null;
       return h('div', { style: PS.section, 'data-media-settings': 'quota' },
-        h('div', { style: PS.sectionTitle }, tk(t, 'quotaSection')),
+        h('div', { style: PS.head },
+          h('div', { style: PS.sectionTitle }, tk(t, 'quotaSection')),
+          cfgActionBtn(t, tk(t, 'refresh'), () => doLoad())),
+        error ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, error) : null,
         quota === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
-          : recordRow(['usedGpuMs', 'projectedGpuMs', 'ceilingGpuMs', 'maxGpuMs', 'queueWaitMs', 'paused'], quota, t, (f, v) => {
+          : recordRow(['usedGpuMs', 'projectedGpuMs', 'ceilingGpuMs', 'maxGpuMs', 'paused'], quota, t, (f, v) => {
             if (f === 'paused') return presentBool(v, t);
             return present(v, t);
           }),
@@ -1138,14 +1189,44 @@ function assetPreview(item, t) {
     // ── provider 凭据卡（settings.models.provider-card 的 Component）────────
     // keyDomain 是 open：owner 按 settings 命名空间发卡。本卡只报本插件的凭据
     // 登记态（配置与否），不回显内容、不代填密钥。
+    // P1-8（2026-12-08）：从 data:null 摆设升级为有状态外壳——inject 给 load 句柄
+    // （config{action:'list'} 的 credentials 段，Host 侧逐 ref 报 configured 态、
+    // 密钥本体永不回显）。挂载即拉、错误上屏；凭据行与 ProviderSettingsPage 凭据段
+    // 同一词表（credentialSet/credentialUnset），不另立第二套文案。
     function MediaCredentialCard(props) {
       const t = props && props.t;
-      const payload = props && props.data;
-      const state = payload && typeof payload.credentialState === 'string' ? payload.credentialState : null;
-      return h('div', { style: PS.row, 'data-media-credential-card': CREDENTIAL_CARD_KEY },
-        h('span', { style: PS.cell },
-          h('span', { style: PS.key }, 'media:'),
-          h('span', { style: PS.val }, state === null ? unknownLabel(t) : state)));
+      const initial = props && props.data != null ? props.data : null;
+      const [data, setData] = useState(initial);
+      const [error, setError] = useState(null);
+      const loadRef = useRef(null);
+      const doLoad = useCallback(() => {
+        const load = loadRef.current;
+        if (typeof load !== 'function') return;
+        Promise.resolve(load())
+          .then((out) => { setData(out && typeof out === 'object' ? out : null); setError(null); })
+          .catch((e) => setError(e && e.message ? String(e.message) : String(e)));
+      }, []);
+      useEffect(() => {
+        loadRef.current = props && typeof props.load === 'function' ? props.load : null;
+        doLoad();
+      }, [doLoad]);
+      const creds = data && Array.isArray(data.credentials) ? data.credentials : null;
+      return h('div', { style: PS.root, 'data-media-credential-card': CREDENTIAL_CARD_KEY },
+        error ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, error) : null,
+        creds === null
+          ? h('div', { style: PS.row },
+            h('span', { style: PS.cell },
+              h('span', { style: PS.key }, 'media:'),
+              h('span', { style: PS.val }, unknownLabel(t))))
+          : creds.length === 0
+            ? h('div', { style: PS.row },
+              h('span', { style: PS.cell },
+                h('span', { style: PS.key }, 'media:'),
+                h('span', { style: PS.val }, tk(t, 'credentialUnset'))))
+            : creds.map((c) => h('div', { key: c.ref, style: PS.row },
+              h('span', { style: PS.cell },
+                h('span', { style: PS.key }, `${c.ref}:`),
+                h('span', { style: PS.val }, c.configured === true ? tk(t, 'credentialSet') : tk(t, 'credentialUnset'))))));
     }
 
     // ── composer dock 轻控件（conversation.composer.dock 的 Component）──────
@@ -1181,6 +1262,31 @@ function assetPreview(item, t) {
       },
         mediaGlyph(13),
         h('span', { style: { fontWeight: 600 } }, active === null ? unknownLabel(t) : String(active)));
+    }
+
+    // dock 有状态外壳（P1-8 2026-12-08）：挂载即拉 job{list} + 60s 静默刷新。
+    // 与 MediaTabBody 同款降级垫片（fakeReact 无 hooks ⇒ 回退为直喂 data 的纯渲染，
+    // 判据直调 dock.Component({data}) 的钉死语义不变）；错误吞掉静默——dock 是
+    // 常驻轻控件，取数失败保持"未知"占位即可，不弹错打扰（与页签不同：页签是
+    // 用户主动打开的面板，错误必须上屏）。
+    function MediaDockShell(props) {
+      const initial = props && props.data != null ? props.data : null;
+      const [data, setData] = useState(initial);
+      const loadRef = useRef(null);
+      useEffect(() => {
+        loadRef.current = props && typeof props.load === 'function' ? props.load : null;
+        const pull = () => {
+          const load = loadRef.current;
+          if (typeof load !== 'function') return;
+          Promise.resolve(load())
+            .then((out) => { setData(out && typeof out === 'object' ? out : null); })
+            .catch(() => { /* 静默：dock 失败保持"未知"，不弹错 */ });
+        };
+        pull();
+        const timer = setInterval(pull, 60_000);
+        return () => clearInterval(timer);
+      }, []);
+      return h(MediaDockPill, { ...props, data });
     }
 
     // ── 左侧栏入口图标（sidebar.panellist 的 Component，2026-12-06）──────────
@@ -1489,10 +1595,13 @@ function assetPreview(item, t) {
             label: () => (page === 'provider' ? DICT.zh.providersSection : page === 'fleet' ? DICT.zh.fleetSection : DICT.zh.quotaSection),
             // 功能 B（2026-12-07）：provider 页升级为可编辑——inject 工厂给 load 句柄
             // （走 config remote 方法取 provider/模型/凭据三段），CRUD 由 ConfigSettingsPage
-            // 有状态外壳负责（保存后 refresh 重拉）。fleet/quota 页维持只读（data:null）。
+            // 有状态外壳负责（保存后 refresh 重拉）。
+            // P1-8（2026-12-08）：fleet/quota 页从 data:null 摆设升级为真取数——
+            // 同一条 config 数据缝加 fleet/quota 两个只读 action（Host configApi），
+            // 页面组件自带 load 句柄（有状态外壳挂载即拉 + 刷新按钮重拉）。
             inject: () => (page === 'provider'
               ? { page, data: null, load: () => fetchList('config', { action: 'list' }), mutate: (action, args) => fetchList('config', { action, ...(args || {}) }), refresh: () => {} }
-              : { page, data: null, refresh: () => {} }),
+              : { page, data: null, load: () => fetchList('config', { action: page }), refresh: () => {} }),
           }, (props) => h(MediaSettingsPage, props))), `media-client:settings(${page})`);
         }
 
@@ -1500,14 +1609,20 @@ function assetPreview(item, t) {
         //    的 settings 命名空间，m11-criteria 要求 ≥1 张）。
         ctx.effect(() => ctx.slots.inject('settings.models.provider-card', () => ctx.slots.register({
           name: 'settings.models.provider-card', key: CREDENTIAL_CARD_KEY, id: `${PLUGIN_ID}:credential-card`, locale: LOCALE_NS,
-          inject: () => ({ data: null }),
+          // P1-8（2026-12-08）：凭据卡从 data:null 摆设升级为真取数——config{action:'list'}
+          // 的 credentials 段（Host 逐 ref 报 configured 态，密钥本体永不回显）。
+          inject: () => ({ data: null, load: () => fetchList('config', { action: 'list' }) }),
         }, (props) => h(MediaCredentialCard, props))), 'media-client:credential-card');
 
         // ⑦ composer dock 轻控件（conversation.composer.dock，list 槽位）。
+        // P1-8（2026-12-08）：dock 计数从 data:null"永远未知"升级为真取数——
+        // 与 queue 页签同一条 job{action:'list'} 通道（不另起数据源）。有状态外壳
+        // 挂载即拉 + 60s 静默刷新（dock 是常驻轻控件，不能等用户换页签才更新）；
+        // MediaDockPill 保持纯函数（判据直喂 data 的钉死语义不动），外壳只喂 data。
         ctx.effect(() => ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
           name: 'conversation.composer.dock', id: DOCK_ID, order: 10, locale: LOCALE_NS,
-          inject: () => ({ data: null }),
-        }, (props) => h(MediaDockPill, props))), 'media-client:dock');
+          inject: () => ({ data: null, load: () => fetchList('job', { action: 'list' }) }),
+        }, (props) => h(MediaDockShell, props))), 'media-client:dock');
 
         // ⑧ 左侧栏入口 + 主区域媒体页（2026-12-06 用户需求；机制经
         //    dsh-client-ui-sidebar / dsh-client-ui-layout 源码实证）：

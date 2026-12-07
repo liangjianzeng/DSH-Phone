@@ -419,6 +419,63 @@ export async function apply(ctx, config = {}) {
       log('info', `configApi.unsetCredential：${key}`);
       return { ok: true, ref: key };
     },
+    /**
+     * P1-8（2026-12-08）：fleet 成员清单快照（Settings fleet 页真取数，替代 data:null 摆设）。
+     * 只读：不探测、不起停（probe/lifecycle 仍走 media_service 工具面）。
+     * · kernel.fleet 在册 ⇒ fleet.list() 台账行（name/type/mode/endpoint/state/…）。
+     * · kernel.fleet 缺席（生产装配失败响亮落日志那条路）⇒ 诚实降级读 services 登记表
+     *   （与 media_service{list} 同一本账），fleet 特有字段缺省如实（reachableFrom:['unknown']、
+     *   managerFamily:'unknown'、attested:null、state:'absent'）——不编探测结果。
+     * · 表也读不了 ⇒ DEPENDENCY_MISSING（不吞错装空清单）。
+     */
+    async fleet() {
+      if (kernel.fleet && typeof kernel.fleet.list === 'function') {
+        return { source: 'fleet', members: await kernel.fleet.list() };
+      }
+      const tbl = kernel.store?.servicesTable?.();
+      if (!tbl || typeof tbl.entries !== 'function') {
+        throw Object.assign(new Error('DEPENDENCY_MISSING: services 表未注入（fleet 清单无从读起）'), { code: 'DEPENDENCY_MISSING' });
+      }
+      const members = [];
+      for (const [, rec] of await tbl.entries()) {
+        if (!rec || typeof rec !== 'object') continue;
+        members.push({
+          name: rec.name ?? rec.id ?? null, type: rec.type ?? null, mode: rec.mode ?? null,
+          endpoint: rec.endpoint ?? null, state: rec.state ?? 'absent',
+          enabled: rec.enabled !== false, observationOnly: rec.observationOnly === true,
+          reachableFrom: rec.reachability?.reachableFrom ?? ['unknown'],
+          managerFamily: rec.manager?.family ?? 'unknown', attested: rec.attest?.verdict ?? null,
+        });
+      }
+      members.sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')));
+      return { source: 'services-table', members };
+    },
+    /**
+     * P1-8（2026-12-08）：quota 快照（Settings quota 页真取数）。
+     * · sessionId 缺席 ⇒ 空会话视角（blank + 默认 limits）：usedGpuMs=0 是**真空账**
+     *   （该会话确实没烧过），不是"未知"——未知≠0 纪律管的是观测缺数，不是空账本。
+     * · ceilingGpuMs/peakHonesty 与 quota.projection 同口径（×pauseFactor 的暂停线 +
+     *   峰值实话），不另立第二套算法。
+     */
+    async quota({ sessionId } = {}) {
+      const sid = typeof sessionId === 'string' && sessionId ? sessionId : '__panel_default__';
+      const snap = await kernel.quota.snapshot(sid);
+      const rec = snap ?? {};
+      const limits = rec.limits ?? null;
+      const ceiling = limits?.maxGpuMs ? Math.round(limits.maxGpuMs * kernel.quota.pauseFactor) : null;
+      return {
+        sessionId: sid,
+        usedGpuMs: rec.gpuMsUsed ?? 0,
+        projectedGpuMs: rec.gpuMsUsed ?? 0,
+        ceilingGpuMs: ceiling,
+        maxGpuMs: limits?.maxGpuMs ?? null,
+        // queueWaitMs 不给：它是**每次提交**的估计输入（projection 的 estimate.queueWaitMs），
+        // 不是快照存量——快照面恒 null 就是"永远未知"的摆设字段（P1-8 DoD），砍。
+        paused: !!rec.paused,
+        peakHonesty: ceiling == null ? '本会话未设 gpuMs 上限' : `真实峰值 ≈ ${kernel.quota.pauseFactor}× 配额（${ceiling} ms）＋ 一个最大 job 的用量：在途作业不做 hard cancel，跑完当前这一个再停`,
+        limits,
+      };
+    },
   };
 
   // ── ② ctx.jobs controller（实测写法：经 ctx.jobs、裸 disposer、插件级 scope）──
@@ -640,6 +697,11 @@ export async function apply(ctx, config = {}) {
         case 'removeModel': return api.removeModel(rest);
         case 'setCredential': return api.setCredential(rest);
         case 'unsetCredential': return api.unsetCredential(rest);
+        // P1-8（2026-12-08）：fleet/quota 两个只读快照面接进同一条 config 数据缝
+        // （Settings 的 fleet/quota 页从 data:null 摆设升级为真取数；dock/凭据卡
+        // 复用既有 list/job 面，不需新 action）。
+        case 'fleet': return api.fleet(rest);
+        case 'quota': return api.quota(rest);
         default: throw new Error(`BAD_SPEC: 未知 config action「${action}」`);
       }
     },
