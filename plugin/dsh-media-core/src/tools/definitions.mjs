@@ -9,7 +9,7 @@
 //      描述里用 `【动作】` 标出，Agent 无从误判为"随时可点"。
 'use strict';
 
-import { MEDIA_KINDS, M0_REGISTERED_KINDS, NAMING_PATTERNS, REF_ROLES, QUALITIES, FORMATS, ASPECTS } from './schema.mjs';
+import { MEDIA_KINDS, M0_REGISTERED_KINDS, NAMING_PATTERNS, REF_ROLES, QUALITIES, FORMATS, SPEC_KEYS, REF_ASSET_KEYS, RENDER_KEYS, DELIVERY_KEYS } from './schema.mjs';
 import { APPROVAL_ACTIONS } from './codes.mjs';
 
 export { APPROVAL_ACTIONS };
@@ -139,19 +139,26 @@ export function toolDefinitions() {
       isConcurrencySafe: false, // 起停是有副作用的进程操作，串行；Windows Job 托管未实测
       approvalActions: ['起服务', '出网'],
       description:
-        '服务生命周期：action ∈ list|status|start|stop|models。' +
-        'list/status/models 只读；**start/stop 需要【起服务】确认票**（会起常驻进程/占显存），' +
+        '服务生命周期：action ∈ list|status|start|stop|models|probe|logs。' +
+        'list/status/models/probe/logs 只读；**start/stop 需要【起服务】确认票**（会起常驻进程/占显存），' +
         '对 `observationOnly` 的服务，任何破坏性调用（含 stop）一律 EGRESS_DENIED。' +
         'stop 只允许释放 provider **自己起**的常驻进程，不给 ComfyUI/Studio 发卸载或 kill 指令；' +
         '拉起引擎或让引擎去联网拉模型都算【出网】，同样先出确认票再动字节。' +
         'models 返回带 sha256 的清单，**禁拿上次探测缓存冒充**（缺失就是缺失）。' +
+        'status 在 fleet 在册时附一次只读就绪探测（`live` 字段；探测失败如实带 error，不谎报 ready）。' +
+        'probe 试一个候选配置但不碰 live 实例（fleet 缺席 ⇒ 明说 deferred，不假装探过）。' +
+        'logs 只许带 `from` 游标续读（禁整读）；数据源是 fleet 输出环，Lane C supervisor 未落地时' +
+        '如实回"读不到"（不返回空串冒充"没有新日志"）。' +
         'POSIX 侧整组托管已实测；Windows Job Object **未实测**，status 会如实回 `containment:"unverified"`。',
       input: {
-        action: 'list|status|start|stop|models',
+        action: 'list|status|start|stop|models|probe|logs',
         service: 'string?',
         provider: 'string?',
         model: 'string?',
         reason: 'string?',
+        candidate: 'object?',
+        from: 'number?',
+        maxBytes: 'number?',
       },
     },
   ];
@@ -183,12 +190,13 @@ const SPEC_SCHEMA = {
     composition: { type: 'object' },
     render: {
       type: 'object',
+      // 声明面 ⊆ 校验面（schema.mjs render 白名单 + 设计文档 §2.1 render 块逐字对齐）。
+      // P0-雷修复（2026-12-07）：原声明面多塞 aspect/naming 两键，校验面不认 ⇒ agent 按声明传必吃
+      // BAD_SPEC（schema 撒谎）。aspect 唯一合法位＝composition.aspect，naming 唯一合法位＝delivery.naming。
       properties: {
         variants: { type: 'integer', minimum: 1, maximum: 8 },
         quality: { type: 'string', enum: [...QUALITIES] },
         format: { type: 'string', enum: [...FORMATS] },
-        aspect: { type: 'string', enum: [...ASPECTS] },
-        naming: { type: 'string', enum: [...NAMING_PATTERNS] },
       },
     },
     quota: { type: 'object' },
@@ -252,11 +260,14 @@ const PARAMETERS = {
     required: ['action'],
     additionalProperties: false,
     properties: {
-      action: { type: 'string', enum: ['list', 'status', 'start', 'stop', 'models'] },
+      action: { type: 'string', enum: ['list', 'status', 'start', 'stop', 'models', 'probe', 'logs'] },
       service: { type: 'string' },
       provider: { type: 'string' },
       model: { type: 'string' },
       reason: { type: 'string' },
+      candidate: { type: 'object', description: 'probe 的候选配置（name/type/mode/endpoint[/launch/auth/modelRoots]）；缺省时从登记表取行' },
+      from: { type: 'integer', minimum: 0, description: 'logs 的 readAt 游标（禁整读：缺它一律 BAD_SPEC）' },
+      maxBytes: { type: 'integer', minimum: 1, description: 'logs 单次读取上限（缺省 64 KiB，fleet 侧兜底截断）' },
     },
   },
 };
@@ -290,6 +301,40 @@ export function assertBijection(definitions = toolDefinitions()) {
     for (const a of d.approvalActions) {
       if (!APPROVAL_ACTIONS.includes(a)) throw Object.assign(new Error(`BAD_SPEC: ${d.name} 的 approvalActions 含未知动作 ${a}`), { code: 'BAD_SPEC' });
       if (!d.description.includes(`【${a}】`)) throw Object.assign(new Error(`BAD_SPEC: ${d.name} 的描述没有标出【${a}】，Agent 会误判成随时可点`), { code: 'BAD_SPEC' });
+    }
+  }
+  return true;
+}
+
+/**
+ * 声明面 ⊆ 校验面机检（P1-7，2026-12-07）。与 assertBijection 并列、挂同一启动点（createToolSurface）。
+ *
+ * 防的是 P0-10 那类"schema 撒谎"：声明面（SPEC_SCHEMA，agent 可见的工具 schema）若声明了校验面
+ * （schema.mjs normalizeSpec 白名单）不认的键，agent 按声明传参必吃 BAD_SPEC——声明与校验漂移。
+ * 这里逐层对比：声明键集必须是校验白名单的子集（反向漂移＝校验面多出的键不致命，只作 fact 带出）。
+ * @param {Array} [defs] toolDefinitions() 结果
+ * @returns {true}
+ */
+export function assertSpecDeclSubset(defs = toolDefinitions()) {
+  const gen = defs.find((d) => d.name === 'media_generate');
+  if (!gen) throw Object.assign(new Error('BAD_SPEC: 找不到 media_generate 工具定义'), { code: 'BAD_SPEC' });
+  const spec = gen.parameters?.properties?.spec;
+  if (!spec || spec.type !== 'object') throw Object.assign(new Error('BAD_SPEC: media_generate 的 spec 参数不是 object schema'), { code: 'BAD_SPEC' });
+  const sp = spec.properties || {};
+  // 逐层：[路径, 声明键集, 校验白名单]。render/delivery/refAssets 有子 properties；composition/quota 是裸 object（无子声明，跳过）。
+  const checks = [
+    ['spec', Object.keys(sp), SPEC_KEYS],
+    ...(sp.render?.properties ? [['spec.render', Object.keys(sp.render.properties), RENDER_KEYS]] : []),
+    ...(sp.delivery?.properties ? [['spec.delivery', Object.keys(sp.delivery.properties), DELIVERY_KEYS]] : []),
+    ...(sp.refAssets?.items?.properties ? [['spec.refAssets[]', Object.keys(sp.refAssets.items.properties), REF_ASSET_KEYS]] : []),
+  ];
+  for (const [where, declared, allow] of checks) {
+    const rogue = declared.filter((k) => !allow.includes(k));
+    if (rogue.length) {
+      throw Object.assign(
+        new Error(`BAD_SPEC: 声明面 ${where} 含校验面不认的键 ${rogue.join(', ')}（允许：${allow.join(', ')}）——按声明传参必吃 BAD_SPEC，声明与校验漂移`),
+        { code: 'BAD_SPEC', fields: rogue, where },
+      );
     }
   }
   return true;

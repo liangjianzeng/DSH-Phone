@@ -27,7 +27,7 @@
 // （仅文档 §2.2 有类型定义），该 schema 的正反用例无从落地 ⇒ 如实红，不假绿。
 //
 // 用法：node tools/accept/m0_schemas.mjs [--case <schemas|inventory|spec|provider|progress|
-//        assetref|runrecord|stat-event|manifest|auth|failure-codes|mutation>]
+//        assetref|runrecord|stat-event|manifest|auth|failure-codes|spec-decl|mutation>]
 //   缺省 --case ＝ schemas（全跑）。exit：0=pass / 1=logic / 2=config / 3=crash / 4=usage。
 'use strict';
 import fs from 'node:fs';
@@ -42,10 +42,10 @@ const SRC = path.join(REPO_ROOT, 'dsh-media-core', 'src');
 const DOC = path.join(REPO_ROOT, 'docs', 'design-implementation.md');
 const OUT = path.join(REPO_ROOT, 'tools', 'accept', 'out', 'm0-schemas');
 const FIXTURE_MANIFEST = path.join(REPO_ROOT, 'test-fixtures', 'manifests', 'base.valid.json');
-const GROUPS = ['inventory', 'spec', 'provider', 'progress', 'assetref', 'runrecord', 'stat-event', 'manifest', 'auth', 'failure-codes', 'mutation'];
+const GROUPS = ['inventory', 'spec', 'provider', 'progress', 'assetref', 'runrecord', 'stat-event', 'manifest', 'auth', 'failure-codes', 'spec-decl', 'mutation'];
 const CASES = ['schemas', ...GROUPS];
-// 断言下限（防"0 断言的空闸门"）：实跑约 55 条，下限取 ~80%。撞线＝判据被截断或装配掉了组。
-const MIN_ASSERTIONS = 44;
+// 断言下限（防"0 断言的空闸门"）：实跑约 55 条（含 spec-decl 6 条），下限取 ~80%。撞线＝判据被截断或装配掉了组。
+const MIN_ASSERTIONS = 48;
 
 // ── 文档侧期望值的解析（唯一取词口＝设计文档；解析不到＝配置错 exit 2，不许静默）──────────
 function depErr(msg) { const e = new Error(msg); e.code = 'DEPENDENCY_MISSING'; return e; }
@@ -242,6 +242,7 @@ async function main() {
     caps: await import(pathToFileURL(path.join(SRC, 'providers/capabilities.mjs')).href),
     kernel: await import(pathToFileURL(path.join(SRC, 'core/kernel.mjs')).href),
     toolSchema: await import(pathToFileURL(path.join(SRC, 'tools/schema.mjs')).href),
+    definitions: await import(pathToFileURL(path.join(SRC, 'tools/definitions.mjs')).href),
   };
   try {
     const run = (g) => c === 'schemas' || c === g;
@@ -255,6 +256,7 @@ async function main() {
     if (run('manifest')) await caseManifest(h, mod, ctx);
     if (run('auth')) await caseAuth(h, mod, ctx);
     if (run('failure-codes')) await caseFailureCodes(h, mod, ctx);
+    if (run('spec-decl')) await caseSpecDecl(h, mod, ctx);
     if (run('mutation')) await caseMutation(h, mod, ctx);
     // 断言下限（自己的下限，不依赖 case_floor 表——那张表归 Lane A，本线不碰）。
     // 只在全跑（case=schemas）时按全量下限判；单组跑（--case <group>）只要求"不是 0 条"
@@ -659,6 +661,72 @@ async function caseFailureCodes(h, mod, ctx) {
     const drift = implCodes.filter((c) => !toolCodes.includes(c));
     h.fact('toolSchemaCopyDrift', `工具线副本 ${toolCodes.length} 码 ⊆ 词表之家 ${implCodes.length} 码；落后：${drift.join(', ') || '无'}`);
     return { detail: `子集成立；落后 ${drift.length} 码（${drift.join(', ') || '无'}）` };
+  });
+}
+
+// ── group: spec-decl（声明面 ⊆ 校验面机检，P1-7；防 P0-10 那类"schema 撒谎"）─────────────
+// 正例：真实现上 assertSpecDeclSubset 必须过（声明面不撒谎）。
+// 反证：造一份"声明面含校验面不认的键"的假 defs（render.aspect），机检必须抛 BAD_SPEC——
+//        与 caseMutation 同理：正例通过不代表拦得住，拦不住＝这道机检是摆设。
+async function caseSpecDecl(h, mod, ctx) {
+  h.useGroup('spec-decl');
+  const { toolDefinitions, assertSpecDeclSubset, assertBijection } = mod.definitions;
+  // 反证用：只克隆 media_generate 的 spec 子树（纯 JSON schema，无函数）。
+  // 不能 structuredClone 整份 defs（output 里有 renderMediaValue 函数，克隆即抛）；
+  // 也不能就地改真 defs——SPEC_SCHEMA 是模块级共享对象（definitions.mjs:218），打标会污染
+  // 活进程声明面。定向浅克隆 spec 及其嵌套 schema 容器，隔离共享引用与函数两头。
+  const cloneGenDefs = () => {
+    const gen = toolDefinitions().find((d) => d.name === 'media_generate');
+    const spec = gen.parameters.properties.spec;
+    const specProps = { ...spec.properties };
+    if (specProps.render) specProps.render = { ...specProps.render, properties: { ...specProps.render.properties } };
+    return [{ ...gen, parameters: { ...gen.parameters, properties: { ...gen.parameters.properties, spec: { ...spec, properties: specProps } } } }];
+  };
+  await h.test('正例：真声明面 ⊆ 校验面白名单（assertSpecDeclSubset 过）', () => {
+    const defs = toolDefinitions();
+    ok(assertSpecDeclSubset(defs) === true, '真实现上机检必须放行（声明面不撒谎）');
+    // 双向：声明面 ⊆ 校验面；反向（校验面多出的键）不致命，作 fact 带出
+    const gen = defs.find((d) => d.name === 'media_generate');
+    const declared = Object.keys(gen.parameters?.properties?.spec?.properties || {});
+    const allow = mod.toolSchema.SPEC_KEYS;
+    const undeclared = allow.filter((k) => !declared.includes(k));
+    h.fact('specDeclCoverage', `声明 ${declared.length} 键 ⊆ 校验 ${allow.length} 键；校验面未声明（agent 看不到但校验认）：${undeclared.join(', ') || '无'}`);
+    return { detail: `声明面 ${declared.length} 键全在校验白名单内` };
+  });
+  await h.test('反证：声明面含校验面不认的键（render.aspect）→ BAD_SPEC（机检有牙）', () => {
+    // 造一份撒谎的 defs：render 块多声明一个 aspect（正是 P0-10 的雷形状）。
+    // throwsCode 包裹＝M3 元审计器认账的"变异副本 throws"反证形态（selfcheck.mjs:104-109）。
+    const defs = cloneGenDefs();
+    const gen = defs.find((d) => d.name === 'media_generate');
+    gen.parameters.properties.spec.properties.render.properties.aspect = { type: 'string' };
+    throwsCode(() => assertSpecDeclSubset(defs), 'BAD_SPEC', '声明面撒谎必须抛 BAD_SPEC');
+    // 再捕获一次核对 where/fields（机检要指到具体层与键名，不能只验"抛了"）
+    let threw = null; try { assertSpecDeclSubset(defs); } catch (e) { threw = e; }
+    eq(threw && threw.where, 'spec.render', '要指到 spec.render');
+    ok(threw && Array.isArray(threw.fields) && threw.fields.includes('aspect'), 'fields 要点名 aspect');
+    return { detail: '声明面撒谎被拦（where=spec.render, fields=[aspect]）' };
+  });
+  await h.test('反证：spec 顶层含校验面不认的键 → BAD_SPEC', () => {
+    const defs = cloneGenDefs();
+    const gen = defs.find((d) => d.name === 'media_generate');
+    gen.parameters.properties.spec.properties.bogusTopKey = { type: 'string' };
+    throwsCode(() => assertSpecDeclSubset(defs), 'BAD_SPEC', '顶层撒谎也要拦');
+    let threw = null; try { assertSpecDeclSubset(defs); } catch (e) { threw = e; }
+    eq(threw && threw.where, 'spec', '要指到 spec 顶层');
+    return { detail: '顶层撒谎被拦（where=spec）' };
+  });
+  await h.test('反证：工具名重复 → assertBijection 抛 BAD_SPEC（双射机检有牙）', () => {
+    // toolDefinitions() 每次返回新数组（仅 spec 子树共享），改 defs[1].name 不污染真表。
+    const defs = toolDefinitions();
+    defs[1] = { ...defs[1], name: defs[0].name }; // 造重名，破坏双射
+    throwsCode(() => assertBijection(defs), 'BAD_SPEC', '重名必须抛 BAD_SPEC');
+    return { detail: '重名双射破坏被拦' };
+  });
+  await h.test('双保险：assertBijection 与 assertSpecDeclSubset 同时挂真声明面都过', () => {
+    const defs = toolDefinitions();
+    ok(assertBijection(defs) === true, 'assertBijection 仍过（没被 P1-7 改动带崩）');
+    ok(assertSpecDeclSubset(defs) === true, 'assertSpecDeclSubset 也过');
+    return { detail: '两道声明面机检并列不互踩' };
   });
 }
 

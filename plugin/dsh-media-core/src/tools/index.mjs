@@ -9,14 +9,16 @@
 // 缺哪个 dep 就 `DEPENDENCY_MISSING` 明说，不许内置兜底实现（那是"静默降级"的另一种写法）。
 'use strict';
 
-import { toolDefinitions, assertBijection } from './definitions.mjs';
+import { toolDefinitions, assertBijection, assertSpecDeclSubset } from './definitions.mjs';
 import { normalizeSpec, fail, idemKeyOf, M0_REGISTERED_KINDS } from './schema.mjs';
 import { createTicketLedger, requestApproval, selectProvider, assertNoSubstitution, boundReturn, safeStringify, RETURN_LIMIT_BYTES } from './guard.mjs';
+// 状态机终态表（唯一裁判）：generate 失败收尾时判"已落行的 run 是否停在非终态"，只读常量、无副作用。
+import { TERMINAL_STATES } from '../ledgers/vocab.mjs';
 
 const JOB_READ_MAX = 65_536;
 const ASSET_ACTIONS = ['get', 'list', 'favorite', 'delete', 'publish'];
 const JOB_ACTIONS = ['get', 'list', 'read', 'cancel'];
-const SERVICE_ACTIONS = ['list', 'status', 'start', 'stop', 'models'];
+const SERVICE_ACTIONS = ['list', 'status', 'start', 'stop', 'models', 'probe', 'logs'];
 
 /**
  * @param {object} deps core 注入面（缺项即 DEPENDENCY_MISSING，不静默兜底）
@@ -39,12 +41,14 @@ const SERVICE_ACTIONS = ['list', 'status', 'start', 'stop', 'models'];
 export function createToolSurface(deps = {}) {
   const definitions = toolDefinitions();
   assertBijection(definitions);
+  // P1-7：声明面⊆校验面启动自证——声明了校验面不认的键＝schema 撒谎，启动即炸（不等到 agent 传参才吃 BAD_SPEC）。
+  assertSpecDeclSubset(definitions);
   const clock = deps.clock || (() => Date.now());
   const log = deps.log || (() => {});
   const tickets = deps.tickets || createTicketLedger({ clock, log });
   const tables = deps.tables || {};
   // `fullRead` 恒 0 = "整读被放行的次数"（判据直接断言它为 0）；被拒的整读记 fullReadBlocked。
-  const counters = { approval: 0, approvalDenied: 0, fullRead: 0, fullReadBlocked: 0, readAtCalls: 0, generate: 0, submits: 0, cancels: 0, duplicateCancels: 0, cardShown: 0, cardShownRepeat: 0, ticketIssued: 0, ticketConsumed: 0, runsRecorded: 0, runsSettled: 0, transitions: 0 };
+  const counters = { approval: 0, approvalDenied: 0, fullRead: 0, fullReadBlocked: 0, readAtCalls: 0, generate: 0, submits: 0, cancels: 0, duplicateCancels: 0, cardShown: 0, cardShownRepeat: 0, ticketIssued: 0, ticketConsumed: 0, runsRecorded: 0, runsSettled: 0, transitions: 0, admissionGates: 0 };
   const jobOutput = new Map(); // jobId → {bytes:Buffer, readAtCalls:number}
   const cancelSeen = new Map(); // runId → {at, mode, result}（取消幂等的唯一判据面）
   // card_shown 写入侧去重（M1-12 曝光口径，§2.10 ③）：键 → 首次曝光的 {ts, runId}。
@@ -89,7 +93,9 @@ export function createToolSurface(deps = {}) {
     // 而 core 的兜底（'ses_unowned'）只会把配额/指标分桶搞脏，不是正解。
     const sessionId = args.sessionId || meta.sessionId || args?.__ctx?.sessionId || deps.sessionId || null;
     const estimate = estimateOf(spec, capability);
-    const idemKey = args.idemKey || spec.clientRequestId ? `idem-${spec.clientRequestId}` : idemKeyOf(spec, { sessionId });
+    // P0-2（2026-12-07）：加括号收口运算符优先级——`||` 先于 `?:` 会让显式 idemKey 被吞、
+    // 且无 clientRequestId 时塌成 `idem-undefined`。语义：显式 idemKey ＞ clientRequestId 派生 ＞ 内容哈希。
+    const idemKey = args.idemKey || (spec.clientRequestId ? `idem-${spec.clientRequestId}` : idemKeyOf(spec, { sessionId }));
     // create 时的 dispatch 只是**能力矩阵的预告**（真 dispatch 由 submit 回，随后 transition 校正）
     const submit_hint = capability.watch === 'none' || capability.directOnly ? 'inline' : 'queued';
 
@@ -121,6 +127,18 @@ export function createToolSurface(deps = {}) {
     try {
     return await generateBody({ args, meta, spec, provider, providerName, capability, runId, jobId, sessionId, estimate, idemKey, submit_hint, ticket, approved, gateOut });
 
+    } catch (e) {
+      // P0-4（2026-12-07）：失败落 failed 态。generateBody 已落 `queued` 行后任何一步抛错，
+      // run 会停在非终态直到下次 boot 才被 orphan 扫描捞起（生命周期最大漏洞）。这里把
+      // **已落行且非终态**的 run 补标 failed 再原样上抛——错误码/票面/账本行为不变，只补终态。
+      // 判据：getRun 回行 + 非 TERMINAL_STATES + markRun 可用；补标自身再包一层 try（失败不推翻原错误）。
+      try {
+        const cur = typeof deps.getRun === 'function' ? await deps.getRun(runId) : null;
+        if (cur && !TERMINAL_STATES.includes(cur.state) && typeof deps.markRun === 'function') {
+          await deps.markRun(runId, 'failed', { error: String(e?.message || e) });
+        }
+      } catch { /* 补标失败不推翻原错误；原错误照常上抛 */ }
+      throw e;
     } finally {
       if (typeof deps.releaseGrant === 'function') deps.releaseGrant(gateOut?.grant ?? null);
       if (typeof deps.markQuotaIdle === 'function') await deps.markQuotaIdle({ sessionId, runId });
@@ -163,6 +181,32 @@ export function createToolSurface(deps = {}) {
       refs: deps.registerRefPaths,
     };
     requireDep(ledger.put, 'media_runs 写入（recordRun/putRun）—— 不落账的生成不算成功（§2.5）');
+
+    // ── P0-5（2026-12-07）：幂等提交——同 idemKey 已产出/在途 ⇒ 复用，**不再烧一次 GPU** ──
+    // §3.2-5 重放判定：调用方带稳定 clientRequestId（idemKey=idem-<clientRequestId>）重放时，
+    // 若账本里已有同 idemKey 的 run 且【已 succeeded 带产物】或【在途非终态有 externalId】，
+    // 直接复用它的产物/runId，不再 submit。生产 runId 随机 ⇒ 不能按 runId 查
+    // （queue.submitIdempotent 那条路命不中），故按 idemKey 遍历 runs 表（表有界：终态 30 天
+    // 归档 archiveOldRuns，遍历成本可控）。**判据不能要求 externalId 非空**：直取型（inline）
+    // 契约规定无 externalId，若拿它当门槛 inline 重放就永远命不中、照样烧 GPU（夹具实测抓到）。
+    // failed/cancelled 一律往下走新提交（失败可重试是本分）。
+    if (typeof tables.runs === 'object' && tables.runs && typeof tables.runs.entries === 'function') {
+      for (const [, prior] of await tables.runs.entries()) {
+        if (!prior || prior.idemKey !== idemKey) continue;
+        const done = prior.state === 'succeeded' && Array.isArray(prior.artifacts) && prior.artifacts.length > 0;
+        const inFlight = !TERMINAL_STATES.includes(prior.state) && !!prior.externalId;
+        if (!done && !inFlight) continue;
+        await emit({ kind: 'submit', ts: clock(), runId: prior.runId, provider: providerName, service: capability.service || providerName, sessionId, actor: meta.caller || 'tool', outcome: 'deduped', rule: `idemKey=${idemKey}` });
+        const priorSummary = {
+          kind: spec.kind, prompt: String(spec.prompt || '').slice(0, 200), provider: providerName,
+          model: capability.model, dispatch: prior.dispatch ?? 'queued', externalId: prior.externalId ?? null,
+          ticketId: ticket.id, estimate, approvedBy: approved.decisionBy || null, idemKey,
+        };
+        const dedupPayload = { tool: 'media_generate', ok: true, summary: priorSummary, assetIds: prior.artifacts ?? [], runId: prior.runId, jobId: prior.jobId ?? prior.runId, bytesBudget: RETURN_LIMIT_BYTES, deduped: true, note: `idemKey=${idemKey} 已${done ? '产出' : '在途'}，复用 run=${prior.runId}（未再烧 GPU）` };
+        return boundReturn(dedupPayload, { limit: RETURN_LIMIT_BYTES, tempDir: deps.tempDir, crypto: deps.crypto, log }).value;
+      }
+    }
+
     const runRow = {
       runId, jobId, sessionId,
       owner: args.owner || deps.owner || sessionId || 'dsh-local',
@@ -275,6 +319,12 @@ export function createToolSurface(deps = {}) {
     }
     await mark('succeeded', { artifacts: assetIds });
     counters.runsSettled++;
+    // P2（2026-12-07）：成功扣费（配额账）。失败路径不扣——消耗没发生；
+    // chargeFailedRerun 的"失败回队重跑也计"语义归 reroll 线（cards.mjs chargeReroll）。
+    // idemKey 去重在 QuotaGuard 内；扣费失败不推翻生成结论，但响亮落日志（两本账缺一本＝坏账）。
+    if (typeof deps.chargeQuota === 'function') {
+      await deps.chargeQuota({ sessionId, idemKey, usage: { gpuMs: submit?.usage?.gpuMs ?? null, vramPeakMiB: usage.vramPeakMiB ?? null }, runId, provider: providerName, rerun: false });
+    }
     if (typeof ledger.refs === 'function') {
       // refPaths 项必须是 `{path, engine}`，`expiresAt` **由账本按 ttlMs 算**（core 不许自填：
       // tempRef 的过期时刻是账本的事实，不是 provider 自报的）。provider 只报 path。
@@ -377,7 +427,9 @@ export function createToolSurface(deps = {}) {
         cancelAction = await deps.withTimeout({ provider, runId: id, externalId: run.externalId, ms: 300, work: async () => ({ applied: true, note: '超时兜底（直取型无 cancel，走 core 硬超时）', timeoutFallback: true }) });
       }
     }
-    cancelSeen.set(id, { at: clock(), mode, result: action });
+    // P0-3（2026-12-07）：存**真结果对象** cancelAction（原存字符串 action='cancel'，
+    // 令重复 cancel 分支 `seen.result?.applied` 恒 undefined、`?? true` 兜成永远 applied:true）。
+    cancelSeen.set(id, { at: clock(), mode, result: cancelAction });
     // `cancelledBy` 只认 `user|core`（provider 不许认领取消）；兜底发起的一律归 core，
     // 否则 §17.2 的取消率会把 core 的兜底算到用户头上。
     const fromCore = args.source === 'core_timeout' || cancelAction?.timeoutFallback === true;
@@ -525,14 +577,58 @@ export function createToolSurface(deps = {}) {
         tool: 'media_service', action, ok: true,
         // running 三值（功能 C，2026-12-07）：显式 true/false 原样；null/缺失＝未探测 ⇒ null
       //（面板渲染"未知"——`!!r.running` 会把"没探测"压成"没在跑"，是编数）。
-      services: rows.map((r) => ({ id: r.id ?? r.service, provider: r.provider ?? null, running: r.running == null ? null : !!r.running, endpoint: r.endpoint ?? null, lanes: r.lanes ?? null, observationOnly: !!r.observationOnly, containment: r.containment ?? 'unverified' })),
+      services: rows.map((r) => ({ id: r.id ?? r.service, provider: r.provider ?? null, running: r.running == null ? null : !!r.running, endpoint: r.endpoint ?? null, lanes: r.lanes ?? null, observationOnly: !!r.observationOnly, containment: r.containment ?? 'unverified', mode: r.mode ?? null })),
       };
     }
     if (action === 'status') {
       if (!tables.services) throw fail('DEPENDENCY_MISSING', 'media_services 表未注入');
       const row = args.service ? await tables.services.get(args.service) : null;
       if (!row) throw fail('BAD_SPEC', `服务 ${args.service} 未登记（不猜端口、不起进程）`);
-      return { tool: 'media_service', action, ok: true, service: row, containment: row.containment ?? 'unverified' };
+      // P2（2026-12-07）：fleet 在册 ⇒ 附一次**只读**就绪探测（live state 回写 fleet 台账；
+      // 探测失败如实带 error，不谎报 ready）。fleet 缺席 ⇒ 只回登记表行（现状不变）。
+      let live = null;
+      if (deps.controlServiceLive && args.service) {
+        try { live = await deps.controlServiceLive({ action: 'status', service: args.service }); }
+        catch (e) { live = { name: args.service, state: 'unreachable', error: String(e?.message || e) }; }
+      }
+      return { tool: 'media_service', action, ok: true, service: row, containment: row.containment ?? 'unverified', live };
+    }
+    // P2（2026-12-07）：probe/logs —— plan §12 管理面补齐（fleet 真实现转调；缺席明说跳过）。
+    if (action === 'probe') {
+      // probe 是"试一个候选配置但不碰 live 实例"：需要 fleet 的候选校验+探测面。
+      if (typeof deps.fleetProbe !== 'function') {
+        return { tool: 'media_service', action, ok: false, controlled: false,
+          deferred: 'fleet 未注入 ⇒ probe 无法执行（不假装探过；media_service list/status 的登记表面不受影响）',
+          service: args.service ?? null };
+      }
+      // 候选记录：调用方给全字段（name/type/mode/endpoint[/launch/auth/modelRoots]），
+      // 或只给 service 名 ⇒ 从登记表取行当候选（endpoint 必有；mode 缺省 external——不猜 managed）。
+      let candidate = args.candidate && typeof args.candidate === 'object' ? { ...args.candidate } : null;
+      if (!candidate) {
+        if (!args.service) throw fail('BAD_SPEC', 'media_service{probe} 需要 candidate 对象或 service 名（不猜候选配置）');
+        if (!tables.services) throw fail('DEPENDENCY_MISSING', 'media_services 表未注入');
+        const row = await tables.services.get(args.service);
+        if (!row) throw fail('BAD_SPEC', `服务 ${args.service} 未登记（probe 不猜端口、不编候选）`);
+        candidate = { name: row.id ?? args.service, type: row.type ?? 'custom', mode: row.mode ?? 'external', endpoint: row.endpoint ?? null };
+      }
+      if (!candidate.endpoint) throw fail('BAD_SPEC', `probe 候选缺 endpoint（不猜端口）：${JSON.stringify(candidate)}`);
+      return await deps.fleetProbe(candidate);
+    }
+    if (action === 'logs') {
+      // logs 只许 readAt 续读（禁整读，§12）；数据源＝fleet 的 supervisor.readAt 输出环。
+      // 生产装配**不注入 supervisor**（Lane C 整组托管未落地）⇒ fleet.logs 会诚实回
+      // "读不到 ≠ 没有日志"（bytes:null + DEPENDENCY_MISSING），不返回空串冒充"没有新日志"。
+      const name = args.service;
+      if (!name) throw fail('BAD_SPEC', 'media_service{logs} 需要 service 名');
+      const fromOffset = args.from ?? args.offset ?? args.cursor;
+      if (!Number.isInteger(fromOffset) || fromOffset < 0) {
+        throw fail('BAD_SPEC', `media_service{logs} 只能 readAt 续读：必须带整数 from 游标（禁整读；收到 ${JSON.stringify(fromOffset ?? null)}）`, { service: name });
+      }
+      if (typeof deps.fleetLogs !== 'function') {
+        return { tool: 'media_service', action, ok: false, controlled: false, service: name, fromOffset,
+          deferred: 'fleet 未注入 ⇒ logs 无数据源（Lane C supervisor.readAt 未落地；不猜内容、不返回空串冒充）' };
+      }
+      return await deps.fleetLogs(name, { fromOffset, maxBytes: args.maxBytes });
     }
     // models：只回登记表里**实测到**的项，禁拿上次探测缓存冒充成片可用
     if (!tables.models) throw fail('DEPENDENCY_MISSING', 'media_models 表未注入（由 core 的 M0-04 提供）');
