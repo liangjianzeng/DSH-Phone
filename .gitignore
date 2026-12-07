@@ -77,3 +77,25 @@ build_release_log.txt
 
 # zcode-phone-server 桥接服务（独立 git 仓库，嵌套在本项目下）
 /zcode-phone-server/
+
+# media-core 研究杂物与临时产物（P0-6，2026-12-07）
+# 这些是调研/实验/生成产物，不入库；真代码在 plugin/dsh-media-core/src/ 与 plugin/tools/
+plugin/.research/
+plugin/spikes/
+plugin/artifacts/
+plugin/a1111_*
+plugin/comfy_api_*
+plugin/comfy_basic_api_example.py
+plugin/comfy_cli_args.py
+plugin/comfy_execution.py
+plugin/comfy_server.py
+plugin/comfy_startup_flags.md
+plugin/comms_messages.md
+plugin/ollama_api.md
+plugin/openai_*
+plugin/pypi_unsloth_webui.json
+plugin/replicate_http.html
+plugin/tgi_readme.md
+plugin/unsloth_*
+plugin/usage-report.md
+plugin/comfy_apikey.md

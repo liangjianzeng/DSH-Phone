@@ -10,6 +10,7 @@
 'use strict';
 
 import { createHash } from 'node:crypto';
+import { FAILURE_CODES as VOCAB_FAILURE_CODES } from '../ledgers/vocab.mjs';
 
 /** §2.1 的 MediaKind 全集（后三类 M4 才实现）。 */
 export const MEDIA_KINDS = ['image', 'music', 'video', 'voice', 'train', 'asr', 'vision-eval', 'dataset'];
@@ -22,12 +23,17 @@ export const ASPECTS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9
 export const NAMING_PATTERNS = ['{kind}-{id}', '{kind}-{date}-{id}', 'dsh-media-{kind}-{id}'];
 export const PUBLISH_TARGETS = ['workspace', 'assets'];
 
-/** §2.6/§3 的 FailureCode（`NVML_UNAVAILABLE` 是观测态，不在其列）。 */
-export const FAILURE_CODES = [
-  'NODE_MISSING', 'MODEL_MISSING', 'RECIPE_DRIFT', 'OOM', 'VRAM_DENIED', 'TIMEOUT', 'AUTH', 'RATE_LIMIT',
-  'MANAGER_DENIED', 'MANAGER_DISABLED', 'PROXY_TLS', 'BAD_SPEC', 'DEPENDENCY_MISSING', 'EGRESS_DENIED',
-  'NO_CONTROLLER', 'CONSENT_MISSING', 'GHOST_ASSET', 'PUBLISH_BLOCKED', 'QUOTA',
-];
+/**
+ * §2.6/§3 的 FailureCode（`NVML_UNAVAILABLE` 是观测态，不在其列）。
+ *
+ * **单一事实源**（2026-12-07 修复，专家评估 P0-1）：本文件原先自备一份 20 码抄本，
+ * 与词表之家 `ledgers/vocab.mjs`（23 码）漂移——缺 `PEER_CONTRACT`/`PEER_FAULT`/`WORKER_LOST`，
+ * 导致 `fail('PEER_CONTRACT', …)`（tools/index.mjs:248/253 轮询超时/终态 failed 两处真实在用）
+ * 被 `fail()` 塌缩成 `BAD_SPEC`，agent 无法区分"我方入参错"与"对端契约缺陷/对端故障"。
+ * 现改为直接引词表之家（与 `core/errors.mjs:15` 同一模式），不再自备抄本。
+ * 验收门 m0_schemas 的"工具线副本 ⊆ 词表之家"子集检查仍成立（现在是相等，落后 0 码）。
+ */
+export const FAILURE_CODES = VOCAB_FAILURE_CODES;
 
 export function fail(code, detail, extra = {}) {
   const e = new Error(`${code}: ${detail}`);
@@ -38,6 +44,18 @@ export function fail(code, detail, extra = {}) {
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v) => Number.isInteger(v);
+
+/**
+ * 校验面白名单（单一事实源，P1-7 机检用）。这些是 normalizeSpec 实际接受的键集，
+ * 与 definitions.mjs 的声明面（SPEC_SCHEMA）做"声明面 ⊆ 校验面"机检的唯一对比基准。
+ * 提为导出常量只为让机检能 import（语义零变化——normalizeSpec 内联数组改为引这里）。
+ */
+export const SPEC_KEYS = ['kind', 'prompt', 'negative', 'styleRefs', 'refAssets', 'composition', 'render', 'quota', 'providerParams', 'delivery', 'confirmTicket', 'clientRequestId'];
+export const REF_ASSET_KEYS = ['attachmentId', 'assetId', 'role'];
+export const COMPOSITION_KEYS = ['aspect', 'durationMs', 'fps', 'shots', 'camera', 'bpm', 'key', 'lyrics', 'voiceId', 'captions'];
+export const RENDER_KEYS = ['quality', 'steps', 'seed', 'variants', 'upscale', 'format'];
+export const QUOTA_KEYS = ['maxGpuMs', 'maxVramPeakMiB', 'concurrency', 'dailyReruns'];
+export const DELIVERY_KEYS = ['publish', 'naming', 'dir', 'target'];
 
 /** 未知键守卫：`allow` 之外的键一律 BAD_SPEC（列出键名，方便模型自己改）。 */
 function unknownKeys(obj, allow, where) {
@@ -88,7 +106,7 @@ function bool(v, where, { optional = false } = {}) {
 export function normalizeSpec(raw, opts = {}) {
   if (!isObj(raw)) throw fail('BAD_SPEC', `spec 必须是对象，收到 ${typeof raw}`);
   const registered = opts.registeredKinds || M0_REGISTERED_KINDS;
-  unknownKeys(raw, ['kind', 'prompt', 'negative', 'styleRefs', 'refAssets', 'composition', 'render', 'quota', 'providerParams', 'delivery', 'confirmTicket', 'clientRequestId'], 'spec');
+  unknownKeys(raw, SPEC_KEYS, 'spec');
 
   const kind = str(raw.kind, 'spec.kind', { enum: MEDIA_KINDS });
   if (!registered.includes(kind)) {
@@ -105,7 +123,7 @@ export function normalizeSpec(raw, opts = {}) {
     if (raw.refAssets.length > 16) throw fail('BAD_SPEC', `spec.refAssets 最多 16 个（收到 ${raw.refAssets.length}）`);
     out.refAssets = raw.refAssets.map((r, i) => {
       if (!isObj(r)) throw fail('BAD_SPEC', `spec.refAssets[${i}] 必须是对象`);
-      unknownKeys(r, ['attachmentId', 'assetId', 'role'], `spec.refAssets[${i}]`);
+      unknownKeys(r, REF_ASSET_KEYS, `spec.refAssets[${i}]`);
       if (!r.attachmentId && !r.assetId) throw fail('BAD_SPEC', `spec.refAssets[${i}] 需要 attachmentId 或 assetId`);
       const item = {};
       if (r.attachmentId !== undefined) item.attachmentId = str(r.attachmentId, `spec.refAssets[${i}].attachmentId`, { max: 256 });
@@ -116,7 +134,7 @@ export function normalizeSpec(raw, opts = {}) {
   }
   if (raw.composition !== undefined) {
     if (!isObj(raw.composition)) throw fail('BAD_SPEC', 'spec.composition 必须是对象');
-    unknownKeys(raw.composition, ['aspect', 'durationMs', 'fps', 'shots', 'camera', 'bpm', 'key', 'lyrics', 'voiceId', 'captions'], 'spec.composition');
+    unknownKeys(raw.composition, COMPOSITION_KEYS, 'spec.composition');
     const c = {};
     if (raw.composition.aspect !== undefined) c.aspect = str(raw.composition.aspect, 'spec.composition.aspect', { enum: ASPECTS });
     if (raw.composition.durationMs !== undefined) c.durationMs = num(raw.composition.durationMs, 'spec.composition.durationMs', { min: 0, max: 10 * 60 * 1000, int: true });
@@ -132,7 +150,7 @@ export function normalizeSpec(raw, opts = {}) {
   }
   if (raw.render !== undefined) {
     if (!isObj(raw.render)) throw fail('BAD_SPEC', 'spec.render 必须是对象');
-    unknownKeys(raw.render, ['quality', 'steps', 'seed', 'variants', 'upscale', 'format'], 'spec.render');
+    unknownKeys(raw.render, RENDER_KEYS, 'spec.render');
     const r = {};
     if (raw.render.quality !== undefined) r.quality = str(raw.render.quality, 'spec.render.quality', { enum: QUALITIES });
     if (raw.render.steps !== undefined) r.steps = num(raw.render.steps, 'spec.render.steps', { min: 1, max: 200, int: true });
@@ -144,7 +162,7 @@ export function normalizeSpec(raw, opts = {}) {
   }
   if (raw.quota !== undefined) {
     if (!isObj(raw.quota)) throw fail('BAD_SPEC', 'spec.quota 必须是对象');
-    unknownKeys(raw.quota, ['maxGpuMs', 'maxVramPeakMiB', 'concurrency', 'dailyReruns'], 'spec.quota');
+    unknownKeys(raw.quota, QUOTA_KEYS, 'spec.quota');
     const q = {};
     if (raw.quota.maxGpuMs !== undefined) q.maxGpuMs = num(raw.quota.maxGpuMs, 'spec.quota.maxGpuMs', { min: 1, int: true });
     if (raw.quota.maxVramPeakMiB !== undefined) q.maxVramPeakMiB = num(raw.quota.maxVramPeakMiB, 'spec.quota.maxVramPeakMiB', { min: 1, int: true });
@@ -165,7 +183,7 @@ export function normalizeSpec(raw, opts = {}) {
   }
   if (raw.delivery !== undefined) {
     if (!isObj(raw.delivery)) throw fail('BAD_SPEC', 'spec.delivery 必须是对象');
-    unknownKeys(raw.delivery, ['publish', 'naming', 'dir', 'target'], 'spec.delivery');
+    unknownKeys(raw.delivery, DELIVERY_KEYS, 'spec.delivery');
     const d = {};
     if (raw.delivery.publish !== undefined) d.publish = bool(raw.delivery.publish, 'spec.delivery.publish');
     if (raw.delivery.naming !== undefined) d.naming = str(raw.delivery.naming, 'spec.delivery.naming', { enum: NAMING_PATTERNS });

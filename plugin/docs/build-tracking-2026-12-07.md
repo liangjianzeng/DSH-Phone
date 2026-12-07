@@ -1,0 +1,209 @@
+# dsh-media-core 施工计划与进度跟踪表（单一事实源）
+
+> 生成：2026-12-07，承接 `docs/review-2026-12-07-expert-assessment.md`（专家评估）的全部发现。
+> 定位：后续施工的**唯一进度台账**。每项任务带：ID / 优先级 / 状态 / 验收判据（可执行命令）/ 证据 / 负责人。
+> 纪律（沿用仓库自有规矩）：
+> - **状态只认证据**：`done` 必须附活体或判据证据；`sim-pass`（模拟通过）≠ `done`。
+> - **未观测不冒充**：没验证的标 `blocked`/`not-started`，不标 `in-progress` 凑数。
+> - **不静默改**：本表状态变更就地更新，被推翻的旧结论标注后保留。
+> - **验收命令可复跑**：每项 done 前必须能重跑"验证"列的命令且通过。
+>
+> 状态图例：`not-started` 未开工 · `in-progress` 施工中 · `sim-pass` 模拟判据过（未活体）· `blocked` 被堵（需用户拍板/缺前置）· `done` 完成且有证据 · `na` 不适用
+
+---
+
+## 0A. 目标与终态（DoD）—— 全项目的锚点
+
+> 本节是"做到哪里都不迷失"的锚点。任何施工动作都要能回答"它在推进下面哪一条"。每完成一项回读本表自检。
+
+**原始定位（用户原话）**：dsh-media-core 原本是"基于 harness 全栈多模态生成的高效专业插件"，上下限的多模能力都可以通过 harness 消息输入/任务执行 + 插件 UI 两种模式搞定。
+
+**终态（"全部落地" = 下面四条同时成立）**：
+
+| # | 终态判据 | 可测量验收 | 对应任务 |
+|---|---|---|---|
+| **G1 下限·人人可用** | 零写死：用户自助配置模型/服务/凭据；UI 一键创作**不经过 agent**；资产可浏览/搜索/预览；任务有实时进度且可取消 | 浏览器实证：普通用户不写代码、不开 F12，从面板完成"选模型→填提示词→提交→看进度→拿产物"全程 | P1-1/3/4/8、P2-8 |
+| **G2 上限·专业可靠** | agent 可驱动 image/video/music/voice 全模态生成；有重试/熔断/引擎守护；评审回环持久化；fleet 可调度 | 会话里发起"15s 三分镜 MV"端到端成功；ComfyUI 崩溃后自愈；重启后评审卡仍可用 | P0-7、P1-5、P2-1/2/5 |
+| **G3 正确性基线** | 验收门全绿（M0/M1/M3 fail=0）+ 已知红案清零 + 声明面⊆校验面机检通过 | `node tools/accept/run_all.mjs` exit 0；m0_schemas 无 drift fact | P0-1/9、P1-7 |
+| **G4 工程可维护** | 工作树干净（源码=分发包）；插件 CI 跑起来；诊断代码收编；单文件巨石拆分 | `git status` 关键源码无悬空；CI 红绿可信号 | P0-6/8、P1-6 |
+
+**反目标（明确不做，防 scope 膨胀）**：时间轴剪辑器、自建推理引擎、插件内嵌模型权重、第二个聊天入口。
+
+**迷失自检**：每完成一项回读本表——它推进了 G1/G2/G3/G4 哪条？一条都不推进就停下重估优先级。
+
+---
+
+## 0B. 并行施工编组（并发子智能体）
+
+> 原则：**一个文件只归一条 lane**（避免同文件并发写冲突）；只读研究/设计可自由并行；代码落地按文件归属串行推进。
+
+| Lane | 承载 | 任务 | 文件归属 | 并行性 |
+|---|---|---|---|---|
+| **A 主会话（我）** | 代码落地·单文件单 owner | P0-1 schema.mjs → tools/index.mjs（P0-2/3/4）→ queue.mjs（P0-5） | schema.mjs / tools/index.mjs / queue.mjs | 串行（文件单一 owner） |
+| **B 子智能体·只读研究** | 引擎守护根因 + 提案 | P0-7 / H-3：ComfyUI 静默死亡根因 + systemd/supervisor 提案 | 无（只读，不起停服务） | ✅ 与 A/C 并行 |
+| **C 子智能体·只读设计** | 数据缝解包核实 + 声明面机检设计 | P1-2 研究：{ok,value} 解包雷核实；P1-7：声明面⊆校验面机检方案 | 无（只读） | ✅ 与 A/B 并行 |
+
+**为何代码侧不进一步并发**：P0 代码集中在 tools/index.mjs + queue.mjs 两个文件，多 agent 同写一文件必冲突；故代码由 Lane A 单 owner 串行落地，把并行额度让给只读研究/设计（B/C），既快又稳。
+**调度纪律**：每条 lane 完成后回写 §6 进度日志（带证据）；Lane B/C 产出是"报告/提案"，不动业务代码，故可与 Lane A 安全并发。
+
+---
+
+## 0. 里程碑总览
+
+| 里程碑 | 内容 | 状态 | 备注 |
+|---|---|---|---|
+| **M-REVIEW** | 专家评估 + 施工台账建立 | 🟢 done | 本报告 + 评估报告已落盘 |
+| **P0-止血** | 修实测 bug + 失败态落地 + 幂等接线 + 工作树入库 + 引擎守护 | 🟡 in-progress | P0-1/2/3/4/5/7/9/10 ✅；剩 P0-6（入库·需用户授权）/P0-8（诊断收编·待 #3 清理拍板） |
+| **P1-产品化** | UI 直连生成 + 数据缝实证 + 实时更新 + 评审持久化 + 插件 CI | ⚪ not-started | 见 §2 |
+| **P2-能力面** | 重试熔断 + 多机调度 + 回收调度 + train/compose 收口 | ⚪ not-started | 见 §3 |
+| **战略裁决** | 产品主矛盾定位（agent 优先 vs 人人可用） | 🔴 blocked | 需用户拍板，决定 P1 走向 |
+
+---
+
+## 1. P0 · 止血批（本周）
+
+| ID | 任务 | 优先级 | 状态 | 验收判据（可执行） | 证据 / 备注 |
+|---|---|---|---|---|---|
+| P0-1 | **修 fail() 错误码塌缩**：`tools/schema.mjs:36` 的 FAILURE_CODES 缺 PEER_CONTRACT/PEER_FAULT/WORKER_LOST，导致 `fail('PEER_CONTRACT')` 塌成 BAD_SPEC。先核实 tools 层是否已有专用取词口规避（selfcheck.mjs:323-372 提到 peerFaultCode/wantContract），再决定是补码表还是接唯一之家 | P0 | ✅ done | `node tools/accept/m0_schemas.mjs` 绿 + 新增断言：`fail('PEER_CONTRACT').code==='PEER_CONTRACT'` | **已修（接唯一之家）**：schema.mjs 改 `import { FAILURE_CODES } from '../ledgers/vocab.mjs'`（与 core/errors.mjs:15 同模式），不再自备 20 码抄本。活体断言：词表 23 码相等、PEER_CONTRACT/PEER_FAULT/WORKER_LOST 不再塌陷、未知码仍塌回 BAD_SPEC。m0_schemas pass=49 fail=0、toolSchemaCopyDrift 落后 0 码。**selfcheck DEPENDENCY_MISSING 系既有破坏**（HEAD index.mjs:111 已强制 admissionGate 而 selfcheck makeSurface 未注入，属并行会话提交闸工作，非本改动引入，不在 run_all 门内） |
+| P0-2 | **修 idemKey 运算符优先级**：`tools/index.mjs:92` `args.idemKey \|\| spec.clientRequestId ? … : …` 中 `\|\|` 先于三元，显式 idemKey 被吞、无 clientRequestId 的调用共享 `idem-undefined` | P0 | ✅ done | 单测：显式 idemKey 生效；无 clientRequestId 不产生 `idem-undefined` | **已修（加括号）**：`args.idemKey \|\| (spec.clientRequestId ? … : …)`。夹具实测：显式 idemKey 原样生效、无 clientRequestId 走内容哈希、有 clientRequestId 派生 `idem-req-42`。m0_core tools pass=11 |
+| P0-3 | **修 duplicate-cancel applied 观测面**：`tools/index.mjs:386` 存字符串、:372 读 `.applied` 恒 undefined | P0 | ✅ done | 单测：重复 cancel 第二次返回 applied:false（或明确的 no-op 标记） | **已修（存真结果对象）**：:386 `result: action`→`result: cancelAction`。夹具实测：首次/重复 cancel 的 applied 如实一致、duplicate 标记正确 |
+| P0-4 | **失败落 failed 态**：`tools/index.mjs` generate 的 try/finally 无 catch，run 停在非终态到下次 boot | P0 | ✅ done | 模拟：submit 抛错后 `media_job get` 返回 state=failed；判据 m0_core 相关 case 绿 | **已修（补 catch）**：外层 try 加 catch，用 `deps.getRun`+`TERMINAL_STATES` 判"已落行且非终态"补标 failed 再原样上抛（不改 generateBody 结构、不吞错误码）。夹具实测：抛错原样上抛、run 被补标 failed 带 error 归因。m0_ledgers runs-recovery pass=6 |
+| P0-5 | **接上幂等提交**：`queue.mjs:170-193` submitIdempotent 生产零调用，同 spec 重放再烧 GPU | P0 | ✅ done | 同 idemKey 重放不产生新 run；判据 m0_ledgers 绿 | **已接（tools 层按 idemKey 复用）**：核实发现 `submitIdempotent` 按 runId 查、而生产 runId 随机命不中，且 runs 表无 idemKey 索引 ⇒ 在 tools generate 落行前按 idemKey 遍历 runs 表（表有界·终态 30 天归档），命中【已 succeeded 带产物】或【在途非终态有 externalId】即复用不 submit。**关键教训**：判据不能要求 externalId 非空——直取型 inline 契约无 externalId，拿它当门槛 inline 重放永不命中照样烧 GPU（夹具实测抓到并修正）。夹具 7/7 过、m0_core tools/m0_schemas/m0_cloud t2i-offline 全绿零回归 |
+| P0-6 | **工作树入库**：67 处未提交 + 评审回环代码（cards.mjs/review.mjs）悬空 | P0 | blocked | `git status` 干净（或评审代码已提交）；dist 与源码一致 | **需用户授权 commit**（红线：绝不擅自 git commit）；当前最大单点风险 |
+| P0-7 | **引擎守护**：ComfyUI 静默死亡 6 次无守护 | P0 | 🟡 守护件已落地（待用户首启+活体） | systemd 单元存在 + 崩溃自愈日志；或 supervisor 落地 | **Lane B 根因＝tmux 裸跑无守护**（大任务后死掉没人拉起；日志干净无 OOM，内核 OOM 已排除；NVRM NV_ERR_NO_MEMORY 是 GB10 统一内存 contention 非主因）。**用户拍板**：①systemd 用户单元 ②限次重启 ③用户手动起、守护只保活。**已落地**：`ComfyUI/comfyui-8188-watchdog.sh`（常驻看门狗，软上限 5 次/300s 双保险）+ `~/.config/systemd/user/comfyui-8188.service`（`Restart=on-failure`+`StartLimitBurst=5`/300s，verify 零错误、参数读回生效、状态 inactive 未启动）。**剩**：用户首启 `systemctl --user start comfyui-8188` 后做活体（kill 进程→看门狗拉起→journal 见日志）才算 done。现状：ComfyUI 活在 tmux `comfy8188`，未触碰。**哨兵机制（用户运维约束）**：用户有时为腾 UMA 内存起 vLLM 大配置（MF=0.65 要 ~79GiB 空闲，ComfyUI 占 ~34GiB，互斥）而**手动杀** ComfyUI——看门狗加哨兵 `.comfyui-hold`：杀前 `touch` 哨兵⇒静默待命不拉不报警，`rm` 哨兵恢复守护；不 touch 直接杀⇒按意外死保活拉起（防抢内存）。工作流已写进单元注释 |
+| P0-8 | **诊断代码收编**：index.mjs reviewSelfTest/p2SelfTest/3×/tmp 写入；createRequire 硬编码路径 | P0 | not-started | boot 不再无条件写 /tmp；createRequire 改解析式 | 评估 §2-D；invokeSelfTest 是用户拍板保留项，不动 |
+| P0-9 | **修已知红案**：run_all.mjs:90 M0-15 两条实测红（同 idemKey 重复扣配额 / WORKER_LOST 标成 orphan_suspect） | P0 | ✅ 已核实被修 | `node tools/accept/run_all.mjs` fail=0 | **核实：两条红已被修**——`m0_cloud.mjs --case t2i-offline` 现 pass=12 fail=0，判据明确含"kill -9 worker → WORKER_LOST；重放同 idemKey 不新增提交，提交仍 1 次"且过。run_all.mjs:90 的 note 是旧记录。当前 run_all 仅剩 2 条红，均与业务代码无关：①m0_promptcaps SOURCE_DRIFT（并行会话基线漂移）②gate:不出公网（空闸门判据自身问题） |
+| P0-10 | **声明面两颗 BAD_SPEC 雷**：`definitions.mjs` render 块声明了 `aspect`/`naming`，但校验面（schema.mjs render 白名单）不认 ⇒ agent 按声明传参必吃 BAD_SPEC（schema 撒谎，正是"玩具"症状）。Lane C 子任务 2 发现 | P0 | ✅ done | render 声明键 ⊆ 校验面白名单；按声明传 render.aspect 不再被声明（改走 composition.aspect） | **已修（删声明）**：核设计文档 §2.1——render 只该有 `{quality,steps,seed,variants,upscale,format}`，aspect 唯一合法位＝composition.aspect（校验面 :127 已认）、naming 唯一合法位＝delivery.naming（:177 已认）。删 definitions.mjs render 的 aspect/naming 两行声明 + 移除失效 ASPECTS import（NAMING_PATTERNS 仍用于 delivery）。**并行会话文件 definitions.mjs（15:51 mtime，3.5h 未动）最小改动**。验证：render 声明键现仅 variants/quality/format；m0_schemas pass=49、m0_core tools pass=11 零回归。（反向漂移 steps/seed/upscale 未声明 + composition/quota 子键未声明 ＝ P1-7 机检扩声明面，见下） |
+
+**P0 依赖链**：P0-2（idemKey）✅ → P0-5（幂等接线）✅ → P0-9（红案核实已被修）✅。P0-1/3/4/7/10 ✅。剩 P0-6（入库·需用户授权）/P0-8（诊断收编·待 #3 清理拍板）。**P1-7 ✅（2026-12-07 落地：声明面⊆校验面机检 + case_floor 补 m3_video；run_all `gate:断言粗筛` 转绿）。可独立落地并测试的项至此交付完毕；余项均被红线（用户授权/浏览器/战略裁决）阻塞或属多周并行工程，见 §2/§3 状态列。**
+
+---
+
+## 2. P1 · 产品化批（2-4 周，待战略裁决后展开）
+
+| ID | 任务 | 优先级 | 状态 | 验收判据（可执行） | 证据 / 备注 |
+|---|---|---|---|---|---|
+| P1-1 | **UI 直连生成**：CreatePanel 改走 callHost/remote.media 直接提交，不再经 agent 转译 | P1 | not-started | 浏览器实证：面板提交→生成→产物回显，全程无 agent 介入 | 评估 §2-D；**取决于战略裁决**（agent 优先则此条降为 P2） |
+| P1-2 | **数据缝浏览器实证 + 拆 {ok,value} 解包雷** | P1 | 🔍 解包雷已核实无雷；剩浏览器实证 | 浏览器实证：四页签出真实数据 | **Lane C 子任务 1 核实**：审计担心的"{ok,value} 恒显暂无数据"**不成立**——客户端 gateway 对方法返回值包了 `{ok:true,value}` 层（dsh-typert-protocol types.ts:130 + api-gateway client/index.ts:445-475 包装点 + 编译产物 client.browser.js 互证 + 2026-12-06 client.js 注释旁证），fetchList 解包逻辑在真实形状下**正确**。diag 里 invokeSelfTest 的裸 payload 是 Host 内部 API（绕过 wire 信封），非浏览器侧形状。**剩**：浏览器侧实证仍缺（需用户开浏览器，zcode 代不了），但按证据链预期四页签有数。**附带发现**：m1_ui data-seam case 的 mock 返回裸 payload（与生产形状不一致），门没验到解包分支本身（盲区，非 fetchList bug） |
+| P1-3 | **fetch 后备通道**：抄 device-manager 的 webServer+fetch 双保险 | P1 | not-started | remote 缝断时面板仍可用（fetch 兜底） | 评估附录 C.7；单通道无兜底是最大结构风险 |
+| P1-4 | **近实时更新**：队列/服务接事件流或轮询 + 取消按钮 | P1 | not-started | 生成中面板进度自动刷新；取消按钮生效 | 评估附录 C.5；对照 device-manager 双节奏 |
+| P1-5 | **评审记录持久化**：落 storageDomain，重启不丢 | P1 | not-started | 重启后评审卡仍可用；reroll 不拒 | 评估附录 C.4；内存 Map 是硬伤 |
+| P1-6 | **插件 CI**：run_all + node --check + deps_guard 进 GitHub Actions | P1 | 🟡 本地落地＋本地验证（2026-12-07） | push 触发 CI 且跑验收门 | **落地（2026-12-07）**：新增 `tool/ci_media_gate.sh`（硬门禁＝node --check 全 bundle 语法 + deps_guard（经 m0_core --case deps）+ m0_schemas，纯读盘、CI 干净 checkout 可复现、当前全绿）+ 独立 workflow `.github/workflows/media-ci.yml`（不碰现有 Flutter ci.yml；`media-gate` 硬门禁拦合并，`media-run-all` continue-on-error 预警不拦）。**拆分理由**：run_all 全量依赖本地活体 :8188 真 ComfyUI（CI 没有⇒诚实 skipped）且有既有红案（promptcaps 并行漂移＋gate:不出公网 空闸，见 §7.2），设硬门禁会恒红、失去信号价值——故 run_all 走预警 job（对齐 ci.yml 的 analyze-test-latest 先例）。**本地验证**：`tool/ci_media_gate.sh` 实跑全绿（node --check 0 FAIL + deps 26 pass + m0_schemas 54 pass）；media-ci.yml YAML 合法（python yaml 解析过、两 job 齐、run-all continue-on-error=true）。**诚实边界**：gate 脚本本地绿＋YAML 合法已验证，但**真正 GitHub Actions 跑绿要等 P0-6 提交入库后 push 触发才能验证**——本地绿不冒充 CI 绿 |
+| P1-7 | **声明面⊆校验面机检** + case_floor 补 m3_video + 清 run_all:192 死闸/contract.mjs 残留 | P1 | ✅ 已落地（2026-12-07） | 新增机检：render 键集/asset 枚举/input vs PARAMETERS；m3_video 有 case_floor | **落地（2026-12-07）**：①`schema.mjs` 6 内联白名单提为导出常量（SPEC_KEYS/REF_ASSET_KEYS/COMPOSITION_KEYS/RENDER_KEYS/QUOTA_KEYS/DELIVERY_KEYS），normalizeSpec 改引之（语义零变化）②`definitions.mjs` 新增 `assertSpecDeclSubset()`（与 assertBijection 并列挂 createToolSurface 启动点）③`tools/index.mjs` 挂 assertSpecDeclSubset ④`m0_schemas.mjs` 新增 group `spec-decl`（5 断言：正例＋render.aspect 反证＋顶层反证＋assertBijection 重名反证＋双保险；反证一律 `throwsCode` 包裹以过 M3 元审计器）⑤`case_floor.mjs` 补 m3_video 条目（离线实测 ranCount 取 ~80%）。**run_all:192 核实**：:192 是并行会话 harness 锁闸门（require-free），非死闸；台账旧称"死闸"实指 `gate:不出公网` 空闸门（run_all.mjs:521，!noNet 时恒返 [] 不 gateSee，被哑机检逮）——该闸归 lead 所有、P0-9 已归因"判据自身问题"，本线不越权改。**验收**：m0_schemas 全量 53→54 pass；run_all `gate:断言粗筛` 由红转绿；余 2 红均既有（promptcaps 并行漂移＋不出公网空闸）。**Lane C 子任务 2 设计**：①`definitions.mjs` 新增 `assertSpecDeclSubset()`（与 assertBijection 并列，挂 createToolSurface 启动点 + m0_schemas 可 import，无循环依赖）②前置重构：schema.mjs 6 个内联白名单提为导出常量（SPEC_KEYS/RENDER_KEYS/DELIVERY_KEYS 等）③m0_schemas 新增 group `spec-decl`（照抄 caseFailureCodes 子集检查同构先例 :651-661，run_all 自动接入，MIN_ASSERTIONS 上调）。**逐键裁决**（依据设计文档 §2.1）：render.aspect/naming 已删声明（P0-10 ✅）；composition.aspect 留 + SPEC_SCHEMA.composition 补子键；composition 10 子键/quota 4 子键/render.steps/seed/upscale 扩声明面（A）；delivery.target 删校验面越面死键（B）；spec.confirmTicket 收而无人用·三处声明矛盾——删或实装二选一（B 最小）。**反向漂移**（校验面有·声明面无）不致命，作 fact 带出不判红 |
+| P1-8 | **补齐或砍掉摆设面**：dock 计数/凭据卡/fleet/quota 页接 loader 或删除 | P1 | not-started | 无"永远未知"的注册面 | 评估附录 C.2 |
+| P1-9 | **retry-with-model 客户端 payload** | P1 | not-started | 按钮带 payload，Host 半不再白写 | 评估附录 C.4 |
+
+---
+
+## 3. P2 · 能力面批（1-2 月）
+
+| ID | 任务 | 优先级 | 状态 | 验收判据（可执行） | 证据 / 备注 |
+|---|---|---|---|---|---|
+| P2-1 | **重试/熔断层**：消费 retryAfterMs、fleet.status 失败统计 | P2 | not-started | 429/5xx 有退避重试；熔断打开时响亮拒 | 评估附录 B.3；provider 层最成体系缺口 |
+| P2-2 | **多机调度**：run 路由到 fleet endpoint（当前 provider 绑固定 baseUrl） | P2 | not-started | 多 endpoint 时分发生效 | 评估附录 B.4；"治理齐全、调度缺席" |
+| P2-3 | **回收调度**：sweepTrash/archiveTerminal 上定时器 + 落盘原子化 | P2 | not-started | 墓碑按期 purge；runs 表有界 | 评估附录 A.4 |
+| P2-4 | **train 收口**：摘出 M0_REGISTERED_KINDS 或落 provider | P2 | not-started | 无空注册 kind | 评估 §2-E；声明超前于实现 |
+| P2-5 | **compose 入口立项**：视频编辑/多镜头合成的 agent 工具入口 | P2 | not-started | shotChainTasks 有生产消费者 | 评估 §2-E |
+| P2-6 | **i2v/ref2v attest**：补图生视频能力 | P2 | not-started | 能力矩阵如实登记 | 评估 §2-E |
+| P2-7 | **按风险分档授权**：本地零费用后端批量放行 | P2 | not-started | 本地 ComfyUI 生成不逐次出票 | 评估 §6；合规-体验冲突 |
+| P2-8 | **资产库体验**：网格/筛选/分页/真缩略图 + 配额视图 | P2 | not-started | 资产可浏览可筛选 | 评估附录 C.8 |
+
+---
+
+## 4. 既有 HANDOFF 遗留项（并入台账，避免两套清单）
+
+| ID | 任务 | 来源 | 状态 | 备注 |
+|---|---|---|---|---|
+| H-1 | P0 面板浏览器侧实证 | HANDOFF-media-panel-2026-12-07 #2 | blocked | 需用户开浏览器；并入 P1-2 |
+| H-2 | M3-ltx modelSha 注入 | HANDOFF-zcode #4 | not-started | 设计决策（loader 双条目行为待调研）；ltx 是副路径，低优先级 |
+| H-3 | ComfyUI 静默死亡根因调研 | HANDOFF-zcode #5 | not-started | 只读调研（OOM/托管方式/时间相关性）；并入 P0-7 |
+| H-4 | P1 review loop 活体验证 | HANDOFF-zcode #6 | not-started | 代码已在工作树但未活体；并入 P1-5 |
+| H-5 | P2 编排三路 + fleet/显存准入 | HANDOFF-zcode #7 | not-started | 并入 P2-2 |
+| H-6 | 验收门回归（每次改源码后必跑） | HANDOFF-zcode #8 | 持续 | 本批每次改动后跑 `node tools/accept/run_all.mjs` |
+
+---
+
+## 5. 红线与纪律（施工全程遵守）
+
+1. **绝不擅自 git commit/stash/checkout/reset**（P0-6 入库需用户明确授权）。
+2. **并行会话文件最小改动 + 披露**：`index.mjs`/`kernel.mjs`/`tools/index.mjs`/`client.js` 正被并行会话编辑，动前查 mtime/锁，改后在交接披露。
+3. **红线服务不碰**：vLLM :8090、ACE-Step :8900；ComfyUI :8188 起停时机=用户。
+4. **只认活体证据**：tools/accept 模拟结果不当产品状态引用；`sim-pass` 不等于 `done`。
+5. **未观测报 null 不报 0**；失败如实归因；不静默降级/换后端/丢参数。
+6. **改源码后必跑验收门**：`cd plugin && node tools/accept/run_all.mjs`。
+
+---
+
+## 6. 施工进度日志（就地追加，不静默改历史）
+
+| 日期 | 任务 ID | 动作 | 结果 | 证据 |
+|---|---|---|---|---|
+| 2026-12-07 | M-REVIEW | 四路审计 + 评估报告 + 本台账落盘 | ✅ | `docs/review-2026-12-07-expert-assessment.md`、本文件 |
+| 2026-12-07 | P0-1 | 核实 fail() 塌缩：确认 vocab.mjs 23 码 vs schema.mjs 20 码；发现 tools 层 selfcheck.mjs:323-372 已有 peerFaultCode/wantContract 专用取词口，**需进一步核实实际调用路径是否已规避** | 🔍 核实中 | `grep FAILURE_CODES` + `tools/selfcheck.mjs:323-372` |
+| 2026-12-07 | P0-1 | **修完并活体验证**：schema.mjs 接唯一之家（`import { FAILURE_CODES } from '../ledgers/vocab.mjs'`），删 20 码抄本。活体断言：23 码相等、PEER_CONTRACT/PEER_FAULT/WORKER_LOST 不塌陷、未知码仍塌回 BAD_SPEC。m0_schemas pass=49 fail=0、toolSchemaCopyDrift 落后 0 码 | ✅ done | 上列活体断言输出 + `node tools/accept/m0_schemas.mjs` |
+| 2026-12-07 | P0-1(归因) | selfcheck DEPENDENCY_MISSING 归因：HEAD index.mjs:111 已 `requireDep(deps.admissionGate)` 而 HEAD selfcheck makeSurface(131-162) 未注入 ⇒ HEAD 即失败，属并行会话提交闸工作既有破坏，与本改动无关，不在 run_all 门内 | 📌 归因清楚 | `git show HEAD:…/tools/index.mjs` :111 + `git show HEAD:…/tools/selfcheck.mjs` :131-162 |
+| 2026-12-07 | P0-2/3/4 | tools/index.mjs 三处最小修复（并行会话文件，改前 mtime 17:34 锁定、最小改动+披露）：①idemKey 加括号 ②generate 补 catch 落 failed 态 ③cancelSeen 存 cancelAction 对象。夹具实测 9/9 全过 | ✅ done | `/tmp` 夹具（已清）+ node --check + m0_core tools pass=11 / m0_ledgers runs-recovery pass=6 |
+| 2026-12-07 | 验收门回归 | run_all 全量：pass=34 expected-red=6 **fail=2**。归因：两条红均为 m0_promptcaps SOURCE_DRIFT（来源 index.mjs/kernel.mjs/music-provider.mjs 哈希漂移），**均非我改的文件**（我改 tools/schema.mjs+tools/index.mjs，不在 promptcaps 追踪集）；提示词文本逐字节对账仍 pass(703B)。属并行会话 08:06 基线后的在途改动，不替其重录基线 | 📌 归因清楚 | m0_promptcaps 单跑 + baseline provenance 清单核对 |
+| 2026-12-07 | P0-7 | ComfyUI 引擎守护件落地（用户拍板：systemd+限次重启+只保活不启动）。看门狗 `comfyui-8188-watchdog.sh` + 单元 `comfyui-8188.service`；verify 抓到 StartLimit* 误放 [Service] 已移回 [Unit]，复核零错误、参数读回生效（Restart=on-failure/15s、StartLimitBurst=5/300s）、状态 inactive 未启动 | 🟡 守护件就位 | bash -n + systemd-analyze verify + systemctl show 读回 |
+| 2026-12-07 | P0-7(哨兵) | 用户运维约束：有时为腾 UMA 内存起 vLLM 大配置（MF=0.65 要 ~79GiB 空闲，ComfyUI 占 ~34GiB，互斥）而手动杀 ComfyUI。看门狗加哨兵 `.comfyui-hold`：杀前 touch⇒静默待命不拉不报警，rm 恢复守护；不 touch 直接杀⇒按意外死保活。工作流写进单元注释 | ✅ | 看门狗哨兵逻辑 + bash -n |
+| 2026-12-07 | P0-5 | 幂等提交接线：核实 submitIdempotent 按 runId 查而生产 runId 随机命不中、runs 表无 idemKey 索引 ⇒ tools generate 落行前按 idemKey 遍历复用。**夹具抓到判据缺陷**：要求 externalId 非空会漏掉 inline 型（契约无 externalId）照样烧 GPU，修正为【succeeded 带产物】或【在途有 externalId】。夹具 7/7 过 | ✅ done | /tmp 夹具（已清）+ node --check + m0_core tools/m0_schemas/m0_cloud t2i-offline 全绿 |
+| 2026-12-07 | P0-9 | 核实 run_all.mjs:90 两条 M0-15 红案**已被修**：m0_cloud t2i-offline 现 pass=12 fail=0（含"重放同 idemKey 不新增提交"判据）。当前 run_all 仅剩 2 条红均与业务代码无关（promptcaps 基线漂移 + 空闸门判据） | ✅ 核实被修 | m0_cloud t2i-offline 单跑 + run_all 全量 |
+| 2026-12-07 | P0-10 | 修声明面两颗 BAD_SPEC 雷（Lane C 发现）：definitions.mjs render 删 aspect/naming 声明（校验面不认，agent 按声明传必吃 BAD_SPEC）+ 移除失效 ASPECTS import。核设计文档 §2.1 裁决依据（aspect→composition.aspect、naming→delivery.naming）。并行会话文件最小改动 | ✅ done | render 声明键现仅 variants/quality/format + m0_schemas pass=49 / m0_core tools pass=11 |
+| 2026-12-07 | Lane C 并入 | ①数据缝{ok,value}核实**无雷**（gateway 包层+fetchList 解包正确，8 条证据链），P1-2 剩浏览器实证 ②声明面机检设计就绪（assertSpecDeclSubset + spec-decl group + 逐键裁决），P1-7 待实施 | 📌 已并入 | Lane C 报告（agent_5c8931af） |
+| 2026-12-07 | P1-7 | 声明面⊆校验面机检落地：schema.mjs 6 白名单提常量 + definitions.mjs `assertSpecDeclSubset()` + tools/index.mjs 挂启动点 + m0_schemas `spec-decl` 组（5 断言，反证一律 throwsCode 包裹过 M3 元审计器）+ case_floor 补 m3_video。**过程抓两真坑**：①structuredClone 整份 defs 被 output 里 renderMediaValue 函数顶爆 ⇒ 改定向浅克隆 spec 子树 ②SPEC_SCHEMA 模块级共享，就地打标污染活进程 ⇒ 克隆隔离；反证用 try/catch 被 M3 判"只测正例"⇒ 改 throwsCode 包裹（assertBijection 重名反证同补）。run_all `gate:断言粗筛` 由红转绿 | ✅ done | m0_schemas 全量 54 pass / spec-decl 5/5 / m3_video shots·mv 无 TOO_FEW / run_all fail=2（余 2 红均既有） |
+| 2026-12-07 | run_all:192 核实 | 台账旧称"run_all:192 死闸"实为并行会话 harness 锁闸门（require-free，:190-196），非死闸。真"空闸门"＝`gate:不出公网`（run_all.mjs:521，!noNet 恒返 [] 不 gateSee 被哑机检逮）——归 lead 所有、P0-9 已归因判据自身，本线不越权改。contract.mjs 无 P1-7 相关残留 | 📌 归因清楚 | run_all.mjs:190-196/:521-571 核读 |
+| 2026-12-07 | P0-6 授权包 | 入库授权包定稿（见 §7）：归属审计 + 两条红归因 + 分批提交计划 + 风险点名。**等用户拍板授权，未擅自 commit** | 🟡 备妥待拍板 | §7 授权包 |
+| 2026-12-07 | P1-6 | 插件 CI 本地落地：`tool/ci_media_gate.sh` 硬门禁（node --check 全 bundle + deps_guard + m0_schemas，纯读盘可复现全绿）+ 独立 workflow `.github/workflows/media-ci.yml`（media-gate 拦合并 / media-run-all continue-on-error 预警，不碰现有 Flutter ci.yml）。**拆分依据**：run_all 全量依赖 :8188 活体 + 既有红案，设硬门禁恒红⇒走预警。**本地验证**：gate 实跑全绿 + YAML 合法。**诚实边界**：GitHub 侧跑绿待 P0-6 入库后 push 触发才验证，本地绿不冒充 CI 绿 | 🟡 本地落地 | tool/ci_media_gate.sh 实跑 + python yaml 解析 |
+
+---
+
+## 7. P0-6 入库授权包（2026-12-07 定稿 · 等用户拍板，未擅自 commit）
+
+> 红线：绝不擅自 git commit/stash/checkout/reset。本节把"授权后该提交什么、不该提交什么"钉死，
+> 让用户一句话即可授权。**授权前不动 git。**
+
+### 7.1 归属审计（已跟踪改动 · 我的 vs 并行会话）
+
+**我的 5 个文件**（diff 全是纯我的 P0/P1-7 改动，已逐 hunk 核对，无并行内容混入）：
+| 文件 | 改动 | 归属 |
+|---|---|---|
+| `dsh-media-core/src/tools/schema.mjs` | P0-1 vocab import + P1-7 六白名单常量 | 我 |
+| `dsh-media-core/src/tools/definitions.mjs` | P0-10 删 render.aspect/naming + P1-7 `assertSpecDeclSubset()` | 我 |
+| `dsh-media-core/src/tools/index.mjs` | **混合**：我的 P0-2/3/4/5 + P1-7 挂载 ＋ 并行会话 SERVICE_ACTIONS/probe/logs/admissionGates/chargeQuota | ⚠️ 混合 |
+| `tools/accept/m0_schemas.mjs` | P1-7 `spec-decl` 组 | 我 |
+| `tools/accept/lib/case_floor.mjs` | P1-7 补 m3_video 下限 | 我 |
+
+**并行会话 7 个文件**（本轮我未碰，HEAD 已跟踪、工作树有并行在途改动）：
+`dsh-media-core/src/index.mjs`、`dsh-media-core/client.js`、`dsh-media-core/src/ledgers/runs_ledger.mjs`、
+`dsh-media-core/src/ledgers/vocab.mjs`、`tools/accept/run_all.mjs`、`tools/accept/lib/contract.mjs`、`tools/accept/lib/domains.mjs`。
+
+### 7.2 两条 run_all 红的归因（均非我引入，授权时勿误判为我改坏）
+
+- **红1 `m0_promptcaps` SOURCE_DRIFT**：promptcaps 追踪集（PROMPT_SOURCE_FILES/CAPS_SOURCE_FILES，m0_promptcaps.mjs:65-72）只含
+  `index.mjs`/`core/kernel.mjs`/`providers/*` —— **全是并行会话在途文件，我的 5 个文件一个都不在**。红纯因并行会话 08:06 基线后改动了这些文件。
+- **红2 `gate:不出公网`**：run_all.mjs 的 diff 全是 m3_video note 文本（并行会话改的），egress 闸 `if (!noNet) return []`（:523）是 HEAD 既有结构、我没碰。空闸＝既有判据问题（P0-9 已归因），归 lead 所有。
+
+### 7.3 ⚠️ 最大风险：`git add -A` 会吞研究杂物
+
+根 `.gitignore`（DSH-Phone/.gitignore，Flutter 项目向）**完全不覆盖 plugin 下研究杂物**，`git check-ignore` 实测
+`.research/`/`spikes/`/`artifacts/`/`a1111_api.py`/`comfy_server.py`/`t` 等**全部"未忽略"**。
+工作树 67 处未提交里混着大量研究杂物（a1111/comfy/ollama/openai/unsloth 的 py/json/html/md）＋ 并行会话 HANDOFF ＋ 我的台账/评估报告。
+**绝不能用 `git add -A`/`git add .` 整树提交**——会把研究杂物与并行会话半成品一并入库。
+
+### 7.4 建议提交计划（授权后执行，分批、按归属、不打包并行半成品）
+
+- **批 A · 我的纯改动**（可立即提交，语义自洽）：`tools/schema.mjs` + `tools/definitions.mjs` + `tools/accept/m0_schemas.mjs` + `tools/accept/lib/case_floor.mjs` ＋ 文档 `docs/build-tracking-2026-12-07.md`、`docs/review-2026-12-07-expert-assessment.md`。
+  提交信息按仓库惯例（中文 conventional commits）：`feat(media): 声明面⊆校验面机检 + 失败码接唯一词表（P0-1/P1-7）`。
+- **批 B · `tools/index.mjs` 混合文件**：**不整文件提交**。需用户/并行会话协调时序（HANDOFF :109 警告"别三方同改一个文件的不同段"），或并行会话先收口它的 admissionGate/chargeQuota 段，再一并提交。
+- **批 C · 并行会话 7 文件**：**不代提交**（在途半成品，归并行会话自己收口）。
+- **批 D · 研究杂物**：建议先补 `plugin/.gitignore`（忽略 `.research/`/`spikes/`/`artifacts/`/`*.py`/`comfy_*`/`*_tree.json` 等）再决定去留，**不入库**。
+
+### 7.5 待拍板项（用户裁决后我才能动）
+
+1. **战略裁决**（agent 优先 vs 人人可用）→ 决定 P1-1 优先级与 P1-3/4/8/9 投入方向。
+2. **P0-6 入库授权** → 授权即按 §7.4 分批执行（批 A 先走，批 B/C/D 按上述纪律）。
+3. **P0-8 诊断清理**（HANDOFF #3，选项 A 全删 / B 留 invokeSelfTest）→ 动 `index.mjs` ③c 段，需与并行会话协调时序。
+
+---
+
+*维护约定：每完成一项，更新对应行状态 + 在 §6 追加一行日志（带证据）。被推翻的结论就地标注，不删行。*

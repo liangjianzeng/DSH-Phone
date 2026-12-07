@@ -33,6 +33,11 @@ export const ASSERTION_FLOOR = {
   // t2m=4（pass=3+skipped=1）/ eval-signal=7（M2-03 自评面落地后翻真断言）/ audio-range=7（M2-04 Range/206 纯函数）。
   // 下限取 ~80%。
   'm2_music.mjs': { contract: 5, 'ref-consent': 4, t2m: 3, 'eval-signal': 5, 'audio-range': 5, _: 3 },
+  // m3_video.mjs（M3 视频线，P1-7 补；2026-12-07 离线实测 ranCount 取 ~80% 为下限）：
+  //   contract=12 / shots=7 / frames=7 / no-ffmpeg=3 / pixel-cap-snap=7 / compose=11(10p+1skip) /
+  //   video-publish-gate=3 / mv=1（活体-only，离线诚实 skipped，下限 1）。
+  //   contract 的 /object_info 在线校验在 :8188 不可达时会 skip ⇒ 留 ~25% 余量防假红。
+  'm3_video.mjs': { contract: 9, shots: 5, frames: 5, 'no-ffmpeg': 2, 'pixel-cap-snap': 5, compose: 8, 'video-publish-gate': 2, mv: 1, _: 3 },
   'artifact_clean.mjs': { selfcheck: 10, check: 1, clean: 1, _: 1 },
 };
 
