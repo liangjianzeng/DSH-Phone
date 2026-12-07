@@ -676,8 +676,46 @@ async function caseUiSlots(h) {
     const buttons = rootEl.children.filter((c) => c && c.type === 'button');
     deepEq(buttons.map((b) => b.props['data-verb']).sort(), [...REVIEW_VERBS_DESIGN].sort(), 'verb 按钮集合');
     for (const b of buttons) b.props.onClick();
-    deepEq(sent.map((s) => s[0]).sort(), [...REVIEW_VERBS_DESIGN].sort(), '每个按钮点击都必须发且只发自己的 verb');
-    return { detail: `5 verbs → act() ${sent.length} 次` };
+    // P1-9（2026-12-08）契约：accept/reroll/variation/publish 四 verb 点击直发 act；
+    // retry-with-model 不再裸发——点击开 provider/model 选择面（确认后才带 payload 发）。
+    // 模拟环境 useState 为无操作回退 ⇒ 选择面开合不驱动重渲染，表现为"不发裸 verb"，
+    // 恰好钉住"retry-with-model 绝不经裸 act 出门"这条新纪律。带 payload 的路由真断言
+    // 在 case review-kind（Host 半 cards.mjs act 路由）。
+    const directVerbs = REVIEW_VERBS_DESIGN.filter((v) => v !== 'retry-with-model');
+    deepEq(sent.map((s) => s[0]).sort(), [...directVerbs].sort(), '四 verb 点击各发一次 act');
+    ok(!sent.some((s) => s[0] === 'retry-with-model'), 'retry-with-model 不得裸发 act（P1-9：必须经选择面带 payload）');
+    return { detail: `4 verbs 直发 + retry-with-model 开选择面（act() ${sent.length} 次）` };
+  });
+
+  // P1-9（2026-12-08）Host 半真断言：retry-with-model 的 payload 必须真穿到重发路由
+  // （"按钮带 payload，Host 半不再白写"的另一半）。cards.mjs 是纯模块（node: + 相对
+  // import）⇒ 假评审面直入 act 路由，不 boot core。反证孪生：无 payload ⇒ 响亮拒。
+  await h.test('评审卡 Host 半：retry-with-model 带 payload 穿到重发路由；无 payload 响亮拒（P1-9）', async () => {
+    const { createMediaReviewKind } = await import(path.join(REPO_ROOT, 'dsh-media-core', 'src', 'cards.mjs'));
+    const calls = [];
+    const review = {
+      records: new Map([['run-1', { sessionId: null, provider: 'comfyui', spec: { kind: 'image', prompt: 'p' }, assetIds: [], estimate: null }]]),
+      getRecord: (id) => review.records.get(id) ?? null,
+      recordRun: () => ({}),
+      newRunId: () => 'run-2',
+      rerollParams: ({ runId, verb, providerOverride }) => { calls.push(['rerollParams', providerOverride ?? null]); return { spec: { kind: 'image', prompt: 'p' }, seed: 1, round: 1 }; },
+      rerollGate: async () => ({ allowed: true, ask: false }),
+      regenerate: async (opts) => { calls.push(['regenerate', opts.provider ?? null]); return { ok: true, runId: opts.runId }; },
+      reportCard: async () => {},
+      markReflow: () => {},
+    };
+    const kind = createMediaReviewKind({ review, kernel: { publishGate: {}, home: {} }, actionCards: null, log: () => {} });
+    const proposal = { cardId: 'c1', action: 'media.review', details: { runId: 'run-1' } };
+    // 反证：无 payload ⇒ 响亮拒（不猜模型、不偷换后端），且连参数保真推导都不走
+    const r0 = await kind.act(null, proposal, 'retry-with-model');
+    eq(r0.status, 'refused', '无 payload 的 retry-with-model 必须拒');
+    ok(!calls.some((c) => c[0] === 'rerollParams'), '拒的时候不得触碰参数保真推导（fail-fast，不白烧推导）');
+    // 正例：带 provider payload ⇒ 穿到 rerollParams(providerOverride) + regenerate(provider)
+    const r1 = await kind.act(null, proposal, 'retry-with-model', { provider: 'flux-dev' });
+    eq(r1.status, 'accepted', '带 payload 的 retry-with-model 必须路由成功');
+    ok(calls.some((c) => c[0] === 'rerollParams' && c[1] === 'flux-dev'), 'payload.provider 必须穿进参数保真推导');
+    ok(calls.some((c) => c[0] === 'regenerate' && c[1] === 'flux-dev'), 'payload.provider 必须穿进重发（Host 半不再白写）');
+    return { detail: '无 payload 拒 + 有 payload 穿到 regenerate(provider)' };
   });
 
   await h.test('卸载后槽位无占用：effect disposer 跑完后 toolview/actionCards/locale 注册全清空', () => {

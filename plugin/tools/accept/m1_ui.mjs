@@ -87,7 +87,10 @@ const LEFT_PANEL_ORDER_MAX = 90;                // 宿主 shipped 入口 order �
 // 出处＝dsh-media-core/src/tools/index.mjs 的四个 list/get 分支；键集合照该文件
 // 现状抄写（field-contract case 判的就是"实现返回 vs 本锚点"逐字段一致）。
 const ANCHORS = {
-  services: ['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment'],
+  // mode（managed/external/null）2026-12-08 补锚：tools/index.mjs:580 service list 恒下发
+  // `mode: r.mode ?? null`（并行会话功能 C 托管服务面），锚点照抄实现现状补齐——
+  // field-contract 判的就是"实现返回 vs 锚点"逐字段一致，锚过期＝判红（本锚自己的纪律）。
+  services: ['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment', 'mode'],
   jobs: ['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt'],
   models: ['model', 'sha256', 'present', 'bytes', 'lastSeenAt'],
   assetGet: ['assetId', 'summary'],
@@ -355,7 +358,7 @@ function findAll(el, pred, out = []) {
 // ── case: field-contract（Host 方法返回 vs 锚点，逐字段对账）─────────────────
 async function caseFieldContract(h, surface) {
   const call = (name, args) => surface.callHost(name, args, 'card');   // UI 侧调用方＝card（同一批 Host 方法）
-  await h.test('media_service{list} 行字段集合与锚点逐字段一致（id/provider/running/endpoint/lanes/observationOnly/containment）', async () => {
+  await h.test('media_service{list} 行字段集合与锚点逐字段一致（id/provider/running/endpoint/lanes/observationOnly/containment/mode）', async () => {
     const r = await call('service', { action: 'list' });
     for (const k of ENVELOPE_KEYS) includes(Object.keys(r), k, `信封缺公共键 ${k}`);
     ok(Array.isArray(r.services) && r.services.length >= 2, `services 行不够（${r.services?.length}）`);

@@ -91,9 +91,10 @@ export function createMediaReviewKind(deps = {}) {
         return { status: 'refused', reason: `发布闸门拒：${e?.message || e}` };
       }
     }
-    // ── retry-with-model：换模型重跑。当前 client 卡按钮不带 payload（act(verb) 无参）
-    //    ⇒ 没有点名信息就拒——不猜模型、不偷换后端（§2.10）。client 半将来带
-    //    payload.provider/payload.model 时本路由即通。
+    // ── retry-with-model：换模型重跑。client 卡按钮带 payload（P1-9，2026-12-08：
+    //    ReviewCardBody 选择面经 act('retry-with-model', {provider, model}) 下发，
+    //    选项来自 config.capabilities 实况 + details 预选）。无点名信息仍拒——
+    //    不猜模型、不偷换后端（§2.10）；client 半已保证两个都空时按钮禁用。
     if (verb === 'retry-with-model') {
       const want = payload && (payload.provider || payload.model);
       if (!want) return { status: 'refused', reason: 'retry-with-model 需要 payload.provider 或 payload.model（当前卡片按钮未携带选择 ⇒ 不猜模型、不偷换后端）' };

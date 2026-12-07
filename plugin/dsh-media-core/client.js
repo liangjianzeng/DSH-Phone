@@ -98,6 +98,8 @@ window.__ModuleLoader__.load({
         pending: 'awaiting artifact…', progress: 'progress',
         accept: 'Accept', reroll: 'Reroll', variation: 'Variation', publish: 'Publish',
         retryWithModel: 'Retry with model', reviewTitle: 'Review this generation',
+        // P1-9（2026-12-08）：retry-with-model 选择面（provider/model payload）
+        retryKeepProvider: 'Same as original run', retryConfirm: 'Retry', retryCancel: 'Cancel',
         // M1-11 页签/面板
         assetsTitle: 'Assets', queueTitle: 'Queue', servicesTitle: 'Services', modelsTitle: 'Models',
         svcProbe: 'Probe', svcProbing: '…', svcProbed: 'Probe ok', svcProbeFailed: 'Probe failed',
@@ -123,6 +125,8 @@ window.__ModuleLoader__.load({
         cfgProviders: 'Providers', cfgModels: 'Models', cfgCredentials: 'Credentials',
         cfgAddProvider: '+ Add provider', cfgAddModel: '+ Register model', cfgAddCredential: '+ Add credential', cfgRef: 'Key name', cfgName: 'Name',
         cfgSpec: 'Module path', cfgBaseUrl: 'Base URL', cfgModel: 'Model', cfgSha256: 'sha256',
+        cfgLaunchCmd: 'Launch command (managed)', cfgProbePath: 'Ready probe path', cfgProbeExpect: 'Ready probe expect',
+        svcStart: 'Start', svcStop: 'Stop', svcStarting: '…', svcStopped: 'stopped', svcStarted: 'started', svcActionFailed: 'Action failed',
         cfgLicense: 'License', cfgSave: 'Save', cfgCancel: 'Cancel', cfgRemove: 'Remove',
         cfgRegistered: 'registered', cfgNotRegistered: 'not registered',
         cfgSaveFailed: 'Save failed', cfgSecretNote: 'Secrets go to the credential store; only the key name is kept here.',
@@ -137,6 +141,8 @@ window.__ModuleLoader__.load({
         pending: '等待产物…', progress: '进度',
         accept: '采纳', reroll: '重抽', variation: '变体', publish: '发布',
         retryWithModel: '换模型重试', reviewTitle: '评审本次生成',
+        // P1-9（2026-12-08）：retry-with-model 选择面（provider/model payload）
+        retryKeepProvider: '与原 run 相同', retryConfirm: '重跑', retryCancel: '取消',
         // M1-11 页签/面板
         assetsTitle: '资产', queueTitle: '队列', servicesTitle: '服务', modelsTitle: '模型',
         svcProbe: '探活', svcProbing: '…', svcProbed: '探活通过', svcProbeFailed: '探活失败',
@@ -162,6 +168,8 @@ window.__ModuleLoader__.load({
         cfgProviders: 'Provider', cfgModels: '模型', cfgCredentials: '凭据',
         cfgAddProvider: '+ 添加 Provider', cfgAddModel: '+ 登记模型', cfgAddCredential: '+ 添加凭据', cfgRef: '键名', cfgName: '名称',
         cfgSpec: '模块路径', cfgBaseUrl: 'Base URL', cfgModel: '模型名', cfgSha256: 'sha256',
+        cfgLaunchCmd: '启动命令（托管）', cfgProbePath: '就绪探针路径', cfgProbeExpect: '就绪探针期望',
+        svcStart: '启动', svcStop: '停止', svcStarting: '…', svcStopped: '已停止', svcStarted: '已启动', svcActionFailed: '操作失败',
         cfgLicense: '许可', cfgSave: '保存', cfgCancel: '取消', cfgRemove: '删除',
         cfgRegistered: '已注册', cfgNotRegistered: '未注册',
         cfgSaveFailed: '保存失败', cfgSecretNote: '密钥只进凭据库，这里只存键名（永不回显）。',
@@ -237,10 +245,30 @@ window.__ModuleLoader__.load({
     // 评审卡 Body：verbs 按钮行。act(verb, payload?) 由 actionCards 框架下发
     // （registry.ts 的 ActionCardBodyProps）；按钮只经 act 发 verb，不自拼 RPC、
     // 不读宿主 DOM。t 是框架绑定的本命名空间翻译器（locale: mediaReview）。
+    // P1-9（2026-12-08）：retry-with-model 不再裸发 verb——点开选择面（provider
+    // 下拉 + 模型可选），确认后 act('retry-with-model', {provider, model}) 带
+    // payload；Host 半（cards.mjs:97）要 payload.provider||payload.model 才路由，
+    // 无选择不发（两个都空 ⇒ 按钮禁用，不寄空 payload 让 Host 白写一条拒绝）。
+    // 选项来源：loadCaps（Body 包装注入，走 remote.media config.capabilities，
+    // 与创作页签同一数据缝）；details.provider/model（agent 发卡时若带了则预选）。
+    // 能力缝未接通 ⇒ 明说 + 退自由输入（provider 名用户自己敲，不猜不编）。
     function ReviewCardBody(props) {
       const act = props && props.act;
       const t = props && props.t;
+      const loadCaps = props && typeof props.loadCaps === 'function' ? props.loadCaps : null;
+      const details = (props && props.proposal && typeof props.proposal.details === 'object' && props.proposal.details) || null;
       const label = (key) => (typeof t === 'function' ? t(key) : (DICT.zh[key] || key));
+      const [retryOpen, setRetryOpen] = useState(false);
+      const [caps, setCaps] = useState(null);            // null=未取/未接通（不装已有清单）
+      const [capsError, setCapsError] = useState(null);  // 取失败的原因（如实上屏）
+      const [retryProvider, setRetryProvider] = useState(details && typeof details.provider === 'string' ? details.provider : '');
+      const [retryModel, setRetryModel] = useState(details && typeof details.model === 'string' ? details.model : '');
+      useEffect(() => {
+        if (!retryOpen || !loadCaps || caps || capsError) return;
+        Promise.resolve(loadCaps())
+          .then((out) => { setCaps(out && typeof out === 'object' ? out : null); setCapsError(null); })
+          .catch((e) => { setCapsError(e && e.message ? String(e.message) : String(e)); });
+      }, [retryOpen, loadCaps]);
       const row = { display: 'flex', flexWrap: 'wrap', gap: 8, padding: '4px 0' };
       const btnStyle = (primary) => ({
         border: `1px solid var(--dsw-alias-border-l2)`, borderRadius: 6,
@@ -249,12 +277,51 @@ window.__ModuleLoader__.load({
         padding: '4px 12px', fontSize: 12, cursor: 'pointer',
       });
       const verbLabel = (verb) => (verb === 'retry-with-model' ? label('retryWithModel') : label(verb));
+      // 选择面选项：provider 清单来自能力缝实况（与创作页签同源）；details 预选值
+      // 不在清单里也如实列出（agent 带回来的原 run provider，不丢用户上下文）。
+      const capList = caps && Array.isArray(caps.capabilities) ? caps.capabilities : [];
+      const providerOptions = [...new Set(capList.map((c) => c && c.provider).filter(Boolean)
+        .concat(details && typeof details.provider === 'string' && details.provider ? [details.provider] : []))];
+      const modelFeed = caps && Array.isArray(caps.models) ? caps.models : [];
+      const modelOptions = [...new Set(modelFeed.map((m) => m && m.model).filter(Boolean))];
+      const canConfirm = !!(retryProvider.trim() || retryModel.trim());
+      const confirmRetry = () => {
+        if (!canConfirm || typeof act !== 'function') return;
+        const payload = {};
+        if (retryProvider.trim()) payload.provider = retryProvider.trim();
+        if (retryModel.trim()) payload.model = retryModel.trim();
+        act('retry-with-model', payload);
+        setRetryOpen(false);
+      };
+      const pickStyle = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', padding: '4px 8px', fontSize: 12, boxSizing: 'border-box' };
+      const picker = retryOpen ? h('div', { 'data-media-retry-picker': true, style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '6px 0', width: '100%' } },
+        !caps && !capsError && loadCaps ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, label('createCapsOffline')) : null,
+        capsError ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-error-primary)' } }, `${label('createCapsFailed')}：${capsError}`) : null,
+        h('div', { style: row },
+          providerOptions.length
+            ? h('select', { style: pickStyle, value: retryProvider, onChange: (e) => setRetryProvider(e.target.value), 'data-media-retry-provider': true },
+              h('option', { value: '' }, label('retryKeepProvider')),
+              providerOptions.map((p) => h('option', { key: p, value: p }, p)))
+            : h('input', { type: 'text', style: pickStyle, value: retryProvider, placeholder: label('createProvider'), onChange: (e) => setRetryProvider(e.target.value), 'data-media-retry-provider': true }),
+          modelOptions.length
+            ? h('select', { style: pickStyle, value: retryModel, onChange: (e) => setRetryModel(e.target.value), 'data-media-retry-model': true },
+              h('option', { value: '' }, label('createModelAuto')),
+              modelOptions.map((m) => h('option', { key: m, value: m }, m)))
+            : h('input', { type: 'text', style: pickStyle, value: retryModel, placeholder: label('createModel'), onChange: (e) => setRetryModel(e.target.value), 'data-media-retry-model': true })),
+        h('div', { style: row },
+          h('button', { type: 'button', style: btnStyle(true), disabled: !canConfirm, onClick: confirmRetry, 'data-media-retry-confirm': true }, label('retryConfirm')),
+          h('button', { type: 'button', style: btnStyle(false), onClick: () => setRetryOpen(false), 'data-media-retry-cancel': true }, label('retryCancel')))) : null;
       return h('div', { 'data-media-review': 'media.review', style: row },
         REVIEW_VERBS.map((verb) => h('button', {
           key: verb, type: 'button', 'data-verb': verb,
           style: btnStyle(verb === 'accept'),
-          onClick: () => { if (typeof act === 'function') act(verb); },
-        }, verbLabel(verb))));
+          onClick: () => {
+            if (typeof act !== 'function') return;
+            if (verb === 'retry-with-model') { setRetryOpen((v) => !v); return; } // 选择面开着时再点＝收起；不发裸 verb
+            act(verb);
+          },
+        }, verbLabel(verb))),
+        picker);
     }
 
     // ══ M1-11：右栏四页签 + Settings + composer dock ════════════════════════
@@ -263,7 +330,7 @@ window.__ModuleLoader__.load({
     //   · 逐字段一致：每行渲染的字段集合与 src/tools/index.mjs 的 list 返回一一对应
     //     （queue：runId/state/kind/provider/externalId/updatedAt；
     //      assets：assetIds+total，单项 summary 八字段；
-    //      services：id/provider/running/endpoint/lanes/observationOnly/containment；
+    //      services：id/provider/running/endpoint/lanes/observationOnly/containment/mode；
     //      models：model/sha256/present/bytes/lastSeenAt）。
     //   · **未知≠0**：null/undefined/键不存在 → "未知"；显式 0 / false 是合法值，
     //     原样渲染（bytes:0、present:false 不许吞成"未知"）。
@@ -435,8 +502,9 @@ function assetPreview(item, t) {
 
     // ── Services 页签（media_service{action:"list"}，:389-395）──────────────
     // 记录字段：id / provider / running / endpoint / lanes / observationOnly /
-    // containment（逐字）。containment 的 'unverified' 是 Host 下发的合法值，
-    // 原样呈现；endpoint/lanes 缺失走"未知"。
+    // containment / mode（逐字，2026-12-08 补 mode 与 m1_ui 锚点对齐——Host 恒下发，
+    // UI 渲染它才守"锚点=UI 可渲染字段"的契约）。containment 的 'unverified' 是
+    // Host 下发的合法值，原样呈现；endpoint/lanes/mode 缺失走"未知"。
     function ServicesPanel(props) {
       const t = props && props.t;
       const payload = props && props.data;
@@ -444,6 +512,9 @@ function assetPreview(item, t) {
       // probe 行内结果（2026-12-07）：id → {busy, text, ok}。fleet 缺席/未登记/
       // 探测失败都如实上屏，不装"已探活"。svcAction 缺席（旧注入）⇒ 按钮不渲染。
       const [probeState, setProbeState] = useState({});
+      // 起停行内结果（2026-12-07）：id → {busy, text, ok}。start/stop 走确认票
+      // （'起服务'），票批了才动进程；拒了/失败都如实上屏，不装已起停。
+      const [lifecycleState, setLifecycleState] = useState({});
       const svcAction = props && typeof props.svcAction === 'function' ? props.svcAction : null;
       const doProbe = (id) => {
         if (!svcAction) return;
@@ -457,6 +528,22 @@ function assetPreview(item, t) {
           })
           .catch((e) => setProbeState((s) => ({ ...s, [id]: { busy: false, ok: false, text: `${tk(t, 'svcProbeFailed')}: ${e && e.message ? e.message : String(e)}` } })));
       };
+      const doLifecycle = (id, action) => {
+        if (!svcAction) return;
+        setLifecycleState((s) => ({ ...s, [id]: { busy: true } }));
+        Promise.resolve(svcAction({ action, service: id }))
+          .then((r) => {
+            const ok = !!(r && r.ok);
+            const state = r && (r.state ?? null);
+            const deferred = r && (r.deferred ?? null);
+            const err = r && (r.error ?? r.reason ?? null);
+            const text = ok
+              ? `${action === 'start' ? tk(t, 'svcStarted') : tk(t, 'svcStopped')}${state ? `: ${state}` : ''}`
+              : `${tk(t, 'svcActionFailed')}: ${deferred ?? err ?? state ?? 'unknown'}`;
+            setLifecycleState((s) => ({ ...s, [id]: { busy: false, ok, text } }));
+          })
+          .catch((e) => setLifecycleState((s) => ({ ...s, [id]: { busy: false, ok: false, text: `${tk(t, 'svcActionFailed')}: ${e && e.message ? e.message : String(e)}` } })));
+      };
       return h('div', { style: PS.root, 'data-media-panel': 'services' },
         h('div', { style: PS.head },
           h('span', { style: PS.title }, tk(t, 'servicesTitle')),
@@ -468,20 +555,40 @@ function assetPreview(item, t) {
             : services.map((svc, i) => {
               const id = (svc && svc.id) || null;
               const ps = id ? probeState[id] : null;
+              const ls = id ? lifecycleState[id] : null;
+              // mode=managed（launch 在场）⇒ 起停按钮；external 只连已有端点，不起停。
+              const managed = !!(svc && svc.mode === 'managed');
               return h('div', { key: id || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-                recordRow(['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment'], svc, t, (f, v) => {
+                recordRow(['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment', 'mode'], svc, t, (f, v) => {
                   if (f === 'running' || f === 'observationOnly') return presentBool(v, t);
                   return present(v, t);
                 }),
                 svcAction && id
-                  ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+                  ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
                     h('button', {
                       type: 'button', style: { ...PS.btn, opacity: ps && ps.busy ? 0.6 : 1 },
                       disabled: !!(ps && ps.busy),
                       onClick: () => doProbe(id), 'data-media-svc-probe': id,
                     }, ps && ps.busy ? tk(t, 'svcProbing') : tk(t, 'svcProbe')),
+                    managed
+                      ? h('button', {
+                        type: 'button', style: { ...PS.btn, opacity: ls && ls.busy ? 0.6 : 1 },
+                        disabled: !!(ls && ls.busy),
+                        onClick: () => doLifecycle(id, 'start'), 'data-media-svc-start': id,
+                      }, ls && ls.busy ? tk(t, 'svcStarting') : tk(t, 'svcStart'))
+                      : null,
+                    managed
+                      ? h('button', {
+                        type: 'button', style: { ...PS.btn, opacity: ls && ls.busy ? 0.6 : 1 },
+                        disabled: !!(ls && ls.busy),
+                        onClick: () => doLifecycle(id, 'stop'), 'data-media-svc-stop': id,
+                      }, ls && ls.busy ? tk(t, 'svcStarting') : tk(t, 'svcStop'))
+                      : null,
                     ps && !ps.busy && ps.text
                       ? h('span', { style: { fontSize: 11, color: ps.ok ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-status-error, #e55)' }, 'data-media-svc-probe-result': id }, ps.text)
+                      : null,
+                    ls && !ls.busy && ls.text
+                      ? h('span', { style: { fontSize: 11, color: ls.ok ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-status-error, #e55)' }, 'data-media-svc-lifecycle-result': id }, ls.text)
                       : null)
                   : null);
             }));
@@ -761,6 +868,12 @@ function assetPreview(item, t) {
       const [spec, setSpec] = useState(editing?.spec ?? '');
       const [baseUrl, setBaseUrl] = useState(editing?.opts?.baseUrl ?? '');
       const [model, setModel] = useState(editing?.opts?.model ?? '');
+      // launch（2026-12-07）：command 在场 ⇒ mode=managed ⇒ supervisor 可起停。
+      // readyProbe 的 path/expect 是 fleet 台账的硬形状（path 必须 / 开头、expect
+      // 必须 json.<字段路径>），缺席给缺省（fleet READY_PROBE_DEFAULT 同款）。
+      const [cmd, setCmd] = useState(editing?.opts?.launch?.command ?? '');
+      const [probePath, setProbePath] = useState(editing?.opts?.launch?.readyProbe?.path ?? '/');
+      const [probeExpect, setProbeExpect] = useState(editing?.opts?.launch?.readyProbe?.expect ?? 'json.status');
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState(null);
       const submit = () => {
@@ -768,6 +881,12 @@ function assetPreview(item, t) {
         const opts = {};
         if (baseUrl.trim()) opts.baseUrl = baseUrl.trim();
         if (model.trim()) opts.model = model.trim();
+        if (cmd.trim()) {
+          opts.launch = {
+            command: cmd.trim(),
+            readyProbe: { path: probePath.trim() || '/', expect: probeExpect.trim() || 'json.status', timeoutMs: 60_000 },
+          };
+        }
         Promise.resolve(onSubmit({ name: name.trim(), spec: spec.trim(), opts }))
           .then(() => setBusy(false))
           .catch((e) => { setBusy(false); setError(e && e.message ? String(e.message) : String(e)); });
@@ -782,6 +901,16 @@ function assetPreview(item, t) {
             h('input', { type: 'text', style: cfgInputStyle, value: baseUrl, onChange: (e) => setBaseUrl(e.target.value), placeholder: 'http://127.0.0.1:8900', 'data-media-cfg-baseurl': true })),
           h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgModel')),
             h('input', { type: 'text', style: cfgInputStyle, value: model, onChange: (e) => setModel(e.target.value), 'data-media-cfg-model': true }))),
+        // launch（可起停服务）：command 在场 ⇒ managed；缺席 ⇒ external（只连已有端点）。
+        h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgLaunchCmd')),
+          h('input', { type: 'text', style: cfgInputStyle, value: cmd, onChange: (e) => setCmd(e.target.value), placeholder: '/usr/bin/llama-server -m …（留空＝只连已有端点）', 'data-media-cfg-launch-cmd': true })),
+        cmd.trim()
+          ? h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
+            h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgProbePath')),
+              h('input', { type: 'text', style: cfgInputStyle, value: probePath, onChange: (e) => setProbePath(e.target.value), placeholder: '/health', 'data-media-cfg-probe-path': true })),
+            h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgProbeExpect')),
+              h('input', { type: 'text', style: cfgInputStyle, value: probeExpect, onChange: (e) => setProbeExpect(e.target.value), placeholder: 'json.status', 'data-media-cfg-probe-expect': true })))
+          : null,
         h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
           cfgActionBtn(t, tk(t, 'cfgSave'), submit, { busy }),
           cfgActionBtn(t, tk(t, 'cfgCancel'), onCancel),
@@ -1124,9 +1253,12 @@ function assetPreview(item, t) {
 
         // ③ media.review 评审卡 Body（挂进 actionCards 框架；框架在 conversation.chat.turnTail）。
         //    register 返回 disposer，交给 ctx.effect 收口（creation-recommendations 同范式）。
+        //    P1-9（2026-12-08）：loadCaps 经包装注入——ReviewCardBody 在 factory 层
+        //    （apply 外），够不着 apply 闭包里的 fetchList；retry-with-model 选择面
+        //    要的 provider/model 清单走与创作页签同一数据缝（config.capabilities）。
         ctx.effect(() => ctx.actionCards.register({
           action: 'media.review', locale: LOCALE_NS,
-          Body: (props) => h(ReviewCardBody, props),
+          Body: (props) => h(ReviewCardBody, { ...props, loadCaps: () => fetchList('config', { action: 'capabilities' }) }),
         }), 'media-client:review-card');
 
         // ══ M1-11 注册面 ══════════════════════════════════════════════════
