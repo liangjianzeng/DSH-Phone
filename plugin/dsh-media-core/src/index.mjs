@@ -127,6 +127,19 @@ export async function apply(ctx, config = {}) {
       return origin;
     } catch { return null; }
   };
+  // 功能 C（2026-12-07）：受管服务行形状（boot 播种与 GUI saveProvider/removeProvider 唯一之家）。
+  // provider 后端注册成功 ⇒ media_services 表落一行（ServicesPanel 的数据源；controlService
+  // 起停也按 id/provider 对这张表找目标）。诚实纪律：running=null＝未探测＝未知（面板渲染
+  // "未知"，不编数）；lanes 无实测语义 ⇒ null；containment 一律 'unverified'（POSIX 整组
+  // 托管未接线、Windows Job 未实测——与 kernel.mjs controlService 的口径一致，不夸大）。
+  const serviceRow = (name, baseUrl) => ({
+    id: name, provider: name, running: null,
+    endpoint: baseUrl == null ? null : String(baseUrl),
+    lanes: null,
+    observationOnly: (config.observationOnlyServices || []).includes(name),
+    containment: 'unverified',
+    updatedAt: kernel.clock(),
+  });
   const egressGate = new EgressGate({ allowlist: egressAllowlist, requireAllowlist: true, audit: egressAudit });
   const workerChannel = createWorkerChannel({
     home, tempDir: home.temp, noNet: config.noNet === true,
@@ -275,6 +288,8 @@ export async function apply(ctx, config = {}) {
       // 出网放行：GUI 新增 provider 的 baseUrl 必须进 egress allowlist（fail-closed 不放松，
       // 只**增**不删——删 allowlist 条目仍要改文件重启，GUI 不做减法放行）。
       addEgressOrigin(entryOpts.baseUrl);
+      // 功能 C：GUI 登记即时落受管服务表（services 页签免重启可见；controlService 起停同表对目标）。
+      await kernel.seedServices([serviceRow(key, entryOpts.baseUrl)]);
       const t = configEntries();
       if (t) await t.put(`provider:${key}`, { kind: 'provider', name: key, spec: mod, opts: entryOpts, updatedAt: kernel.clock() });
       log('info', `configApi.saveProvider：${key} 已登记并即时注册（${mod}）`);
@@ -285,6 +300,8 @@ export async function apply(ctx, config = {}) {
       const key = String(name ?? '').trim();
       if (!key) throw Object.assign(new Error('BAD_SPEC: removeProvider 需要 name'), { code: 'BAD_SPEC' });
       kernel.unregisterProvider(key);
+      // 功能 C：受管服务行同步摘除（services 页签/controlService 目标表与注册表同进退）。
+      await kernel.store.servicesTable().delete(key);
       const t = configEntries();
       const had = t ? await t.delete(`provider:${key}`) : false;
       log('info', `configApi.removeProvider：${key}（注册表摘除=${!!had || !kernel.providers.has?.(key)}）`);
@@ -762,6 +779,7 @@ export async function apply(ctx, config = {}) {
       }
     }
     if (badModels.length) log('warn', `模型登记有 ${badModels.length} 条形状不合（缺 model 或 sha256 非 sha256:<64hex>）：${badModels.join(', ')}——未登记，generate 会 MODEL_MISSING 拒落`);
+    const svcRows = [];   // 功能 C：注册成功的 provider ⇒ 受管服务行（循环后统一播种）
     for (const entry of providerCfg) {
       const spec = entry?.spec ?? null;
       const opts = { ...(entry?.opts ?? {}) };
@@ -783,9 +801,20 @@ export async function apply(ctx, config = {}) {
         }
         const provider = factory(opts);
         // 域接管的条目带登记名（GUI 命名）；yml 引导路径 name=null ⇒ 用 provider 自带 name。
-        kernel.registerProvider(provider, entry?.name ? { name: entry.name } : undefined);
+        const regName = kernel.registerProvider(provider, entry?.name ? { name: entry.name } : undefined);
+        // 功能 C：注册成功 ⇒ 受管服务表落一行（ServicesPanel 数据源；controlService 同表对目标）。
+        svcRows.push(serviceRow(regName, opts.baseUrl));
       } catch (e) {
         log('warn', `provider ${spec} 加载失败：${e?.message || e}（注册表保持不含它，绝不换后端顶上）`);
+      }
+    }
+    // 功能 C：受管服务播种（尽力而为——失败只记日志不拦启动，services 页签回落空列表）。
+    if (svcRows.length) {
+      try {
+        await kernel.seedServices(svcRows);
+        log('info', `受管服务已播种：${svcRows.map((r) => r.id).join(', ')}（running=未知——未探测不编数）`);
+      } catch (e) {
+        log('warn', `受管服务播种失败：${e?.message || e}`);
       }
     }
     // 白名单加载**跑完之后**再体检：否则异步 import 还没落地就误判成"注册表空"

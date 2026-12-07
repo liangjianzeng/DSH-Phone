@@ -482,7 +482,9 @@ export function createToolSurface(deps = {}) {
       const rows = (await tables.services.entries()).map(([, v]) => v);
       return {
         tool: 'media_service', action, ok: true,
-        services: rows.map((r) => ({ id: r.id ?? r.service, provider: r.provider ?? null, running: !!r.running, endpoint: r.endpoint ?? null, lanes: r.lanes ?? null, observationOnly: !!r.observationOnly, containment: r.containment ?? 'unverified' })),
+        // running 三值（功能 C，2026-12-07）：显式 true/false 原样；null/缺失＝未探测 ⇒ null
+      //（面板渲染"未知"——`!!r.running` 会把"没探测"压成"没在跑"，是编数）。
+      services: rows.map((r) => ({ id: r.id ?? r.service, provider: r.provider ?? null, running: r.running == null ? null : !!r.running, endpoint: r.endpoint ?? null, lanes: r.lanes ?? null, observationOnly: !!r.observationOnly, containment: r.containment ?? 'unverified' })),
       };
     }
     if (action === 'status') {
