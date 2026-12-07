@@ -22,11 +22,13 @@ export const STAT_KINDS = [
   'egress', 'card_shown', 'card_act', 'acl_denied', 'consent', 'publish', 'purge',
 ];
 
-/** §2.2/M0-06 的 19 个 FailureCode（NVML_UNAVAILABLE 是观测态，**不在**此列）。 */
+/** §2.2/M0-06 的 FailureCode 参照副本（唯一之家在 dsh-media-core/src/ledgers/vocab.mjs，判据经 lib/vocab.mjs 取词；
+ *  此处仅参照，NVML_UNAVAILABLE 是观测态，**不在**此列。M3 增 COMPOSE_NO_FFMPEG 2026-12-06，随 vocab 同步）。 */
 export const FAILURE_CODES = [
   'NODE_MISSING', 'MODEL_MISSING', 'RECIPE_DRIFT', 'OOM', 'VRAM_DENIED', 'TIMEOUT', 'AUTH', 'RATE_LIMIT',
   'MANAGER_DENIED', 'MANAGER_DISABLED', 'PROXY_TLS', 'BAD_SPEC', 'DEPENDENCY_MISSING', 'EGRESS_DENIED',
   'NO_CONTROLLER', 'CONSENT_MISSING', 'GHOST_ASSET', 'PUBLISH_BLOCKED', 'QUOTA',
+  'COMPOSE_NO_FFMPEG',
 ];
 
 export const OBSERVATION_STATES = ['NVML_UNAVAILABLE'];

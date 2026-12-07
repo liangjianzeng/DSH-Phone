@@ -21,6 +21,14 @@
             opts:
               baseUrl: 'http://127.0.0.1:8900'   # DGX ACE-Step 原生服务（release_task/query_result/v1/audio）
               model: 'acestep-v15-turbo'        # 与 config.models 登记名对上 ⇒ loader 自动注入 opts.modelSha
+          # 视频（M3）：本机 ComfyUI h3 主路径。video-gen provider 双链（h3/ltx）同实例，loader 单条目只注入
+          # 一个 opts.modelSha（按 opts.model 对表）⇒ 这里接 h3 主路径（MODEL_LABEL 默认引擎）；ltx 引擎的
+          # modelSha 注入 + 许可核定列后续（见 models 段注）。provider capabilityFor 已引擎感知：登记名==本引擎
+          # 标签才落 sha，防拿 h3 权重身份冒充 ltx 产物。
+          - spec: '@local/dsh-media-core/providers/video-gen/provider'
+            opts:
+              baseUrl: 'http://127.0.0.1:8188'   # 本机 ComfyUI（用户授权起；h3/ltx 双链同实例，origin 锁对此地址）
+              model: 'minimax-h3-fl2va-int8'     # h3 主路径登记名；与 config.models 对上 ⇒ loader 注入 opts.modelSha
         # 模型登记（部署面）：persist 闸门④要求 lineage.modelSha 在 media_models 表里（禁拿缓存冒充）。
         # ACE-Step 服务不暴露权重 sha256（/v1/models 只回名字）⇒ 这里登记**实测值**：
         # sha256 = sha256sum 权重文件本体（2026-12-06 实测，4787825604 B）。
@@ -35,6 +43,35 @@
             # 没登记就落 unknown（publish 闸门拒，Q11 设计行为）。
             licenseUsage: 'commercial-ok'
             licenseSource: 'local-file:/mnt/models-ssd/musicgen-server/vendor/ACE-Step-1.5/LICENSE (MIT, verified 2026-12-06)'
+          # 视频 h3 主路径权重（M3）：sha256/bytes 为 2026-12-06 对 ~/ComfyUI/models/diffusion_models/ 本体实测
+          # （sha256sum，20970379616 B，int8_convrot）。来源 local-disk-sha256sum。
+          # 许可**已核官方原文**（2026-12-06，直读 HF 官方仓库 LICENSE，非二手）：MiniMax H3 Community License
+          # Agreement（2026-08-02）。⚠ 三条关键限制，publish 放行≠无约束：
+          #   ① 地域：授权仅限 Applicable Territory＝全球**排除 EU/英国/韩国/美国**（本机在中国，地域内可用）；
+          #   ② 署名：商用产品/服务 UI 须显著标 "MiniMax H3"（⇒ 登记 attribution）；
+          #   ③ 营收门槛：年营收 > $2000 万须另向 MiniMax 取书面授权（api@minimax.io）。
+          # 本文件是**第三方量化派生**（官方 FL2VA transformer 为 13 分片 bf16，本地为单文件 int8_convrot 量化）——
+          # 属许可定义的 Model Derivative，许可仍覆盖，但量化方授权不在本登记范围。
+          - model: 'minimax-h3-fl2va-int8'
+            sha256: 'sha256:e889202c41dafb67b10d67b97f0d8541508036a6090af23425a5c2615d03c47a'
+            bytes: 20970379616
+            source: 'local-disk-sha256sum'
+            licenseUsage: 'attribution'
+            licenseSource: 'https://huggingface.co/MiniMaxAI/MiniMax-H3 (MiniMax H3 Community License Agreement, 2026-08-02; verified 2026-12-06 by lead reading official LICENSE). Caveats: territory excl. EU/UK/KR/US; commercial UI must display "MiniMax H3"; yearly revenue > $20M needs written authorization. Local file is a third-party int8_convrot quantized derivative of the official FL2VA transformer.'
+          # 视频 ltx 副路径权重（M3）：sha256/bytes 同上实测（18721548408 B，NVFP4）。**官方精确文件**——本地
+          # ltx-2.5-22b-distilled-transformer-nvfp4.safetensors 与 Lightricks/LTX-2.5 仓库 diffusion_models/ 同名一致。
+          # 许可**已核官方原文**（2026-12-06，直读 GitHub LICENSE-2_x）：LTX-2.x Community License Agreement
+          # （2026-08-11，2026-11-11 修订）。⚠ 商用门槛：年营收 ≥ $1000 万的 Commercial Entity 任何商用须购付费
+          # Commercial Use Agreement（licensing@ltx.io）；个人/非商用/dev 测试放行（§2.2 Non-Commercial Purpose）。
+          # ⇒ 登记 non-commercial（默认禁商用实体无偿商用；本机 dev/调测用途在放行范围）。
+          # 注：loader 单条目只注入一个 opts.modelSha（现 providers 白名单接的是 h3 主路径）⇒ ltx 的 modelSha
+          # 注入待 providers 增第二条白名单条目（或改 loader 支持多 sha）时生效；许可事实先登记备用。
+          - model: 'ltx-2.5-22b-distilled-nvfp4'
+            sha256: 'sha256:4b94231e734c1950f8f6826cb8bd8715d94be5b3e04f8256ee060c5bc3886c30'
+            bytes: 18721548408
+            source: 'local-disk-sha256sum'
+            licenseUsage: 'non-commercial'
+            licenseSource: 'https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x (LTX-2.x Community License Agreement, 2026-08-11 rev 2026-11-11; verified 2026-12-06 by lead reading official LICENSE). Caveat: Commercial Entities (yearly revenue >= $10M) need a paid Commercial Use Agreement for any commercial use; personal/non-commercial/dev use permitted (Sec 2.2).'
         # fleet 台账里被标 observationOnly 的服务：只读，任何破坏性调用一律 EGRESS_DENIED。
         observationOnlyServices: []
         quota:

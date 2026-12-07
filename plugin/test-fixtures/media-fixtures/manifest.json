@@ -1,0 +1,17 @@
+{
+  "purpose": "M3 视频侧离线判据件：最小合法 mp4（build-plan-m3.md §1 缺口 7 / Day 1 副任务；同时闭合 M0-09 '全目录 grep 无 ftyp/mp4 魔数' 的欠账）",
+  "generatedAt": "2026-12-06T11:13+08:00",
+  "generatedBy": "本机系统 ffmpeg 6.1.1-3ubuntu5+esm15（/usr/bin/ffmpeg），零下载",
+  "command": "ffmpeg -f lavfi -i testsrc2=size=64x64:rate=24:duration=1 -f lavfi -i sine=frequency=440:duration=1 -c:v libx264 -preset veryslow -crf 51 -pix_fmt yuv420p -c:a aac -b:a 8k -movflags +faststart minimal-1s-64x64.mp4",
+  "file": "minimal-1s-64x64.mp4",
+  "bytes": 5446,
+  "sha256": "6388a4fc54138cdd87fa8b91b0d348f8df1b7ee0efc28316c1b3fb38cc26add6",
+  "verified": {
+    "ftypMagicAtOffset4": true,
+    "ffprobeDecodable": true,
+    "streams": ["h264 64x64 video", "aac audio"],
+    "durationS": 1
+  },
+  "discipline": "不复用任何音频/musicbox 产物冒充视频（~/ComfyUI/output/musicbox_h3_fl2va_*.mp4 是真实成片不是最小 fixture，build-plan-m3.md §1 明令别拿它充数）。注意：x264 编码跨版本不保证逐字节确定，重生成后 sha256 可能变——消费方断言只验 ftyp/可解码/时长，不钉 sha256 常量（sha256 在此仅作留档）。",
+  "consumer": "tools/accept/m3_video.mjs --case frames（fixture 合法性 + 抽帧等式断言对着本文件）"
+}

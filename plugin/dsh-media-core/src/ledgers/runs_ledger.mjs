@@ -28,6 +28,64 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 /** 首次落库就必须显式存在的字段（缺一个就是断链／找不回那台机器）。 */
 const REQUIRED_ON_CREATE = ['runId', 'owner', 'sessionId', 'turn', 'provider', 'service', 'endpoint', 'idemKey', 'state', 'dispatch', 'attempt'];
 
+// ── M3-01b 分镜父子链（Day 5–6）：chainRoot/parentRunId 的编排消费者 ──────────────────
+// 拓扑是**星形**（build-plan Day 5–6「三分镜挂一个父作业」）：N 个镜头 run 共享一个 chainRoot，
+// 每个镜头 run 的 parentRunId 指回链首（父作业语义的 runId）。链字段是 §2.6 RunRecord 的可选位
+// （typedef :40），这里只**生产**带链字段的 run 种子，落库仍走 putRun（validateRun/状态机不碰）。
+// 编排靠 tool-loop（§6.1 路 B），本 helper 零 ctx.workflowEngine——它不提交、不出网、不读时钟，
+// 是纯函数：给 shotCount 与一个 runId 源，还一组待落库的种子。nextRunId 注入（便于判据用确定性
+// 假 runId 测），base 是 RunRecord 的其余必填字段（owner/sessionId/... 由 core 落账时补）。
+//
+// shotChainTasks：一次成片拆 N 镜 ⇒ N 个种子。shot 0 是链首（parentRunId=undefined，chainRoot=自身）；
+// shot i>0 的 parentRunId=链首 runId、chainRoot=链首 runId。attempt 全 1（首次）。
+// shotReroll：失败单镜重跑（§2.6「failed→queued 再耗一次配额」+「attempt++/parentRunId 指回原 run」）。
+// 新 run 顶替失败镜的**链上位置**：parentRunId 与 chainRoot 沿用失败镜原值（保持星形位置不变），
+// attempt=失败镜 attempt+1。重跑只产生该镜的新 run，不重跑全片（build-plan Day 5–6 验收）。
+export function shotChainTasks({ shotCount, nextRunId, base = {} } = {}) {
+  if (!Number.isInteger(shotCount) || shotCount < 1 || shotCount > 16) {
+    throw mediaError('BAD_SPEC', `shotCount 必须是 1..16 的整数（收到 ${JSON.stringify(shotCount)}）——镜头链展开不猜数，与 provider compose 同口径`);
+  }
+  if (typeof nextRunId !== 'function') throw mediaError('BAD_SPEC', 'shotChainTasks 需要注入 nextRunId()（runId 由 core 落账时生成，helper 不自己造 id）');
+  const tasks = [];
+  let chainRoot = null;
+  for (let i = 0; i < shotCount; i++) {
+    const runId = nextRunId(i === 0 ? 'shot' : `shot${i}`);
+    if (i === 0) chainRoot = runId;               // 链首：chainRoot=自身 runId
+    tasks.push({
+      ...base,
+      runId,
+      state: 'queued',
+      dispatch: 'queued',
+      attempt: 1,
+      shotIndex: i,
+      shotCount,
+      parentRunId: i === 0 ? undefined : chainRoot,  // shot 0 无父（链首）；shot i>0 指回链首
+      chainRoot,
+    });
+  }
+  return tasks;
+}
+
+export function shotReroll({ failedRun, nextRunId, base = {} } = {}) {
+  if (!isObj(failedRun) || typeof failedRun.runId !== 'string' || !failedRun.chainRoot) {
+    throw mediaError('BAD_SPEC', 'shotReroll 需要失败镜的 run（带 runId 与 chainRoot）——无链根则不知顶替哪个位置');
+  }
+  if (typeof nextRunId !== 'function') throw mediaError('BAD_SPEC', 'shotReroll 需要注入 nextRunId()');
+  const runId = nextRunId(`reroll${failedRun.shotIndex ?? 0}`);
+  return {
+    ...base,
+    runId,
+    state: 'queued',
+    dispatch: 'queued',
+    attempt: (Number.isInteger(failedRun.attempt) ? failedRun.attempt : 1) + 1,  // §2.6 attempt++
+    shotIndex: failedRun.shotIndex ?? 0,
+    shotCount: failedRun.shotCount ?? 1,
+    parentRunId: failedRun.parentRunId,     // 沿用失败镜的父（保持星形位置）
+    chainRoot: failedRun.chainRoot,         // 同一条链
+    rerollOf: failedRun.runId,              // 指回被顶替的原 run（§2.6 parentRunId 指回原 run 的链上语义）
+  };
+}
+
 /**
  * @typedef {object} RunRecord  §2.6 的 RunRecord（字段名与文档逐字对齐）
  * @property {string} runId
@@ -553,6 +611,8 @@ export function createRunsLedger({ domain, stats, clock = () => Date.now(), log 
     acquireLease, releaseLease, markCancelling, cancelRun, markCancelled, commitGeneration, assertCountableForPersist,
     reconcileRuns, archiveOldRuns, nextRunId,
     validateRun, runDrift,
+    // M3-01b 分镜父子链（Day 5–6）：chainRoot/parentRunId 的编排消费者（纯函数，零 workflowEngine）
+    shotChainTasks, shotReroll,
     counters: () => ({ ...counters }),
     telemetryOff,
   };

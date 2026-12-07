@@ -208,6 +208,16 @@ export const FAILURE_CODES = Object.freeze([
    */
   'PEER_FAULT',
   'WORKER_LOST',
+  /**
+   * **compose / 抽帧路径缺 ffmpeg**（M3-03）。出处：design-implementation.md §3 任务表 M3-03
+   * （"缺 ffmpeg → 503 `COMPOSE_NO_FFMPEG`，绝不出占位成片"）+ 主方案 §16 compose 行；lead 批准 2026-12-06。
+   * 为什么不复用 `DEPENDENCY_MISSING`：那个词说的是**我们自己的接线没接上**（模型/节点没装），
+   * 而这里是**成片管线的系统依赖缺件**——X-Theater"28 字节占位冒充成片"事故的回归锁：
+   * 缺 ffmpeg 时产物数必须为 0，错误码必须可机检（`m3_video.mjs --case no-ffmpeg`）。
+   * 使用处：`providers/video-gen/`（compose 能力探测 + 抽帧入口，Lane B 2026-12-06 落地；
+ *  目录原命名 `providers/video/`，因 M0 deps 检查③的媒体目录启发式误报源码目录，同日改名——判据不动，改名避启发式）。
+   */
+  'COMPOSE_NO_FFMPEG',
 ]);
 
 /**

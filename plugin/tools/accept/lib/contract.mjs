@@ -98,6 +98,17 @@ export const CONTRACT = {
     factory: 'createComfyuiProvider',
     methods: ['probe', 'compile', 'submit', 'poll', 'watch', 'cancel', 'artifacts', 'models'],
   },
+  // M3 视频线（lane-b3 2026-12-06 落地）：成员名逐字对齐 dsh-media-core/src/providers/video-gen/provider.mjs。
+  // 与 comfyui 同构的 compile→submit 两段式 + poll/watch/cancel/artifacts；差异两处（都实证过）：
+  //   · `models` 在 video 是**属性**（空对象）不是函数——视频的"模型"语义是配方（listVideoRecipes），
+  //     不是文件枚举，故不入 methods（comfyui 的 models 是函数才入）。
+  //   · 多 `capabilities`/`composeCapability`/`declaredParams` 三个视频特有面；methods 只列契约必须
+  //     校验的 8 个函数面（composeCapability/declaredParams 是 compose/normalizeSpec 用，不进必须面）。
+  // 出网纪律同源：零 fetch/socket，一切请求走注入 ctx.http 过 assertEgressAllowed；三重锁 POST 前跑完。
+  'provider-video': {
+    factory: 'createVideoProvider',
+    methods: ['probe', 'compile', 'submit', 'poll', 'watch', 'cancel', 'artifacts', 'capabilities'],
+  },
   fleet: {
     factory: 'createFleet',
     methods: ['probe', 'register', 'deregister', 'status', 'negotiateManager', 'logs', 'list'],
@@ -138,6 +149,12 @@ export const CANDIDATES = {
   'provider-comfyui': [
     'dsh-media-core/src/providers/comfyui/index.mjs', 'dsh-media-core/src/providers/comfyui.mjs',
     'src/accept/impl/provider-comfyui.mjs',
+  ],
+  'provider-video': [
+    // M3 视频线判据适配器（lane-b3 2026-12-06 落地）：纯再导出 src/providers/video-gen/**，无逻辑无替身。
+    // 与 provider_cloud/comfyui 槽同一手法：落到仓库里即被自动发现，impl 自动变 real。
+    'dsh-media-core/src/accept-impl/video.mjs',
+    'dsh-media-core/src/providers/video-gen/index.mjs',
   ],
   fleet: [
     'dsh-media-core/src/fleet/index.mjs', 'dsh-media-core/src/fleet.mjs', 'src/accept/impl/fleet.mjs',

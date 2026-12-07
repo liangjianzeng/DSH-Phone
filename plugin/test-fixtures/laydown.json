@@ -2,6 +2,14 @@
   "__note": "落盘豁免口径的申报表（读它的代码：tools/accept/lib/laydown.mjs；口径说明：tools/accept/README.md「落盘规则」小节）。artifacts/** 与 spikes/**/runlog/** 能豁免「新文件只准出 tools/accept/fixtures/」的前提是 ①可再生（本表申报再生器）②能自清（跑完不留 temp/）。docs/attest/** 是证据：永久豁免，任何 clean 都不得删。",
   "regenerators": [
     {
+      "pattern": "media-fixtures/minimal-1s-64x64.mp4",
+      "how": "本机 ffmpeg 6.1.1 再生（完整命令见同目录 manifest.json：testsrc2 64x64@24fps 1s + 440Hz sine，libx264 crf51 veryslow + aac 8k + faststart）；x264 跨版本非逐字节确定，再生后 sha256 可能变",
+      "script": null,
+      "evidence": "test-fixtures/media-fixtures/manifest.json",
+      "declaredBy": "lead（2026-12-06 Day 1 裁决；fixture 由 lane-a 生成）",
+      "note": "M3 视频侧离线判据件。消费方（m3_video.mjs --case frames）只验 ftyp 魔数/可解码/时长，不钉 sha256 常量——sha256 在 manifest 里仅作留档。"
+    },
+    {
       "pattern": "artifacts/*.png",
       "how": "同配方重跑 GeekPro ComfyUI 生成（seed/steps/size 记录在证据里，可复现）",
       "script": null,
