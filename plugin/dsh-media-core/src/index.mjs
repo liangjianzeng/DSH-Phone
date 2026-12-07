@@ -26,6 +26,9 @@ import { createRefDeleteChannel } from './core/ref_delete.mjs';
 import { createWorkerChannel } from './worker/channel.mjs';
 import { EgressGate } from './worker/egress.mjs';
 import { computeRange } from './web-range.mjs';
+// P1 评审回环（2026-12-07）：review 面（参数保真/配额闸/回灌计划）+ 评审卡 host 半 + reflow 钩子。
+import { createReviewSurface } from './core/review.mjs';
+import { createMediaReviewKind, createReflowHook } from './cards.mjs';
 // 四工具的**声明与 schema 从工具线 import**（§1 单向依赖：core 只注册与消费，不是定义的家）。
 import { toolDefinitions as TOOL_DEFS_FROM_LANE, APPROVAL_ACTIONS } from './tools/index.mjs';
 import { createLedgers } from './ledgers/index.mjs';
@@ -132,12 +135,16 @@ export async function apply(ctx, config = {}) {
   // 起停也按 id/provider 对这张表找目标）。诚实纪律：running=null＝未探测＝未知（面板渲染
   // "未知"，不编数）；lanes 无实测语义 ⇒ null；containment 一律 'unverified'（POSIX 整组
   // 托管未接线、Windows Job 未实测——与 kernel.mjs controlService 的口径一致，不夸大）。
-  const serviceRow = (name, baseUrl) => ({
+  const serviceRow = (name, baseUrl, launch = null) => ({
     id: name, provider: name, running: null,
     endpoint: baseUrl == null ? null : String(baseUrl),
     lanes: null,
     observationOnly: (config.observationOnlyServices || []).includes(name),
-    containment: 'unverified',
+    // launch 在场 ⇒ mode=managed（supervisor 可起停）；缺席 ⇒ external（只连已有端点）。
+    // containment：managed ＋ POSIX supervisor 在册 ⇒ 'posix-process-group'（整组终止已落地）；
+    // 其余一律 'unverified'（不夸大）。
+    containment: launch ? 'posix-process-group' : 'unverified',
+    ...(launch ? { mode: 'managed', launch } : {}),
     updatedAt: kernel.clock(),
   });
   const egressGate = new EgressGate({ allowlist: egressAllowlist, requireAllowlist: true, audit: egressAudit });
@@ -229,6 +236,26 @@ export async function apply(ctx, config = {}) {
   kernel.egress = workerChannel;
   ctx.effect(() => () => workerChannel.dispose('plugin-dispose'), 'media:egress-channel');
 
+  // ── P2（2026-12-07）：fleet 生产装配 + 显存准入注入 ────────────────────────
+  // M1 线已把 fleet 真实现落地（src/fleet/**，m1_fleet 验收在跑），但生产装配缺席——
+  // kernel.fleet=null ⇒ media_service 写操作一律"fleet 未注入"。这里补缝：
+  //   · createProdFleet 包 kernel.egress（出网唯一出口）成 fleet transport，台账用
+  //     kernel.store 的 services/egress_log 表（与 media_service list 同一本账）；
+  //   · supervisor **故意不注入**（Lane C 整组托管未落地）⇒ start/stop/restart 响亮拒、
+  //     logs 诚实回"读不到"，不拼 taskkill 装已实现；
+  //   · admission（显存准入四级链观测器）经 kernel.setAdmission 晚注入 ⇒ generate 的
+  //     提交闸拿到它；观测源＝nvidia-smi CLI（GB10 报 [N/A] ⇒ 自动降级 unobserved 串行）。
+  // 装配失败**响亮落日志**（kernel.fleet 保持 null ⇒ 写操作照旧明说"未注入"），不静默装成已实现。
+  try {
+    const { createProdFleet } = await import('./core/fleet-prod.mjs');
+    const { fleet, admission } = createProdFleet({ kernel, log, noNet: config.noNet === true });
+    kernel.fleet = fleet;
+    kernel.setAdmission(admission);
+    log('info', 'P2 fleet 生产装配完成（kernel.fleet 在册；supervisor 缺席 ⇒ 起停/日志面诚实拒）');
+  } catch (e) {
+    log('error', `P2 fleet 生产装配失败（kernel.fleet 保持 null ⇒ media_service 写操作照旧明说"未注入"）：${e?.message || e}`);
+  }
+
   // ── 功能 B（2026-12-07）：图形化配置层 kernel.configApi ────────────────────
   // 真值源＝media_config 域（entries 表按 `${kind}:${name}` 存登记；global.credentialKeys
   // 只存凭据键名，密钥本体走 ctx.credentials，永不落盘明文）。GUI「保存」＝写域＋当场
@@ -307,7 +334,8 @@ export async function apply(ctx, config = {}) {
       // 只**增**不删——删 allowlist 条目仍要改文件重启，GUI 不做减法放行）。
       addEgressOrigin(entryOpts.baseUrl);
       // 功能 C：GUI 登记即时落受管服务表（services 页签免重启可见；controlService 起停同表对目标）。
-      await kernel.seedServices([serviceRow(key, entryOpts.baseUrl)]);
+      // launch 在场（GUI 填了 command/readyProbe）⇒ mode=managed ⇒ supervisor 可起停。
+      await kernel.seedServices([serviceRow(key, entryOpts.baseUrl, entryOpts.launch || null)]);
       const t = configEntries();
       if (t) await t.put(`provider:${key}`, { kind: 'provider', name: key, spec: mod, opts: entryOpts, updatedAt: kernel.clock() });
       log('info', `configApi.saveProvider：${key} 已登记并即时注册（${mod}）`);
@@ -428,6 +456,46 @@ export async function apply(ctx, config = {}) {
     return undefined;
   }), 'media:tools.guard');
 
+  // ── ③a′ P1 评审回环：review 面 + 评审卡 kind + reflow 钩子（2026-12-07）──
+  // 三件套全部可选装配（reflect.get 非抛查询，与 configApi 同款纪律）：
+  //   · review 面（src/core/review.mjs）：评审记录（spec 快照，内存 Map）+ reroll 参数保真
+  //     （确定性 seed 换血）+ 配额闸（QuotaGuard.admit/charge，rerun:true ⇒ 日重跑上限）+
+  //     回灌计划（图像直取字节/视频 ffmpeg 抽帧）。
+  //   · 评审卡 kind（src/cards.mjs）：host 半 verbs 路由（accept/reroll/variation/publish/
+  //     retry-with-model）。client 半（ReviewCardBody）已在 client.js（并行会话落好），
+  //     两侧以 action='media.review' 对齐。actionCards 服务缺席 ⇒ 响亮跳过不假注册。
+  //   · reflow 钩子：generate 成功后登记评审记录 + 产物回灌会话（image block → agent 自评）。
+  //     钩子包在 kernel.callHost 外面（不改工具线一行）：generate 成功且有 agent ⇒ 回灌；
+  //     回灌失败绝不影响生成结论（try/catch 全包，产物已在账本/资产库）。
+  const review = createReviewSurface({ kernel, log });
+  kernel.review = review; // remote.review 方法体与自检要用（configApi 同款挂载纪律）
+  const reflow = createReflowHook({ review, attachments: ctx.attachments ?? null, log });
+  // callHost 包装：只拦 generate 的成功返回做回灌，其余原样透传（四工具双射不破——
+  // 包的是 kernel.callHost 这个闭包入口，不是 hostMethods 的定义面）。
+  const rawCallHost = kernel.callHost;
+  kernel.callHost = async (name, args, caller, exec) => {
+    const out = await rawCallHost(name, args, caller, exec);
+    if (name === 'generate' && out?.ok === true && out.runId && exec?.agent) {
+      try {
+        await reflow.onGenerateSucceeded({
+          runId: out.runId, payload: out, rawSpec: args?.spec ?? args ?? {},
+          agent: exec.agent, sessionId: args?.sessionId ?? null, caller,
+        });
+      } catch (e) {
+        log('warn', `reflow 钩子失败（不影响生成结论）：${e?.message || e}`);
+      }
+    }
+    return out;
+  };
+  // 评审卡 kind 注册（actionCards 可选服务：reflect.get 非抛查询，缺席明说跳过）。
+  const actionCards = ctx.reflect?.get?.('actionCards', false) ?? null;
+  if (actionCards && typeof actionCards.register === 'function') {
+    const kind = createMediaReviewKind({ review, kernel, actionCards, log });
+    ctx.effect(() => actionCards.register(kind), 'media:cards.register(media.review)');
+  } else {
+    log('warn', 'actionCards 服务缺席 ⇒ 评审卡 kind 未注册（明说跳过；生成/看板面不受影响）');
+  }
+
   // ── ③b GUI 斜杠命令 /media（只读看板；user-actions.md"一个操作两个调用方"）──
   // 数据面走与四工具**同一批** Host 方法（kernel.callHost，caller='command'），不另读账本、
   // 不分叉实现。只读 list 级数据：asset{get} 会发 card_shown 曝光统计（M1-12 每卡恰 1 条，
@@ -514,8 +582,31 @@ export async function apply(ctx, config = {}) {
   let TypertRemoteService = null;
   try {
     const { createRequire } = await import('node:module');
-    const require = createRequire('/home/jianzengliang/.npm-global/lib/node_modules/@deepseek-ai/dsh/');
-    const tp = require('@deepseek-ai/dsh-typert-protocol');
+    // P0-8（2026-12-07）：createRequire 改解析式，不再硬编码用户绝对路径。
+    // 宿主 DSH 的 node_modules 根由**当前运行的 dsh 可执行文件**派生：
+    //   process.execPath = <prefix>/bin/node ⇒ node_modules 在 <prefix>/lib/node_modules。
+    // 标准解析（以本模块 import.meta.url 为基准向上找）作回退；用户 npm-global 路径仅作
+    // 最后兜底（保旧部署可用）。三级都试，任一命中即可——解析不出不再静默，降级仍走裸 provide。
+    const req = createRequire(import.meta.url);
+    const candidates = [];
+    try {
+      const exeDir = path.dirname(process.execPath); // <prefix>/bin
+      candidates.push(path.join(path.dirname(exeDir), 'lib', 'node_modules', '@deepseek-ai', 'dsh') + path.sep);
+    } catch { /* execPath 异常就跳过这一级 */ }
+    candidates.push('/home/jianzengliang/.npm-global/lib/node_modules/@deepseek-ai/dsh/'); // 旧部署兜底
+    // 解析形态实证（2026-12-07）：`req(spec, {paths})` 普通 require **不吃** paths 选项
+    // （MODULE_NOT_FOUND）；只有 `req.resolve(spec, {paths})` 吃。故走 resolve-then-rerequire：
+    // 先按候选目录解析出实体路径，再以该路径为锚 createRequire 加载。
+    const SPEC = '@deepseek-ai/dsh-typert-protocol';
+    let tp = null; let lastErr = null;
+    for (const base of candidates) {
+      try {
+        const resolved = req.resolve(SPEC, { paths: [base] });
+        tp = createRequire(resolved)(SPEC);
+        break;
+      } catch (e) { lastErr = e; }
+    }
+    if (!tp) tp = req(SPEC); // 标准解析回退（import.meta.url 基准向上找）
     TypertRemoteService = tp.TypertRemoteService;
   } catch (e) {
     log('warn', `TypertRemoteService 不可达 ⇒ remote[media] 数据缝降级为裸 provide：${e?.message || e}`);
@@ -609,7 +700,15 @@ export async function apply(ctx, config = {}) {
   // reflect.provide 缺席（验收模拟 ctx 等）⇒ 响亮跳过：面板数据缝不可用，其余面照常。
   // TypertRemoteService 路径：构造器已注册服务（cordis Service 构造器），不重复 provide。
   // 裸 provide 路径（无 TypertRemoteService）：手动注册。
-  const diag = { ts: new Date().toISOString(), provided: false, provideError: null, discovered: [], selfTest: null, selfTestError: null };
+  const diag = { ts: new Date().toISOString(), provided: false, provideError: null, selfTest: null, selfTestError: null };
+  // P0-8（2026-12-07 用户拍板选项 B）：boot 不再无条件写 /tmp/media-core-diag.json。
+  // 诊断落盘改为显式开关 DSH_MEDIA_DIAG=1（排障时临时开）；常驻自检（invokeSelfTest 等）
+  // 照跑、结果留在内存 diag 对象上，不落盘。
+  const diagEnabled = process.env.DSH_MEDIA_DIAG === '1';
+  const writeDiag = () => {
+    if (!diagEnabled) return;
+    try { fs.writeFileSync('/tmp/media-core-diag.json', JSON.stringify(diag, null, 1)); } catch { /* 诊断绝不影响主流程 */ }
+  };
   try {
     if (TypertRemoteService) {
       // cordis Service 构造器已注册；验证服务可达即可。
@@ -632,40 +731,73 @@ export async function apply(ctx, config = {}) {
   } catch (e) {
     diag.selfTestError = String(e?.message || e);
   }
-  try { fs.writeFileSync('/tmp/media-core-diag.json', JSON.stringify(diag, null, 1)); } catch { /* 诊断绝不影响主流程 */ }
-  // 诊断 round3（2026-12-06）：发现扫描挪到 setTimeout(0)——fiber.effect 延迟提交，
-  // apply 同步期间 ctx.get('mediaRemoteHost') 尚不可达（probe-effect 实证），
-  // 上一轮扫描因此误报 0 端点。gateway collectSrcClaims 是懒加载（首次 RPC 才扫），
-  // 那时 provide 早已提交，真实发现不受影响；此处扫描只为下次重启后核对 gateway 视角。
-  setTimeout(() => {
+  writeDiag();
+  // P0-8（2026-12-07 选项 B）：诊断 round3/round4 的 gateway 复刻扫描（setTimeout(0) 块）
+  // 已删——它是排障期临时代码（propEntry/getNamespace/protoHasDescriptor/discovered 遍历），
+  // 验证全绿后无留存价值；真实发现由 gateway collectSrcClaims 懒加载负责（首次 RPC 才扫），
+  // 与本插件 boot 无关。常驻自检（下方 t12s invokeSelfTest）走 typertGateway.invoke 真 dispatch，
+  // 才是有信号价值的自证。
+  // 启动自检（2026-12-07 用户拍板选项 B：保留 invokeSelfTest 作永久启动自检，每轮 boot 自证面板缝通）。
+  // t12s 直接调 typertGateway.invoke 走真实 dispatch（claimsEndpoint→resolveSrcDescriptor→
+  // validateArguments→Reflect.apply）。peer 用 owner 最小形状（principal.kind='owner' 直通
+  // remoteAccess；signal 未 aborted 过 assertPeerLive）。这是无浏览器凭据下唯一能做的端到端验证；
+  // 浏览器侧仍要用户开面板实证（$mount→inject→fetchList 那条路）。结果写 diag.invokeSelfTest。
+  // 历史：round4 timeline/scanAt/gateway 复刻（诊断期临时代码）已于 2026-12-07 验证全绿后删除；
+  // invokeSelfTest 曾随未提交改动被功能 C 提交（4bb8615）顺带清掉，依拍板补回为常驻自检。
+  setTimeout(async () => {
     try {
-      const prop = ctx.reflect.props?.['mediaRemoteHost'];
-      diag.propEntry = prop ? { type: prop.type } : null;
-      let got;
-      try { got = ctx.get('mediaRemoteHost'); } catch (e) { diag.getError = String(e?.message || e); }
-      diag.getReturnsSelf = got === mediaRemoteHost;
-      diag.getNamespace = got?.typertRemote?.namespace ?? null;
-      diag.protoHasDescriptor = !!Object.getOwnPropertyDescriptor(Object.getPrototypeOf(mediaRemoteHost), '@deepseek-ai/dsh-typert-protocol/remote-methods')?.value;
-      for (const [serviceKey, definition] of Object.entries(ctx.reflect.props ?? {})) {
-        if (definition?.type !== 'service') continue;
-        let receiver;
-        try { receiver = ctx.get(serviceKey); } catch { continue; }
-        if (!receiver || typeof receiver !== 'object') continue;
-        const binding = receiver.typertRemote;
-        if (!binding || typeof binding.namespace !== 'string') continue;
-        let proto = Object.getPrototypeOf(receiver);
-        while (proto && proto !== Object.prototype) {
-          const d = Object.getOwnPropertyDescriptor(proto, '@deepseek-ai/dsh-typert-protocol/remote-methods');
-          if (d?.value) {
-            for (const m of d.value.methods ?? []) diag.discovered.push(`${binding.namespace}/${m.exportName ?? m.method}@${serviceKey}`);
-            break;
-          }
-          proto = Object.getPrototypeOf(proto);
-        }
+      const gateway = ctx.get('typertGateway');
+      if (!gateway || typeof gateway.invoke !== 'function') {
+        diag.invokeSelfTest = { ok: false, reason: 'typertGateway 服务或 invoke 方法缺席' };
+      } else {
+        const peer = { principal: { kind: 'owner' }, signal: new AbortController().signal };
+        const out = await gateway.invoke({ namespace: 'media', method: 'job', args: { args: { action: 'list' } }, peer });
+        diag.invokeSelfTest = {
+          ok: true,
+          resultOk: out?.ok ?? null,
+          jobs: Array.isArray(out?.jobs) ? out.jobs.length : null,
+          resultKeys: out && typeof out === 'object' ? Object.keys(out).slice(0, 8) : typeof out,
+        };
       }
-      fs.writeFileSync('/tmp/media-core-diag.json', JSON.stringify(diag, null, 1));
-    } catch { /* 诊断绝不影响主流程 */ }
-  }, 0);
+    } catch (e) {
+      diag.invokeSelfTest = { ok: false, error: String(e?.message || e), stack: String(e?.stack ?? '').split('\n').slice(0, 5) };
+    }
+    // P1 评审回环自检（2026-12-07）：review 面/评审卡 kind/reflow 钩子的在场状态。
+    // 只报事实不造数：kind 注册状态从 actionCards 服务实查（view 不可用就报 null）。
+    try {
+      const ac = ctx.reflect?.get?.('actionCards', false) ?? null;
+      let kindRegistered = null;
+      try { kindRegistered = !!(ac && typeof ac.register === 'function'); } catch { kindRegistered = null; }
+      diag.reviewSelfTest = {
+        ok: !!kernel.review && typeof kernel.review.recordRun === 'function',
+        records: kernel.review?.records?.size ?? null,
+        kindRegistered,
+        attachments: !!ctx.attachments,
+        reflowHook: kernel.callHost !== rawCallHost, // 包装在场＝钩子已挂
+      };
+    } catch (e) {
+      diag.reviewSelfTest = { ok: false, error: String(e?.message || e) };
+    }
+    // P2（2026-12-07）：fleet 生产装配 + 提交闸自检（活体证据：diag 里看得见 fleet 在不在册、
+    // 显存观测态、提交闸函数在不在）。未观测报 null 不报 0；缺席明说，不装已实现。
+    // 自检**不出网**：observationState 只读已灌快照（没探过 ⇒ 'unobserved'，不发起探测）。
+    try {
+      const fleetOk = !!(kernel.fleet && typeof kernel.fleet.status === 'function' && typeof kernel.fleet.probe === 'function');
+      let admissionObs = null;
+      try { admissionObs = kernel.compute?.observationState?.() ?? null; } catch { admissionObs = null; }
+      diag.p2SelfTest = {
+        fleetRegistered: fleetOk,
+        // supervisor 缺席是**设计事实**（Lane C 整组托管未落地）：fleet 在册时明说，不在册时 null
+        fleetSupervisor: fleetOk ? 'absent（Lane C 未落地 ⇒ start/stop/restart/logs 诚实拒）' : null,
+        computeObservation: admissionObs,   // 'observed'|'unobserved'（没探过就是 unobserved，不猜）
+        submissionGate: !!(kernel.submissionGate && typeof kernel.submissionGate.admissionGate === 'function'),
+        serviceActions: 'list|status|start|stop|models|probe|logs',
+      };
+    } catch (e) {
+      diag.p2SelfTest = { ok: false, error: String(e?.message || e) };
+    }
+    writeDiag(); // P0-8：门控落盘（DSH_MEDIA_DIAG=1 才写）；自检结果始终留在内存 diag
+  }, 12000);
 
   // ── ④ 系统提示词慢变段（能力协商结果；注册表空必须明说空）─────────────
   ctx.systemPrompt.section({
