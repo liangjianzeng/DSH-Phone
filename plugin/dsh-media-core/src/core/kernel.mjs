@@ -347,6 +347,20 @@ export function createMediaKernel(opts = {}) {
       lines.push(`- 显存准入：${dev.admission}${dev.admission === 'observed' ? `（${dev.mode}，free=${dev.vramFreeMiB}MiB）` : '（退化串行，不猜数）'}`);
       return lines.join('\n');
     },
+    /**
+     * 结构化能力清单（功能 B+，2026-12-07）：注册表是能力真值源——GUI 创作页
+     * 的 kind/provider 下拉从这里派生，不再在客户端写死类型清单。GUI 保存
+     * provider 后当场重注册 ⇒ 这里立即反映，免重启。
+     */
+    providerCapabilities() {
+      const out = [];
+      for (const [name, h] of registry) {
+        for (const c of safeCaps(h.provider)) {
+          out.push({ provider: name, kind: c.kind ?? null, model: c.model ?? null, modes: Array.isArray(c.modes) ? c.modes : [] });
+        }
+      }
+      return out;
+    },
     // **同一个函数引用**（不是复制品）：判据/宿主读到的四工具声明就是工具线那份；
     // 谁再抄一份定义，下面的同一性守卫会在 import 期判红 `duplicate_tools_definition`。
     tools: TOOL_SURFACE.toolDefinitions,

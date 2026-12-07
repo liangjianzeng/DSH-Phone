@@ -104,7 +104,12 @@ window.__ModuleLoader__.load({
         createTitle: 'Create', createKind: 'Kind', createPrompt: 'Prompt', createNegative: 'Negative',
         createVariants: 'Variants', createQuality: 'Quality', createSubmit: 'Generate',
         createSubmitting: 'Sending to session…', createSent: 'Request sent to this conversation — confirm the approval card to run.',
+        createSentCreated: 'Recent conversations are busy — request sent to a new media session. Confirm the approval card there to run.',
         createSendFailed: 'Send failed', createNoSession: 'No active session — open a conversation first.',
+        // 2026-12-07：注册表驱动的类型/后端选择
+        createProvider: 'Provider', createAuto: 'Auto (pick by kind)',
+        createNoCaps: 'No provider registered yet — add one under Settings → Providers. Kinds shown are fallback candidates only.',
+        createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
         createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation.',
         settingsTitle: 'Media', providersSection: 'Providers', fleetSection: 'Fleet', quotaSection: 'Quota',
         refresh: 'Refresh', noData: 'No data yet (data source not connected)', emptyList: 'Empty list',
@@ -136,7 +141,12 @@ window.__ModuleLoader__.load({
         createTitle: '创作', createKind: '类型', createPrompt: '提示词', createNegative: '负面提示',
         createVariants: '变体数', createQuality: '质量', createSubmit: '生成',
         createSubmitting: '正在发送到会话…', createSent: '请求已送入本会话——在确认卡上点确认即开始生成。',
+        createSentCreated: '近期会话都被占用——请求已送入新建的创作会话，去该会话点确认卡即开始生成。',
         createSendFailed: '发送失败', createNoSession: '没有活跃会话——请先打开一个对话。',
+        // 2026-12-07：注册表驱动的类型/后端选择
+        createProvider: 'Provider', createAuto: '自动（按类型选）',
+        createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加；当前类型仅为兜底候选。',
+        createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
         createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。',
         settingsTitle: '多媒体', providersSection: 'Provider 凭据', fleetSection: 'Fleet', quotaSection: '配额',
         refresh: '刷新', noData: '暂无数据（数据源未接入）', emptyList: '空列表',
@@ -471,19 +481,49 @@ function assetPreview(item, t) {
     // agent → agent 调 media_generate → 确认票（出网/费用）→ 生成。
     // 确认票机制原样保留（合规底线，不绕过）。
     // 字段与 src/tools/definitions.mjs SPEC_SCHEMA 对齐。
-    const CREATE_KINDS = ['image', 'music', 'video', 'voice', 'train'];
+    // 类型清单不再写死（2026-12-07）：kind/provider 下拉从注册表能力实况派生
+    // （config capabilities 动作 → kernel.providerCapabilities()）。CREATE_KINDS
+    // 只在能力查询句柄缺席/失败时作兜底候选（MediaKind 契约词表），且面板会
+    // 如实标注"能力未接通"——注册表可达时它是唯一真值源，GUI 保存 provider 即时生效。
+    const CREATE_KINDS_FALLBACK = ['image', 'music', 'video', 'voice', 'train'];
     const CREATE_QUALITIES = ['draft', 'standard', 'high'];
 
     function CreatePanel(props) {
       const t = props && props.t;
       const send = props && typeof props.send === 'function' ? props.send : null;
+      const loadCaps = props && typeof props.loadCaps === 'function' ? props.loadCaps : null;
       const [kind, setKind] = useState('image');
+      const [provider, setProvider] = useState(''); // '' = 自动（按 kind 选注册 provider）
+      const [caps, setCaps] = useState(null); // null=未接通 | {capabilities,kinds,providers}
+      const [capsError, setCapsError] = useState(null);
       const [prompt, setPrompt] = useState('');
       const [negative, setNegative] = useState('');
       const [variants, setVariants] = useState(1);
       const [quality, setQuality] = useState('standard');
       const [status, setStatus] = useState(null); // null | 'sending' | 'sent' | 'error'
+      const [sentCreated, setSentCreated] = useState(false); // sent 是否落入新建的创作会话
       const [error, setError] = useState(null);
+
+      // 挂载即拉能力清单；kind 若不在实况清单里 ⇒ 归到首个可用 kind（不猜、不编）。
+      useEffect(() => {
+        if (!loadCaps) return;
+        Promise.resolve(loadCaps())
+          .then((out) => {
+            setCaps(out && typeof out === 'object' ? out : null);
+            setCapsError(null);
+            const ks = out && Array.isArray(out.kinds) ? out.kinds : [];
+            if (ks.length) setKind((prev) => (ks.includes(prev) ? prev : ks[0]));
+          })
+          .catch((e) => {
+            setCapsError(e && e.message ? String(e.message) : String(e));
+            console.warn('[media-panel] 能力清单获取失败:', e);
+          });
+      }, [loadCaps]);
+
+      const capList = caps && Array.isArray(caps.capabilities) ? caps.capabilities : [];
+      const kindOptions = caps && Array.isArray(caps.kinds) && caps.kinds.length ? caps.kinds : CREATE_KINDS_FALLBACK;
+      const providerOptions = [...new Set(capList.filter((c) => !kind || c.kind === kind).map((c) => c.provider))];
+      const effectiveProvider = providerOptions.includes(provider) ? provider : '';
 
       const fieldStyle = { display: 'flex', flexDirection: 'column', gap: 4 };
       const labelStyle = { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' };
@@ -493,6 +533,9 @@ function assetPreview(item, t) {
 
       const buildSpec = () => {
         const spec = { kind, prompt: prompt.trim() };
+        // 显式点名 provider 时随 spec 下发（pickProvider 支持 spec.provider；
+        // 留空＝按 kind 从注册表选，不写死后端）。
+        if (effectiveProvider) spec.provider = effectiveProvider;
         if (negative.trim()) spec.negative = negative.trim();
         const render = {};
         const v = parseInt(variants, 10);
@@ -516,8 +559,11 @@ function assetPreview(item, t) {
         setStatus('sending');
         setError(null);
         const text = buildInstruction();
-        Promise.resolve(send(text))
-          .then(() => { setStatus('sent'); })
+        // send 可能同步抛（主区域惰性解析失败 ⇒ 如实原因上屏），先入 promise 链再调。
+        // 主区域 send 返回 {sessionId, created}（近期会话全被占 ⇒ 新建专属会话）
+        // ⇒ sent 提示如实区分"本会话"与"新创作会话"。
+        Promise.resolve().then(() => send(text))
+          .then((r) => { setSentCreated(!!(r && r.created)); setStatus('sent'); })
           .catch((e) => {
             const reason = e && e.message ? String(e.message) : String(e);
             console.warn('[media-panel] 创作发送失败:', e);
@@ -529,11 +575,25 @@ function assetPreview(item, t) {
       return h('div', { style: PS.root, 'data-media-panel': 'create' },
         h('div', { style: PS.head }, h('span', { style: PS.title }, tk(t, 'createTitle'))),
         h('div', { style: PS.meta }, tk(t, 'createHint')),
-        // 类型
+        // 类型（注册表驱动：kinds 来自已注册 provider 的能力实况）
         h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createKind')),
           h('select', { style: selectStyle, value: kind, onChange: (e) => setKind(e.target.value), 'data-media-create-kind': true },
-            CREATE_KINDS.map((k) => h('option', { key: k, value: k }, k)))),
+            kindOptions.map((k) => h('option', { key: k, value: k }, k)))),
+        // Provider（按 kind 过滤；'' = 自动按 kind 选，不写死后端）
+        h('div', { style: fieldStyle },
+          h('label', { style: labelStyle }, tk(t, 'createProvider')),
+          h('select', { style: selectStyle, value: effectiveProvider, onChange: (e) => setProvider(e.target.value), 'data-media-create-provider': true },
+            h('option', { value: '' }, tk(t, 'createAuto')),
+            providerOptions.map((p) => h('option', { key: p, value: p }, p)))),
+        // 能力接通状态：未接通/空注册表如实说，不装样子。
+        capsError
+          ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' }, 'data-media-create-caps-error': true }, `${tk(t, 'createCapsFailed')}: ${capsError}`)
+          : caps && kindOptions.length && !caps.kinds.length
+            ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' }, 'data-media-create-caps-empty': true }, tk(t, 'createNoCaps'))
+            : !loadCaps
+              ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' }, 'data-media-create-caps-offline': true }, tk(t, 'createCapsOffline'))
+              : null,
         // Prompt
         h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createPrompt')),
@@ -558,7 +618,7 @@ function assetPreview(item, t) {
             disabled: status === 'sending',
             onClick: handleSubmit, 'data-media-create-submit': true,
           }, status === 'sending' ? tk(t, 'createSubmitting') : tk(t, 'createSubmit')),
-          status === 'sent' ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, tk(t, 'createSent')) : null,
+          status === 'sent' ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, tk(t, sentCreated ? 'createSentCreated' : 'createSent')) : null,
           status === 'error' && error ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, `${tk(t, 'createSendFailed')}: ${error}`) : null));
     }
 
@@ -983,7 +1043,10 @@ function assetPreview(item, t) {
           : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, alignItems: 'start' } },
             sections.map((s) => h('div', { key: `${s.panel}:${nonce}`, style: { border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-1)', minWidth: 0 } },
               // load 必传：MediaTabBody 靠 props.load 取数（旧版漏传 ⇒ 左栏媒体页永不取数）。
-              h(MediaTabBody, { panel: s.panel, data: s.data, load: s.load, refresh: s.refresh, t })))));
+              // loadCaps/send 同必传（2026-12-07）：旧版显式挑 props 把创作页签的
+              // 能力清单句柄与会话 send 句柄丢掉 ⇒ 主区域创作"能力数据缝未接通"、
+              // 提交必报"无活跃会话"。句柄原样透传，缺席由组件如实降级。
+              h(MediaTabBody, { panel: s.panel, data: s.data, load: s.load, loadCaps: s.loadCaps, send: s.send, refresh: s.refresh, t })))));
     }
 
     // ── 注册面 ────────────────────────────────────────────────────────────
@@ -1114,7 +1177,9 @@ function assetPreview(item, t) {
         // 取会话作用域的 conversation 服务（QueueDock/forge 同范式），喂指令文本。
         // sessionId 缺席（Node 判据/无会话）⇒ send=null，表单显示"无活跃会话"。
         function panelInject(panel, sessionId) {
-          const base = { panel, load: makeLoader(panel) };
+          // 能力清单句柄（创作页签真值源）：kind/provider 下拉从注册表派生，
+          // 客户端不写死类型清单（2026-12-07 去写死）。
+          const base = { panel, load: makeLoader(panel), loadCaps: () => fetchList('config', { action: 'capabilities' }) };
           if (panel !== TAB_CREATE) return base;
           // 创作页签：解析当前会话的 conversation 服务，提供 send 句柄。
           const sessions = safeGet(ctx, 'sessions');
@@ -1135,36 +1200,77 @@ function assetPreview(item, t) {
 
         // P1（2026-12-07）：主区域创作页签的 send 句柄——主区域是 root-scoped 无
         // sessionId，故从 sessions.list 解析最近活跃会话（非 blank、updatedAt 最大），
-        // 用该 sessionId 走与右栏页签同一条 conversation.send 通道。无活跃会话 ⇒
-        // send=null，表单显示"无活跃会话"。
+        // 用该 sessionId 走与右栏页签同一条 conversation.send 通道。
+        // 2026-12-07 修正（实证冷启动 list 快照为空）：基线拉取是异步的，注入期
+        // 读快照必空——改为①注入期主动 refresh() 预热基线（幂等，复用 in-flight），
+        // ②send 惰性解析（点击生成时才读快照；仍无会话 ⇒ 抛如实原因，表单上屏，
+        // 不装"已发送"）。sessions 服务整体缺席才 send=null。
         function panelInjectCreate() {
-          const base = { panel: TAB_CREATE, load: makeLoader(TAB_CREATE) };
+          const base = { panel: TAB_CREATE, load: makeLoader(TAB_CREATE), loadCaps: () => fetchList('config', { action: 'capabilities' }) };
           const sessions = safeGet(ctx, 'sessions');
           if (!sessions || typeof sessions.scope !== 'function' || !sessions.list) {
+            console.warn('[media-panel] 主区域创作：sessions 服务缺席 ⇒ send=null');
             return { ...base, send: null };
           }
-          // 从 sessions.list 快照解析最近活跃会话。
-          let activeId = null;
-          try {
-            const snap = sessions.list.getSnapshot();
-            const items = snap && Array.isArray(snap.items) ? snap.items : [];
-            // 过滤 blank（空会话），按 updatedAt 降序取最近活跃的。
-            const candidates = items.filter((s) => !s.blank && s.sessionId);
-            if (candidates.length > 0) {
-              candidates.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-              activeId = candidates[0].sessionId;
+          // 预热会话基线（SessionsService.refresh()；幂等、复用 in-flight；缺席不硬求，
+          // send 时再读快照）。
+          try { if (typeof sessions.refresh === 'function') Promise.resolve(sessions.refresh()).catch(() => { /* 预热失败不挡惰性解析 */ }); } catch { /* 同上 */ }
+          // 惰性解析最近活跃会话。快照形状实证（dsh-api-session-controller
+          // SessionListState）：{ids, byId, phase}——**没有 items 字段**；行在
+          // byId[id]（SessionSummary：id/blank/updatedAt），只有 ids 表达 Host
+          // 列表成员资格（byId 还含 subagent 兜底行）。候选＝ids 成员中非 blank、
+          // updatedAt 降序（最近的先来）。
+          const resolveCandidates = () => {
+            try {
+              const snap = sessions.list.getSnapshot();
+              const ids = snap && Array.isArray(snap.ids) ? snap.ids : [];
+              const byId = snap && snap.byId ? snap.byId : null;
+              if (!byId) return [];
+              const rows = ids.map((id) => byId[id]).filter((r) => r && !r.blank && r.id);
+              rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+              return rows;
+            } catch { return []; }
+          };
+          // 向单个会话发送：借作用域（缺席则 retainAgentScope 同步保留，send
+          // 落定后 release，不留悬挂引用）→ conversation.send。
+          const sendToOne = (row, text) => {
+            let actx = sessions.scope(row.id);
+            let ref = null;
+            if (!actx && typeof sessions.retainAgentScope === 'function') {
+              try { ref = sessions.retainAgentScope(row.id); actx = sessions.scope(row.id); } catch { ref = null; }
             }
-          } catch { /* 快照不可用 ⇒ send=null */ }
-          if (!activeId) return { ...base, send: null };
-          // 用 activeId 走与右栏页签同一条 conversation.send 通道。
-          const actx = sessions.scope(activeId);
-          if (!actx) return { ...base, send: null };
-          let conversation = null;
-          try { conversation = actx.get('conversation'); } catch { conversation = null; }
-          if (!conversation || typeof conversation.send !== 'function') {
-            return { ...base, send: null };
-          }
-          return { ...base, send: (text) => conversation.send(text) };
+            if (!actx) throw new Error(`会话 ${row.id} 作用域不可达`);
+            let conversation = null;
+            try { conversation = actx.get('conversation'); } catch { conversation = null; }
+            if (!conversation || typeof conversation.send !== 'function') throw new Error('会话服务缺席——无法发送');
+            const p = Promise.resolve(conversation.send(text));
+            if (ref) p.catch(() => { /* release 路径不让错吞发送错 */ }).then(() => { try { ref.release(); } catch { /* 已释放 */ } });
+            return p;
+          };
+          // 候选逐个试（2026-12-07 实证：最近会话常被另一浏览器开着，宿主拒
+          // "writer-held"——按 updatedAt 顺序落到下一个可用会话；全部被占 ⇒
+          // 汇总原因上屏，不装"已发送"）。
+          const send = async (text) => {
+            const candidates = resolveCandidates();
+            let lastErr = null;
+            // writer-held 是**异步**拒绝（宿主在写句柄检查后才抛）⇒ 逐个 await。
+            for (const row of candidates.slice(0, 5)) {
+              try { await sendToOne(row, text); return { sessionId: row.id, created: false }; } catch (e) { lastErr = e; }
+            }
+            // 全被占（宿主单写者：别处开着的会话写不进，SessionAlreadyOwnedError）
+            // ⇒ 建专属新会话承载创作指令（2026-12-07 实证）。建会话也失败 ⇒
+            // 汇总如实原因上屏，不装"已发送"。
+            if (typeof sessions.create !== 'function') {
+              throw lastErr || new Error('没有可用会话，且 sessions.create 缺席');
+            }
+            let createdId = null;
+            try { createdId = await sessions.create(); } catch (e) {
+              throw new Error(`近期会话均被其它窗口占用（${String((lastErr && lastErr.message) || lastErr || '未知')}），新建会话亦失败：${String((e && e.message) || e)}`);
+            }
+            await sendToOne({ id: createdId }, text);
+            return { sessionId: createdId, created: true };
+          };
+          return { ...base, send };
         }
 
         // ④ 右栏页签：tab type 定义（ctx.sidebarRightTabs.register）+

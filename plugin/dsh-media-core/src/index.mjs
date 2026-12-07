@@ -264,6 +264,18 @@ export async function apply(ctx, config = {}) {
       return { providers, models, credentials: creds, registeredProviders: registered, domainBacked: !!t };
     },
     /**
+     * 已注册能力清单（GUI 创作页签真值源，2026-12-07）：kind/provider 下拉从
+     * 注册表派生，客户端不再写死类型清单；provider 保存/摘除即时反映（免重启）。
+     */
+    async capabilities() {
+      const caps = kernel.providerCapabilities();
+      return {
+        capabilities: caps,
+        kinds: [...new Set(caps.map((c) => c.kind).filter(Boolean))],
+        providers: [...new Set(caps.map((c) => c.provider))],
+      };
+    },
+    /**
      * 保存 provider 登记：写域＋当场 import()+registerProvider（免重启）。
      * 形状不合响亮拒（BAD_SPEC）；import/工厂失败如实报 error，域里**不落**半条登记
      * （先判后动：注册成功才写域，与 persist/publish 闸门同一纪律）。
@@ -524,6 +536,7 @@ export async function apply(ctx, config = {}) {
       const { action, ...rest } = args ?? {};
       switch (action) {
         case 'list': return api.list();
+        case 'capabilities': return api.capabilities();
         case 'saveProvider': return api.saveProvider(rest);
         case 'removeProvider': return api.removeProvider(rest);
         case 'saveModel': return api.saveModel(rest);
