@@ -37,7 +37,32 @@ import { recipeSha16, structureSha16Of, pyfloat, pyJsonStringify, isPyfloat } fr
 import { assertRecipeLock, graphOf } from '../comfyui/recipe.mjs';
 import { parseHistory, classifyFailure, normalizeJob, deriveTiming, outputOnlyNodeIds, errorText } from '../comfyui/observation.mjs';
 import { assertEgressAllowed } from '../comfyui/egress-policy.mjs';
-import { snapResolution, h3FramesDown, ltxLengthDown, framesForDuration } from './grid.mjs';
+import { snapResolution, h3FramesDown, ltxLengthDown, framesForDuration, deriveAspectDims } from './grid.mjs';
+
+/**
+ * i2v 首帧原图比例派生（2026-12-08 用户裁决）：width/height 未给且有 ref ⇒ 按参考图
+ * manifest 实测 dims 保比例派生（deriveAspectDims）。
+ * @param {object} spec                      含 refAssets/providerParams 的 spec（不原地改，返回新对象）
+ * @param {(assetId:string)=>Promise<object|null>} readManifest  资产库 manifest 读取器
+ * @returns {Promise<{spec:object, derived?:{width:number,height:number,srcW:number,srcH:number}}|null>}
+ *          null ⇒ 无需派生（width/height 已显式给）；ref 不在库/实测 dims 缺 ⇒ 响亮拒（不编数）
+ */
+export async function resolveAspectDims(spec, readManifest) {
+  const pp = spec?.providerParams;
+  const refs = Array.isArray(spec?.refAssets) ? spec.refAssets : [];
+  if (!pp || !refs.length) return null;
+  if (pp.width != null || pp.height != null) return null; // 显式给过 ⇒ 尊重用户，不派生
+  const refId = refs[0]?.assetId;
+  if (typeof readManifest !== 'function') throw perrVideo('DEPENDENCY_MISSING', 'resolveAspectDims 需要 readManifest（资产库 manifest 读取器）⇒ 拒派生');
+  const m = await readManifest(refId);
+  const rec = m?.record ?? m;
+  if (!rec || !Number.isFinite(rec.width) || !Number.isFinite(rec.height) || rec.width <= 0 || rec.height <= 0) {
+    throw perrVideo('BAD_SPEC', `i2v 参考图 ${refId || '(空)'} 不在资产库或无实测 dims ⇒ 显式给 providerParams.width/height，或先回填参考图实测；不编数`);
+  }
+  const d = deriveAspectDims(rec.width, rec.height);
+  if (!d) throw perrVideo('BAD_SPEC', `参考图 dims ${rec.width}×${rec.height} 派生失败 ⇒ 不编数`);
+  return { spec: { ...spec, providerParams: { ...pp, width: d.width, height: d.height } }, derived: { width: d.width, height: d.height, srcW: rec.width, srcH: rec.height } };
+}
 
 export const PROVIDER_NAME = 'video';
 /** 两条链的模型标识（能力矩阵里分开列；配方选型见 video-gen/recipe.mjs）。 */

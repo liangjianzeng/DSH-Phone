@@ -52,7 +52,8 @@ import { saveImages, detectImageMediaType, assertImageBlockRef, IMAGE_MEDIA_TYPE
 // no-ffmpeg 案的 composeProbe 三态需直接构造带 opts.ffmpeg.path 的 provider（composeProbe 读构造时 opts，非 ctx 参数）。
 import { createVideoProvider } from '../../dsh-media-core/src/providers/video-gen/provider.mjs';
 // Day 11 吸附表（grid.mjs 是 provider compile 真实调用的向下吸附模块：帧格 17/5、宽高步长 32、h3 adapt_canvas 768×1344）。
-import { snapResolution, h3FramesDown, ltxLengthDown, framesForDuration, DIM_GRID, H3_FRAME_GRID, H3_ADAPT_CANVAS } from '../../dsh-media-core/src/providers/video-gen/grid.mjs';
+import { snapResolution, h3FramesDown, ltxLengthDown, framesForDuration, DIM_GRID, H3_FRAME_GRID, H3_ADAPT_CANVAS, deriveAspectDims } from '../../dsh-media-core/src/providers/video-gen/grid.mjs';
+import { resolveAspectDims } from '../../dsh-media-core/src/providers/video-gen/provider.mjs';
 
 const CASES = ['contract', 'shots', 'frames', 'no-ffmpeg', 'pixel-cap-snap', 'compose', 'video-publish-gate', 'mv'];
 const ATTEST_M3 = 'm3-feasibility-2026-12-06.json';
@@ -473,7 +474,26 @@ async function casePixelCapSnap(h, ctx) {
     match(String(r.vramNote), /未观测|unobserved|null/i, 'vramNote 应如实记显存未观测（h3 峰值不可剥离）');
     noMatch(String(r.vramNote), /peakMiB\s*[:=]\s*\d|\d+\s*MiB|7807|37\s*G/i, 'vramNote 不许写显存数（不拿注释值冒充实测）');
     eq(DIM_GRID.h3.step, 32, 'h3 宽高网格步长 32');
-    return { detail: `adapt_canvas 768×1344/round-32（Day 0 attest）；832×480→${r.snapped.width}×${r.snapped.height}（/api/jobs 1312×768 印证）；显存 unobserved 不产数` };
+    // 2026-12-08 用户裁决：i2v 首帧跟随原图分辨率比例。
+    const ad = deriveAspectDims(1280, 2849);
+    eq(ad.width, 512, '1280×2849 保比例派生宽应 512（32 网格）');
+    eq(ad.height, 1152, '1280×2849 保比例派生高应 1152（长边 ≤1152、32 网格）');
+    eq(ad.width % 32, 0, '派生宽落 32 网格');
+    eq(ad.height % 32, 0, '派生高落 32 网格');
+    eq(deriveAspectDims(0, 5), null, '非法 dims 回 null（调用方响亮拒，不编数）');
+    return { detail: `adapt_canvas 768×1344/round-32（Day 0 attest）；832×480→${r.snapped.width}×${r.snapped.height}（/api/jobs 1312×768 印证）；显存 unobserved 不产数；原图比例派生 1280×2849⇒512×1152` };
+  });
+  await h.test('resolveAspectDims：有 ref 无显式 dims ⇒ 派生；显式给过 ⇒ 不派生；ref 缺实测 ⇒ 响亮拒', async () => {
+    const mkSpec = (pp) => ({ refAssets: [{ assetId: 'sha256:' + 'a'.repeat(64) }], providerParams: pp });
+    const readerOk = async (id) => ({ width: 1280, height: 2849 });
+    const r1 = await resolveAspectDims(mkSpec({ fps: 24 }), readerOk);
+    eq(r1.derived.width, 512, '派生宽 512');
+    eq(r1.derived.height, 1152, '派生高 1152');
+    eq(r1.spec.providerParams.width, 512, '派生值写进 providerParams.width');
+    const r2 = await resolveAspectDims(mkSpec({ width: 832, height: 480 }), readerOk);
+    eq(r2, null, '显式给过 width/height ⇒ 不派生（尊重用户）');
+    await throwsCodeAsync(() => resolveAspectDims(mkSpec({}), async () => ({ width: null, height: null })), 'BAD_SPEC', 'ref 缺实测 dims 必须响亮拒（不编数）');
+    return { detail: '派生/尊重显式/缺实测响亮拒' };
   });
   await h.test('pixel-cap-snap 保真重跑：用户选定维度（时长）不变，只降技术档位（帧数）', () => {
     // framesForDuration：用户给 5200ms（≈124 帧 in-training-range），吸附到 124 帧（124%17==5），但 durationMs 原样保留（用户维度不变）。

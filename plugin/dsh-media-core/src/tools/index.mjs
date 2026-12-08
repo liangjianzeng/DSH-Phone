@@ -14,6 +14,7 @@ import { normalizeSpec, fail, idemKeyOf, M0_REGISTERED_KINDS } from './schema.mj
 import { createTicketLedger, requestApproval, selectProvider, assertNoSubstitution, boundReturn, safeStringify, RETURN_LIMIT_BYTES } from './guard.mjs';
 // 状态机终态表（唯一裁判）：generate 失败收尾时判"已落行的 run 是否停在非终态"，只读常量、无副作用。
 import { TERMINAL_STATES } from '../ledgers/vocab.mjs';
+import { resolveAspectDims } from '../providers/video-gen/provider.mjs'; // i2v 首帧原图比例派生（2026-12-08）
 // 批次 G 修订（2026-12-08 用户追问"样本的时间没法显示么"）：asset{list} 对无 createdAt
 // 的老资产兜底读对象文件 mtime（内容寻址 + wx 只写不改 ⇒ mtime＝首落盘时间，真观测）。
 import fs from 'node:fs';
@@ -176,6 +177,17 @@ export function createToolSurface(deps = {}) {
       ctx.modelSelection = { model: requestedModel, modelSha: sha };
     }
     await emit({ kind: 'submit', ts: clock(), runId, provider: providerName, service: capability.service || providerName, sessionId, actor: meta.caller || 'tool' });
+
+    // ── i2v 首帧原图比例派生（2026-12-08 用户裁决）：width/height 未给且有 ref ⇒
+    //    按参考图 manifest 实测 dims 保比例派生；ref 缺实测 ⇒ 响亮拒不编数。
+    //    显式给过 width/height ⇒ 尊重用户不派生。派生来源写日志（票面/manifest 对账可查）。
+    if (capability?.kind === 'video' && Array.isArray(spec.refAssets) && spec.refAssets.length) {
+      const aspect = await resolveAspectDims(spec, async (id) => (tables.manifests ? await tables.manifests.get(id) : null));
+      if (aspect?.derived) {
+        spec.providerParams = aspect.spec.providerParams;
+        log('info', `i2v 原图比例派生 ${aspect.derived.srcW}×${aspect.derived.srcH} ⇒ ${aspect.derived.width}×${aspect.derived.height}`);
+      }
+    }
 
     const task = provider.compile(spec, ctx);
     assertNoSubstitution({ spec, task, capability, providerName, expectedRecipe: task.recipe?.sha16 });
