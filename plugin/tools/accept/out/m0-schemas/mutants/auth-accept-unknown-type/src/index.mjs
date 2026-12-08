@@ -228,6 +228,7 @@ export async function apply(ctx, config = {}) {
     config: {
       quota: config.quota, compute: config.compute, jobs: config.jobs,
       persist: config.persist, telemetry: config.telemetry,
+      exemptLocal: config.exemptLocal === true,
     },
     // M2-02 / §2.6a：refPaths TTL 清扫器的删除唯一出口。本部署（ACE-Step 原生 API 无删声纹端点、
     // 参考音频/产物都是本机文件）走**本地 realpath 复核**通道（src/core/ref_delete.mjs）：

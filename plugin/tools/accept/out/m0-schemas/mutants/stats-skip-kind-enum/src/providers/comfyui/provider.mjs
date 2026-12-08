@@ -18,7 +18,7 @@
 
 import { createHash } from 'node:crypto';
 
-import { recipeFor, recipeBits, graphOf, assertRecipeLock, ARG_BINDINGS, FLOAT_BINDINGS, NEVER_EXECUTED_NODES, SAMPLING_FLOAT_LITERALS, ATTEST_META, ATTEST_RUNS, resolveModelFile, normalizeModelListing, MODEL_FILE_EXPECTATIONS, findCloudNodes } from './recipe.mjs';
+import { recipeFor, listRecipes, recipeBits, graphOf, assertRecipeLock, ARG_BINDINGS, FLOAT_BINDINGS, NEVER_EXECUTED_NODES, SAMPLING_FLOAT_LITERALS, ATTEST_META, ATTEST_RUNS, resolveModelFile, normalizeModelListing, MODEL_FILE_EXPECTATIONS, findCloudNodes } from './recipe.mjs';
 import { recipeSha16, structureSha16Of, pyfloat, pyJsonStringify } from './json-canonical.mjs';
 import { normalizeJob, deriveTiming, parseHistory, classifyFailure, cancelCapability, normalizePreview, outputOnlyNodeIds } from './observation.mjs';
 import { assertEgressAllowed } from './egress-policy.mjs';
@@ -173,8 +173,12 @@ export function createComfyuiProvider(opts = {}) {
   const capability = {
     kind: 'image',
     model: MODEL_LABEL,
-    modes: ['t2i'],
-    maxRefs: 0, // i2i（TextEncodeQwenImage21 的 images 输入）M1 未 attest → 不声明就是不支持
+    modes: ['t2i', 'i2i'], // i2i 2026-12-08 attest m5（TextEncodeQwenImage21.images 参考图条件化）⇒ 声明
+    maxRefs: 1, // i2i 单参考图（m5 attest）；t2i 无参考图
+    // 配方清单＋配方→模式映射（同源 RECIPES/recipe.mode）：客户端下拉与参考图
+    // 配方自动切换读它，不手写镜像（2026-12-08 矩阵补足）。
+    recipes: listRecipes(),
+    recipeModes: Object.freeze(Object.fromEntries(listRecipes().map((rid) => [rid, recipeFor({ id: rid }).mode ?? null]))),
     maxVariants: 4,
     needs: ['UnetLoaderGGUF'],
     vramProfile: { peakMiB: 7807, warmMs: 37072, wallMs: 59451 },

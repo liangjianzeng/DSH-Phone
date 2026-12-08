@@ -370,7 +370,10 @@ export function createVideoProvider(opts = {}) {
     } else if (registeredModel === modelLabel) {
       sel = selRaw;
     } else {
-      sel = { model: modelLabel, modelSha: null, modelShaSource: 'unobserved' }; // 未登记 ⇒ 如实 null
+      // 2026-12-09：静默 null 是白烧 GPU——落库闸无条件拒 lineage.modelSha=null，等于任务
+      // 提交进引擎、跑完（分钟级）产物才被拒落（2026-12-08/09 实测 ltx 链连挂 5 次，
+      // 视频文件躺在 ComfyUI output 里没人收）。宁可在提交前响亮拒、给出可执行修复。
+      throw perrVideo('BAD_SPEC', `权重身份未定：配方引擎=${engine} 要求 model=${modelLabel}，但登记名是 ${registeredModel || '(无)'} 且未显式给 providerParams.model ⇒ 拒提交（lineage.modelSha=null 只会在落库闸被拒、白烧引擎算力）。请显式给 providerParams.model=${modelLabel}（须已登记 media_models）`);
     }
 
     // ② 分辨率：pp.width/height > spec.composition.aspect 映射 > 配方 defaultResolution；再向网格向下吸附。

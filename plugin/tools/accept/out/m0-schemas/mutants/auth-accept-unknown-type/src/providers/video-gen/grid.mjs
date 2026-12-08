@@ -140,3 +140,18 @@ export function framesForDuration(engine, durationMs, fps) {
   }
   return null;
 }
+/**
+ * i2v 首帧跟随原图分辨率比例（2026-12-08 用户裁决）：保比例缩放，长边 ≤ maxLong、
+ * 短边 ≥ minShort，再落到 step 网格（round，不编非网格值）。
+ * @returns {{width:number,height:number}} 网格对齐后的目标 dims
+ */
+export function deriveAspectDims(w, h, opts = {}) {
+  const maxLong = Number.isFinite(opts.maxLong) ? opts.maxLong : 1152;
+  const minShort = Number.isFinite(opts.minShort) ? opts.minShort : 256;
+  const step = Number.isFinite(opts.step) ? opts.step : 32;
+  if (!(w > 0 && h > 0)) return null; // 调用方响亮拒，不编数
+  let scale = Math.min(1, maxLong / Math.max(w, h));
+  if (Math.min(w, h) * scale < minShort) scale = minShort / Math.min(w, h); // 极端长条：保短边下限（长边可超 maxLong，如实）
+  const snap = (v) => Math.max(step, Math.round((v * scale) / step) * step);
+  return { width: snap(w), height: snap(h) };
+}

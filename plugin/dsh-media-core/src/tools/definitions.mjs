@@ -69,7 +69,11 @@ export function toolDefinitions() {
         'providerParams 只在 provider 显式声明的键内接受，未声明键直接 BAD_SPEC。' +
         'i2v：providerParams.recipeId=ltx25.distilled.nvfp4.i2v ＋ refAssets[].assetId（库内图像资产）；' +
         'width/height 不给 ⇒ 按参考图实测 dims 保原图比例派生；h3 只有 t2v（带 ref 拒）。' +
-        NO_SILENT_FALLBACK,
+        NO_SILENT_FALLBACK +
+        // 2026-12-08 会话内轻量版：合并提问纪律＋偏好回写说明（只追加，不动既有【动作】标记——判据逐条 grep 它们）。
+        '协作纪律：待决点（provider 歧义、参数/分辨率选择、配额确认、服务未起等）须在提交前**合并成一次提问**交给用户，' +
+        '禁止拆成多轮逐条追问；用户显式选定的 provider/参数块由本工具记住（会话级优先、全局兜底），' +
+        '同类生成下次只补缺失字段并在 summary.defaultsApplied 回显来源——已回显的字段不要再问一遍。',
       input: {
         spec: {
           kind: MEDIA_KINDS,

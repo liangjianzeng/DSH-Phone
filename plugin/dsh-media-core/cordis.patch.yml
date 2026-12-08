@@ -74,6 +74,11 @@
             licenseSource: 'https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x (LTX-2.x Community License Agreement, 2026-08-11 rev 2026-11-11; verified 2026-12-06 by lead reading official LICENSE). Caveat: Commercial Entities (yearly revenue >= $10M) need a paid Commercial Use Agreement for any commercial use; personal/non-commercial/dev use permitted (Sec 2.2).'
         # fleet 台账里被标 observationOnly 的服务：只读，任何破坏性调用一律 EGRESS_DENIED。
         observationOnlyServices: []
+        # 2026-12-09 用户裁决「本地全部免票」：对端端点为 loopback（127.0.0.0/8、::1、localhost）
+        # 或受管本地拉起 ⇒ media_generate / media_service 跳过人工确认票（票照出照消费、
+        # decisionBy='local-exempt' 明说、日志留痕）；非 loopback / 端点解析不到 ⇒ fail-closed
+        # 照走人工审批。改此开关需重启 dsh-web。
+        exemptLocal: true
         quota:
           # 配额护栏系数：累计用量 > 会话配额 ×1.2 → 挂起调度 + 新提交直接 QUOTA（§2.10）。
           # 已 in-flight 的 job 跑完当前这一个再停，**不做 hard cancel**。

@@ -37,7 +37,32 @@ import { recipeSha16, structureSha16Of, pyfloat, pyJsonStringify, isPyfloat } fr
 import { assertRecipeLock, graphOf } from '../comfyui/recipe.mjs';
 import { parseHistory, classifyFailure, normalizeJob, deriveTiming, outputOnlyNodeIds, errorText } from '../comfyui/observation.mjs';
 import { assertEgressAllowed } from '../comfyui/egress-policy.mjs';
-import { snapResolution, h3FramesDown, ltxLengthDown, framesForDuration } from './grid.mjs';
+import { snapResolution, h3FramesDown, ltxLengthDown, framesForDuration, deriveAspectDims } from './grid.mjs';
+
+/**
+ * i2v 首帧原图比例派生（2026-12-08 用户裁决）：width/height 未给且有 ref ⇒ 按参考图
+ * manifest 实测 dims 保比例派生（deriveAspectDims）。
+ * @param {object} spec                      含 refAssets/providerParams 的 spec（不原地改，返回新对象）
+ * @param {(assetId:string)=>Promise<object|null>} readManifest  资产库 manifest 读取器
+ * @returns {Promise<{spec:object, derived?:{width:number,height:number,srcW:number,srcH:number}}|null>}
+ *          null ⇒ 无需派生（width/height 已显式给）；ref 不在库/实测 dims 缺 ⇒ 响亮拒（不编数）
+ */
+export async function resolveAspectDims(spec, readManifest) {
+  const pp = spec?.providerParams;
+  const refs = Array.isArray(spec?.refAssets) ? spec.refAssets : [];
+  if (!pp || !refs.length) return null;
+  if (pp.width != null || pp.height != null) return null; // 显式给过 ⇒ 尊重用户，不派生
+  const refId = refs[0]?.assetId;
+  if (typeof readManifest !== 'function') throw perrVideo('DEPENDENCY_MISSING', 'resolveAspectDims 需要 readManifest（资产库 manifest 读取器）⇒ 拒派生');
+  const m = await readManifest(refId);
+  const rec = m?.record ?? m;
+  if (!rec || !Number.isFinite(rec.width) || !Number.isFinite(rec.height) || rec.width <= 0 || rec.height <= 0) {
+    throw perrVideo('BAD_SPEC', `i2v 参考图 ${refId || '(空)'} 不在资产库或无实测 dims ⇒ 显式给 providerParams.width/height，或先回填参考图实测；不编数`);
+  }
+  const d = deriveAspectDims(rec.width, rec.height);
+  if (!d) throw perrVideo('BAD_SPEC', `参考图 dims ${rec.width}×${rec.height} 派生失败 ⇒ 不编数`);
+  return { spec: { ...spec, providerParams: { ...pp, width: d.width, height: d.height } }, derived: { width: d.width, height: d.height, srcW: rec.width, srcH: rec.height } };
+}
 
 export const PROVIDER_NAME = 'video';
 /** 两条链的模型标识（能力矩阵里分开列；配方选型见 video-gen/recipe.mjs）。 */
@@ -203,12 +228,19 @@ export function createVideoProvider(opts = {}) {
       engine,
       recipeId: recipe.id,
       service,
-      modes: isH3 ? ['t2v'] : ['t2v', 'i2v'], // h3 Day 0 只有文生；LTX i2v 2026-12-08 attest m4（docs/attest/m4-ltx-i2v-2026-12-08.json）⇒ 声明
-      maxRefs: isH3 ? 0 : 1, // i2v 单参考图；h3 无参考图链
+      modes: ['t2v', 'i2v'], // h3 i2v 2026-12-08 attest m6（首帧条件化）；LTX i2v attest m4 ⇒ 两引擎双模式
+      maxRefs: 1, // 2026-12-08 矩阵补足：h3 首帧条件化（MiniMaxH3ImageToVideo.first_frame，attest m6）⇒ h3 也有 i2v
       // 本能力覆盖的配方 id 清单：工具线 selectProvider 在**同 kind 多能力**（h3/ltx 双链）时
       // 按 spec.providerParams.recipeId/engine 显式选能力，不默认抓第一个（2026-12-08 活体实证：
       // i2v 跑成 h3 票面）。
       recipes: listVideoRecipes().filter((rid) => { try { return videoRecipeFor({ id: rid }).engine === engine; } catch { return false; } }),
+      // 配方→模式映射（同源 recipe.mode）：客户端配方下拉的 [mode] 标签与参考图
+      // 配方自动切换都读它，不手写镜像（2026-12-08 矩阵补足）。
+      recipeModes: Object.freeze(Object.fromEntries(
+        listVideoRecipes()
+          .filter((rid) => { try { return videoRecipeFor({ id: rid }).engine === engine; } catch { return false; } })
+          .map((rid) => [rid, videoRecipeFor({ id: rid }).mode ?? null]),
+      )),
       // 有效默认值直出（配方同源）：创作页"留空呈现默认"用（2026-12-08 用户要求：不要留空，
       // 默认是多少就呈现多少）。seed 从模板图绑定节点读（与 resolveSeed 的 templateSeed 同源）；
       // 客户端**不再手搓镜像**，旧服务端无此字段时客户端才回落镜像。
@@ -338,7 +370,10 @@ export function createVideoProvider(opts = {}) {
     } else if (registeredModel === modelLabel) {
       sel = selRaw;
     } else {
-      sel = { model: modelLabel, modelSha: null, modelShaSource: 'unobserved' }; // 未登记 ⇒ 如实 null
+      // 2026-12-09：静默 null 是白烧 GPU——落库闸无条件拒 lineage.modelSha=null，等于任务
+      // 提交进引擎、跑完（分钟级）产物才被拒落（2026-12-08/09 实测 ltx 链连挂 5 次，
+      // 视频文件躺在 ComfyUI output 里没人收）。宁可在提交前响亮拒、给出可执行修复。
+      throw perrVideo('BAD_SPEC', `权重身份未定：配方引擎=${engine} 要求 model=${modelLabel}，但登记名是 ${registeredModel || '(无)'} 且未显式给 providerParams.model ⇒ 拒提交（lineage.modelSha=null 只会在落库闸被拒、白烧引擎算力）。请显式给 providerParams.model=${modelLabel}（须已登记 media_models）`);
     }
 
     // ② 分辨率：pp.width/height > spec.composition.aspect 映射 > 配方 defaultResolution；再向网格向下吸附。

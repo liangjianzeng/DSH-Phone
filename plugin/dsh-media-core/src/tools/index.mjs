@@ -11,7 +11,7 @@
 
 import { toolDefinitions, assertBijection, assertSpecDeclSubset } from './definitions.mjs';
 import { normalizeSpec, fail, idemKeyOf, M0_REGISTERED_KINDS } from './schema.mjs';
-import { createTicketLedger, requestApproval, selectProvider, assertNoSubstitution, boundReturn, safeStringify, RETURN_LIMIT_BYTES } from './guard.mjs';
+import { createTicketLedger, requestApproval, selectProvider, assertNoSubstitution, boundReturn, safeStringify, isLoopbackUrl, RETURN_LIMIT_BYTES } from './guard.mjs';
 // 状态机终态表（唯一裁判）：generate 失败收尾时判"已落行的 run 是否停在非终态"，只读常量、无副作用。
 import { TERMINAL_STATES } from '../ledgers/vocab.mjs';
 import { resolveAspectDims } from '../providers/video-gen/provider.mjs'; // i2v 首帧原图比例派生（2026-12-08）
@@ -80,6 +80,26 @@ export function createToolSurface(deps = {}) {
     }
   };
 
+  // 对端端点解析（本地免票判定用，2026-12-09）：先按 providerName 直查受管服务表；
+  // 不中再经注册表活视图找登记键（面板登记名与 provider 自报名可能不同：video-gen vs video）。
+  // 解析不到 ⇒ null ⇒ 不豁免（fail-closed，不拿"猜的本地"免票）。
+  async function targetEndpointOf(providerName) {
+    if (!tables?.services || typeof providerName !== 'string' || !providerName) return null;
+    try {
+      const direct = await tables.services.get(providerName);
+      if (direct) return direct.endpoint ?? null;
+      const entries = deps.providers?.entries ? [...deps.providers.entries()] : [];
+      for (const [k, p] of entries) {
+        const nm = p?.provider?.name ?? p?.name;
+        if (k === providerName || nm === providerName) {
+          const row = await tables.services.get(k);
+          if (row) return row.endpoint ?? null;
+        }
+      }
+    } catch { /* 查不到 ⇒ 不豁免 */ }
+    return null;
+  }
+
   // ── media_generate ────────────────────────────────────────────────────
   async function generate(args = {}, meta = {}) {
     counters.generate++;
@@ -87,13 +107,42 @@ export function createToolSurface(deps = {}) {
     if (!raw || typeof raw !== 'object') throw fail('BAD_SPEC', 'media_generate 需要 spec 对象');
     // 第一段：与 provider 无关的基础校验（kind/prompt/结构）
     let spec = normalizeSpec(raw, { registeredKinds: deps.registeredKinds || M0_REGISTERED_KINDS });
+    // 2026-12-08 会话内轻量版：偏好补齐（决定一次、记住一次、不再问）。
+    // 纪律：只补**显式输入缺的**、绝不覆盖显式值；provider 补位仍走 selectProvider 的
+    // 无后端偷换校验（补的 provider 未注册 ⇒ 照旧拒，不偷换）；prefs 缺席 ⇒ 明说跳过
+    // （store 内部 warn 一次），任何 prefs 异常都不拦生成。sessionId 只为此提前解析一份
+    // （下方正式 sessionId 声明不动，避免改动既有作用域）。
+    const prefSessionId = args.sessionId || meta.sessionId || args?.__ctx?.sessionId || deps.sessionId || null;
+    let prefHit = null;
+    if (typeof deps.prefs?.resolve === 'function') {
+      try { prefHit = await deps.prefs.resolve({ sessionId: prefSessionId, kind: spec.kind }); } catch { prefHit = null; }
+    }
+    const explicitProvider = raw.provider || args.provider || null;
+    let prefProviderUsable = false;
+    if (!explicitProvider && prefHit?.provider) {
+      try { prefProviderUsable = deps.providers?.has?.(prefHit.provider) === true; } catch { prefProviderUsable = false; }
+      if (!prefProviderUsable) log('warn', `偏好里的 provider「${prefHit.provider}」不在注册表 ⇒ 不补位（selectProvider 照旧判，不偷换后端）：kind=${spec.kind}`);
+    }
     // 第二段：provider 选取 —— **无后端偷换**（未注册/多候选/能力不覆盖一律拒）
-    const { provider, providerName, capability } = selectProvider({ ...deps, providers: deps.providers }, { ...spec, provider: raw.provider || args.provider });
+    const { provider, providerName, capability } = selectProvider({ ...deps, providers: deps.providers }, { ...spec, provider: explicitProvider || (prefProviderUsable ? prefHit.provider : null) });
     // 第三段：`providerParams` 只在 provider 显式声明的键内接受（未声明 → BAD_SPEC，不静默丢）
     spec = normalizeSpec(raw, {
       registeredKinds: deps.registeredKinds || M0_REGISTERED_KINDS,
       declaredParams: typeof provider.declaredParams === 'function' ? provider.declaredParams() : capability.declaredParams,
     });
+    // 2026-12-08 会话内轻量版：参数块补齐——**仅当选中 provider 与偏好 provider 一致**
+    // （不一致时旧参数键必吃新 provider 白名单 BAD_SPEC，静默丢弃又违反"不静默丢参数"）；
+    // 只补缺、返回里明说 defaultsApplied，不做无声明的自动套用。
+    const defaultsApplied = [];
+    if (prefProviderUsable) defaultsApplied.push('provider');
+    if (prefHit && prefHit.provider === providerName) {
+      for (const block of ['providerParams', 'render', 'delivery']) {
+        if (!spec[block] && prefHit[block] && typeof prefHit[block] === 'object') {
+          spec[block] = prefHit[block];
+          defaultsApplied.push(block);
+        }
+      }
+    }
 
     const runId = args.runId || deps.newRunId?.() || `mr-${Math.random().toString(36).slice(2, 8)}`;
     const jobId = args.jobId || runId;
@@ -108,14 +157,22 @@ export function createToolSurface(deps = {}) {
     // create 时的 dispatch 只是**能力矩阵的预告**（真 dispatch 由 submit 回，随后 transition 校正）
     const submit_hint = capability.watch === 'none' || capability.directOnly ? 'inline' : 'queued';
 
-    // ── **确认票先行**：先出票（预计 gpuMs / queueWaitMs + 对端），再动任何字节
+    // ── **确认票先行**：先出票（预计 gpuMs / queueWaitMs + 对端），再动任何字节。
+    //    2026-12-09 用户裁决「本地全部免票」：config.exemptLocal=true 且对端是 loopback 端点
+    //    ⇒ 跳过人工审批（票照出照消费、decisionBy='local-exempt' 明说、日志留痕）；
+    //    端点解析不到 ⇒ fail-closed 不豁免，照走人工审批。
     const actions = spec.kind === 'voice' ? ['出网'] : ['出网', '第三方费用'];
     const ticket = tickets.issue({ sessionId, spec, provider: providerName, estimate, actions, reason: `media_generate ${spec.kind}` });
     counters.ticketIssued++;
-    const approved = await requestApproval(deps, actions, {
-      tool: 'media_generate', spec, ticketId: ticket.id, estimate, provider: providerName, idemKey,
-      reason: ticket.reason, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null,
-    });
+    const targetEndpoint = await targetEndpointOf(providerName);
+    const localExempt = deps.exemptLocal === true && isLoopbackUrl(targetEndpoint);
+    const approved = localExempt
+      ? { approved: true, actions, decisionBy: 'local-exempt' }
+      : await requestApproval(deps, actions, {
+          tool: 'media_generate', spec, ticketId: ticket.id, estimate, provider: providerName, idemKey,
+          reason: ticket.reason, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null,
+        });
+    if (localExempt) log('info', `media_generate 票豁免（本地端点 ${targetEndpoint}，用户裁决 2026-12-09「本地全部免票」）：provider=${providerName}`);
     counters.approval++;
     tickets.consume(ticket.id, { sessionId, spec, provider: providerName });
     counters.ticketConsumed++;
@@ -128,7 +185,10 @@ export function createToolSurface(deps = {}) {
       // 去重（2026-12-08 用户裁决）：把主票动作传给闸——主票已含'第三方费用'时闸不再重复弹。
       mainActions: actions,
       // ask:true（1×~1.2×/并发满）且主票未覆盖 ⇒ 第二道确认票（'第三方费用'）；通道缺席时闸内 fail-closed 拒。
-      requestApproval: (detail) => requestApproval(deps, ['第三方费用'], { ...detail, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null }),
+      // 本地免票（2026-12-09）：localExempt 在场 ⇒ 第二道票同样免（明说 local-exempt，不静默）。
+      requestApproval: localExempt
+        ? async () => ({ approved: true, actions: ['第三方费用'], decisionBy: 'local-exempt' })
+        : (detail) => requestApproval(deps, ['第三方费用'], { ...detail, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null }),
     });
     counters.admissionGates++;
 
@@ -136,7 +196,7 @@ export function createToolSurface(deps = {}) {
     // 配额在途销账（成功/失败/取消都走到；release/markIdle 幂等，TTL 只兜崩溃）。
     // 结构是纯包裹：内部语句逐字不动，出错原样上抛（错误码/票面/账本行为不变）。
     try {
-    return await generateBody({ args, meta, spec, provider, providerName, capability, runId, jobId, sessionId, estimate, idemKey, submit_hint, ticket, approved, gateOut });
+    return await generateBody({ args, meta, spec, provider, providerName, capability, runId, jobId, sessionId, estimate, idemKey, submit_hint, ticket, approved, gateOut, defaultsApplied });
 
     } catch (e) {
       // P0-4（2026-12-07）：失败落 failed 态。generateBody 已落 `queued` 行后任何一步抛错，
@@ -175,6 +235,25 @@ export function createToolSurface(deps = {}) {
       const sha = typeof row.sha256 === 'string' && /^sha256:[0-9a-f]{64}$/.test(row.sha256.trim()) ? row.sha256.trim() : null;
       if (!sha) throw fail('MODEL_MISSING', `media_models 里 ${requestedModel} 没有合法 sha256 ⇒ 对不了账，不提交`, { model: requestedModel });
       ctx.modelSelection = { model: requestedModel, modelSha: sha };
+    } else if (capability?.model && typeof capability.model === 'string' && capability.model.trim()) {
+      // 2026-12-09：未显式给 model 时回落**能力矩阵自报的权重标签**（确定性身份，不是猜）：
+      // media_models 恰有一条该标签登记且 sha 合法 ⇒ 注入 modelSelection（defaultsApplied
+      // 只补缺纪律，返回里明说）。零条/多条 ⇒ 不补，留给 compile 响亮拒，不替用户挑。
+      // 动机：video-gen 登记名是 h3 标签，ltx 配方不显式给 model 时血缘必落 null ⇒
+      // 引擎白跑一趟再被落库闸拒（2026-12-08/09 实测连挂 5 次）。
+      try {
+        const modelTable = args.__models || deps.models || deps.tables?.models;
+        if (modelTable && typeof modelTable.entries === 'function') {
+          const want = capability.model.trim();
+          const rows = (await modelTable.entries()).map(([, v]) => v).filter((x) => x && x.model === want);
+          const sha = rows.length === 1 && typeof rows[0].sha256 === 'string' && /^sha256:[0-9a-f]{64}$/.test(rows[0].sha256.trim()) ? rows[0].sha256.trim() : null;
+          if (sha) {
+            ctx.modelSelection = { model: want, modelSha: sha };
+            defaultsApplied.push('providerParams.model(auto)');
+            log('info', `model 未显式给 ⇒ 按能力声明权重自动补位 ${want}（media_models 唯一登记 sha256=${sha.slice(7, 19)}…）`);
+          }
+        }
+      } catch { /* 表缺席不补位——留给 compile 响亮拒 */ }
     }
     await emit({ kind: 'submit', ts: clock(), runId, provider: providerName, service: capability.service || providerName, sessionId, actor: meta.caller || 'tool' });
 
@@ -198,7 +277,10 @@ export function createToolSurface(deps = {}) {
     }
 
     const task = provider.compile(spec, ctx);
-    assertNoSubstitution({ spec, task, capability, providerName, expectedRecipe: task.recipe?.sha16 });
+    // 2026-12-09：注册表键（video-gen）≠ provider 内部名（video，PROVIDER_NAME）——对账闸
+    // 原先只认注册表键，按能力矩阵票面传 video-gen 必被判"后端偷换"（实测 BAD_SPEC）。
+    // 两种写法是同一身份，一并放行。
+    assertNoSubstitution({ spec, task, capability, providerName, providerInternalName: provider?.name, expectedRecipe: task.recipe?.sha16 });
 
     // ── 账本先行（§2.5：`ctx.jobs` 只是索引，`media_runs`/`media_stats` 才是事实）─────
     // 提交**之前**先落一条 `queued`：掉电/崩溃后 boot 才找得到这条在途 run（§3.2-5 的重放判据
@@ -402,6 +484,18 @@ export function createToolSurface(deps = {}) {
       approvedBy: approved.decisionBy || null,
       idemKey,
     };
+    // 2026-12-08 会话内轻量版：偏好补齐/回写都**明说**（不做静默套用）。
+    // defaultsApplied：本次哪些字段来自偏好而非显式输入；prefsSaved：回写是否落盘。
+    if (Array.isArray(a.defaultsApplied) && a.defaultsApplied.length) summary.defaultsApplied = a.defaultsApplied;
+    if (typeof deps.prefs?.remember === 'function') {
+      try {
+        const saved = await deps.prefs.remember({
+          sessionId, kind: spec.kind, provider: providerName, model: capability.model ?? null,
+          providerParams: spec.providerParams ?? null, render: spec.render ?? null, delivery: spec.delivery ?? null,
+        });
+        if (saved) summary.prefsSaved = true;
+      } catch (e) { log('warn', `prefs 回写失败（不改变生成结论）：${e?.message || e}`); }
+    }
     const payload = { tool: 'media_generate', ok: true, summary, assetIds, runId, jobId, bytesBudget: RETURN_LIMIT_BYTES };
     return boundReturn(payload, { limit: RETURN_LIMIT_BYTES, tempDir: deps.tempDir, crypto: deps.crypto, log }).value;
   }
@@ -689,9 +783,18 @@ export function createToolSurface(deps = {}) {
       if (deps.isObservationOnly?.(args.service || args.provider)) {
         throw fail('EGRESS_DENIED', `服务 ${args.service || args.provider} 是 observationOnly → 破坏性调用（${action}）一律拒`);
       }
-      const ticket = tickets.issue({ sessionId: meta.sessionId ?? null, spec: { action, service: args.service ?? null }, provider: args.service || args.provider, estimate: { wallMs: 30_000 }, actions: ['起服务'], reason: `media_service ${action}` });
+      // 本地免票（2026-12-09 用户裁决「本地全部免票」）：loopback 端点或 managed 拉起（本地进程）
+      // ⇒ 跳过人工审批（票照出照消费、日志留痕）；服务行解析不到 ⇒ fail-closed 照走人工审批。
+      const svcTarget = args.service || args.provider;
+      const svcRow = tables.services && svcTarget ? await tables.services.get(svcTarget) : null;
+      const svcLocal = deps.exemptLocal === true && svcRow && (isLoopbackUrl(svcRow.endpoint) || svcRow.mode === 'managed');
+      const ticket = tickets.issue({ sessionId: meta.sessionId ?? null, spec: { action, service: args.service ?? null }, provider: svcTarget, estimate: { wallMs: 30_000 }, actions: ['起服务'], reason: `media_service ${action}` });
       counters.ticketIssued++;
-      await requestApproval(deps, ['起服务'], { tool: 'media_service', action, service: args.service ?? null, ticketId: ticket.id, reason: ticket.reason, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null });
+      if (svcLocal) {
+        log('info', `media_service ${action} 票豁免（本地服务 ${svcTarget}，用户裁决 2026-12-09「本地全部免票」）`);
+      } else {
+        await requestApproval(deps, ['起服务'], { tool: 'media_service', action, service: args.service ?? null, ticketId: ticket.id, reason: ticket.reason, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null });
+      }
       counters.approval++;
       tickets.consume(ticket.id, { sessionId: meta.sessionId ?? null, spec: { action, service: args.service ?? null }, provider: args.service || args.provider });
       counters.ticketConsumed++;
@@ -854,5 +957,5 @@ function estimateOf(spec, capability) {
 
 export { toolDefinitions, assertBijection } from './definitions.mjs';
 export { normalizeSpec, fail, idemKeyOf, M0_REGISTERED_KINDS, MEDIA_KINDS, FAILURE_CODES } from './schema.mjs';
-export { createTicketLedger, requestApproval, selectProvider, assertNoSubstitution, boundReturn, safeStringify, RETURN_LIMIT_BYTES } from './guard.mjs';
+export { createTicketLedger, requestApproval, selectProvider, assertNoSubstitution, boundReturn, safeStringify, isLoopbackUrl, RETURN_LIMIT_BYTES } from './guard.mjs';
 export { APPROVAL_ACTIONS } from './codes.mjs';

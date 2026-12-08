@@ -46,6 +46,10 @@ import { computeIdemKey, makeRedactor, randomId, stableStringify } from './util.
 // P2（2026-12-07）：生成提交前的两道闸（配额准入 + 显存准入）接进工具线。
 // 判定逻辑全在 quota.mjs / admission.mjs / accept-impl/admission.mjs，这里只装配。
 import { createSubmissionGate } from './submission-gate.mjs';
+// 2026-12-08 会话内轻量版：生成偏好库（显式选择回写＋下次自动补齐）。
+// 真值源＝media_config 域 entries 表（kind='gen-prefs' 行，configApi.list 天然忽略）；
+// 缺席 ⇒ 工具线明说跳过，偏好永远不拦生成。
+import { createPrefsStore } from './prefs.mjs';
 
 // 注入壳的成员检查在 `store.mjs:createStore()` 里做（那里同时补 core 自己的四张辅助域表）。
 
@@ -131,6 +135,9 @@ export function createMediaKernel(opts = {}) {
     getAdmission: () => admissionRef,
     log: logLine,
   });
+  // 2026-12-08 会话内轻量版：偏好库装配（media_config 域缺席/判据替身 ⇒ table=null，
+  // store 内部一切操作明说跳过，不拦生成——偏好是加速件不是闸门）。
+  const prefs = createPrefsStore({ table: domains.config?.table?.('entries') ?? null, clock, log: logLine });
 
   /** @type {Map<string,{provider:any, capabilities:any[]}>} */
   const registry = new Map();
@@ -148,6 +155,8 @@ export function createMediaKernel(opts = {}) {
     // P2（2026-12-07）：提交闸（配额+显存准入）——工具线经 deps 消费；
     // setAdmission 供 index.mjs 在 kernel 创建后晚注入 fleet/admission（构造期没有它）。
     submissionGate,
+    // 2026-12-08 会话内轻量版：偏好库（工具线经 deps 消费；缺席明说跳过）。
+    prefs,
     setAdmission(a) { admissionRef = a ?? null; },
     newRunId: () => randomId('mr'),
     idemKeyFor: ({ spec, providerName, capability }) => computeIdemKey({
@@ -519,6 +528,9 @@ export function createMediaKernel(opts = {}) {
     chargeQuota: submissionGate.chargeSuccess,
     markQuotaIdle: submissionGate.markIdle,
     releaseGrant: submissionGate.releaseGrant,
+    // 2026-12-08 会话内轻量版：偏好库经 deps 注入工具线（generate 补齐/回写各一次）。
+    // **可选件**：工具线不用 requireDep（与 admissionGate 不同）——缺席明说跳过，不拦生成。
+    prefs,
     // P2（2026-12-07）：media_service 的 fleet 只读面（probe/logs/status-live）。
     // **调用时现取 kernel.fleet**（index.mjs 在 kernel 创建后才注入 ⇒ 构造期固化会永远 null）。
     // fleet 缺席 ⇒ 三个函数都不存在 ⇒ 工具线明说 deferred/跳过（不假装探过、不返回空串冒充）。
@@ -526,6 +538,8 @@ export function createMediaKernel(opts = {}) {
     get fleetLogs() { return kernel.fleet?.logs ? (name, q) => kernel.fleet.logs(name, q) : undefined; },
     get controlServiceLive() { return kernel.fleet?.status ? (o) => kernel.fleet.status(o.service, { live: true }) : undefined; },
     owner: config?.owner ?? 'dsh-local', scene: config?.scene ?? null, workspace: home?.workspace ?? null,
+    // 2026-12-09 用户裁决「本地全部免票」：loopback 端点免人工确认票（缺省 false＝维持原行为）。
+    exemptLocal: config?.exemptLocal === true,
     tickets: kernel.tickets ?? undefined,
     clock, log: logLine, tempDir: home?.temp ?? null, crypto,
     // M2-02 接线①：声纹参考 refPaths 的 TTL（真人 uploads 72h）。经 deps 注入而非 tools import core，

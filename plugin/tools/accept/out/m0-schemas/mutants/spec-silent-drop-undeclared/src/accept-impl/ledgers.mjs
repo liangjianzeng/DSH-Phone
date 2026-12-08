@@ -154,7 +154,7 @@ export function createMediaCore(opts = {}) {
     const rep = m.reported || {};
     if (rep.bytes != null && rep.bytes !== bytes.length) m.truth.mismatch.push(`reported.bytes=${rep.bytes}!=measured=${bytes.length}`);
     if (rep.dims?.w != null && m.width != null && rep.dims.w !== m.width) m.truth.mismatch.push(`reported.dims.w=${rep.dims.w}!=measured=${m.width}`);
-    if (rep.duration != null && m.durationMs != null && rep.duration !== m.durationMs) m.truth.mismatch.push(`reported.duration=${rep.duration}!=measured=${m.durationMs}`);
+    if (rep.duration != null && m.durationS != null && rep.duration !== m.durationS) m.truth.mismatch.push(`reported.duration=${rep.duration}!=measured=${m.durationS}`);
     // ④ **申报面**先过一道（不同 producer 的必填集不同），再按 core 终稿面全量卡
     const declared = validateForProducer(m, { producer: 'provider' });
     log('gate', `申报面校验 ${declared.ok ? 'ok' : declared.reasons.join(', ')}`);

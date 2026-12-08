@@ -79,6 +79,22 @@ function digest(obj) {
 }
 
 /**
+ * 本地端点判定（2026-12-09 用户裁决「本地全部免票」）：只有明确的 loopback 端点
+ * （127.0.0.0/8、::1、localhost）才算本地；解析失败/缺省/空 ⇒ false（fail-closed，
+ * 不豁免）。豁免只减"人工审批"这一步，票照常出、账照常记、对端照常亮在票面。
+ * @param {string} url 对端 baseUrl（如 http://127.0.0.1:8188）
+ * @returns {boolean}
+ */
+export function isLoopbackUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) return false;
+  let h;
+  try { h = new URL(url.trim()).hostname; } catch { return false; }
+  h = String(h).replace(/^\[|\]$/g, '').toLowerCase();
+  if (h === 'localhost' || h === '::1' || h === '::ffff:127.0.0.1') return true;
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
+/**
  * 人工审批（`ctx.approval` 的抽象）。四动作都在这里过：**先出票、再审批、才动字节**。
  * @param {object} deps core 注入面（`approval` 或 `approve` 二选一）
  * @param {string[]} actions 需要的确认动作
@@ -184,10 +200,13 @@ function capabilityCovers(provider, spec) {
  * 提交前的"偷换"对账：compile 出来的 task 必须仍是同一个 kind / provider / recipe。
  * 任何一环被悄悄换掉（例如把 img2img 降级成 t2i）都判 `BAD_SPEC` / `RECIPE_DRIFT`。
  */
-export function assertNoSubstitution({ spec, task, capability, providerName, expectedRecipe }) {
+export function assertNoSubstitution({ spec, task, capability, providerName, expectedRecipe, providerInternalName }) {
   if (!task || typeof task !== 'object') throw fail('BAD_SPEC', 'compile 没返回 BackendTask');
   if (task.kind && task.kind !== spec.kind) throw fail('BAD_SPEC', `compile 把 kind 从 ${spec.kind} 换成了 ${task.kind} → 静默降级，拒`);
-  if (task.provider && providerName && String(task.provider) !== String(providerName) && !String(task.provider).startsWith('dsh-media-provider')) {
+  // 2026-12-09：注册表键与 provider 内部名（PROVIDER_NAME）是同一身份的两种写法，都认。
+  if (task.provider && providerName && String(task.provider) !== String(providerName)
+    && (providerInternalName == null || String(task.provider) !== String(providerInternalName))
+    && !String(task.provider).startsWith('dsh-media-provider')) {
     throw fail('BAD_SPEC', `compile 交回的任务指向别的 provider（${task.provider} ≠ ${providerName}）→ 后端偷换，拒`);
   }
   if (expectedRecipe && task.recipe?.sha16 && task.recipe.sha16 !== expectedRecipe) {

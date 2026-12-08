@@ -87,7 +87,14 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
     // 身份 ⇒ modelSha null 合法；生成资产的对账纪律一点不松。
     const noModelProvenance = m.lineage?.provider === 'host-upload';
     const table = models || (await modelsT.entries()).map(([, v]) => v);
-    const known = (table || []).some((x) => x?.sha256 === m.lineage.modelSha || x?.modelSha === m.lineage.modelSha);
+    // 2026-12-09：`(table || [])` 只挡空值——models 传成 Map/普通对象（truthy 非数组）时
+    // `.some` 当场炸 "(table || []).some is not a function"（2026-12-08 16:44 实测 mr-8c24l8）。
+    // 四种形态统一归一成行数组；认不出来的形态如实空数组（对不上账=拒落，方向不变）。
+    const rows = Array.isArray(table) ? table
+      : table && typeof table.values === 'function' ? [...table.values()]
+      : table && typeof table === 'object' ? Object.values(table)
+      : [];
+    const known = rows.some((x) => x?.sha256 === m.lineage.modelSha || x?.modelSha === m.lineage.modelSha);
     if (!known && !noModelProvenance) {
       throw err('MODEL_MISSING', `lineage.modelSha=${m.lineage.modelSha} 不在 media_models → 拒落（禁拿缓存冒充）`, {
         reasons: [`modelSha=${m.lineage.modelSha}`], nextAction: '先把该权重登记进 media_models（含 sha256 与来源），再重跑',

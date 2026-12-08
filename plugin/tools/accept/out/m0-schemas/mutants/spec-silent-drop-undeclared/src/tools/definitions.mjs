@@ -67,7 +67,13 @@ export function toolDefinitions() {
         '【出网】+【第三方费用】：先出确认票（预计 gpuMs / queueWaitMs 与对端），用户确认后才提交，未确认不产生任何出站。' +
         `kind ∈ ${M0_REGISTERED_KINDS.join('|')}（M4 才加 asr/vision-eval/dataset）；` +
         'providerParams 只在 provider 显式声明的键内接受，未声明键直接 BAD_SPEC。' +
-        NO_SILENT_FALLBACK,
+        'i2v：providerParams.recipeId=ltx25.distilled.nvfp4.i2v ＋ refAssets[].assetId（库内图像资产）；' +
+        'width/height 不给 ⇒ 按参考图实测 dims 保原图比例派生；h3 只有 t2v（带 ref 拒）。' +
+        NO_SILENT_FALLBACK +
+        // 2026-12-08 会话内轻量版：合并提问纪律＋偏好回写说明（只追加，不动既有【动作】标记——判据逐条 grep 它们）。
+        '协作纪律：待决点（provider 歧义、参数/分辨率选择、配额确认、服务未起等）须在提交前**合并成一次提问**交给用户，' +
+        '禁止拆成多轮逐条追问；用户显式选定的 provider/参数块由本工具记住（会话级优先、全局兜底），' +
+        '同类生成下次只补缺失字段并在 summary.defaultsApplied 回显来源——已回显的字段不要再问一遍。',
       input: {
         spec: {
           kind: MEDIA_KINDS,
@@ -117,19 +123,25 @@ export function toolDefinitions() {
       isConcurrencySafe: true, // 读多写少；delete 是四步且需审批，不放并发批里
       approvalActions: ['删模型'],
       description:
-        '资产库四动作：action ∈ get|list|favorite|delete。' +
+        '资产库六动作：action ∈ get|list|favorite|delete|publish|ingest。' +
         'get 返回**归一化 AssetManifest**（R 字段齐全、未观测量为 null）；' +
         'favorite 只写 `favoriteAt` 水印，不产生第二份文件（去重按 sha256 + 血缘）；' +
         'delete 走四步（软删→引用计数→TTL 清扫→物理删），`usedBy>0` 直接拒删并回显占用者，' +
-        '被引用的**模型**要删必须走【删模型】审批；删已删的资产回 GHOST_ASSET 而不是"删除成功"。',
+        '被引用的**模型**要删必须走【删模型】审批；删已删的资产回 GHOST_ASSET 而不是"删除成功"；' +
+        'publish 把资产发布到交付目录（文件名带分辨率标签）；' +
+        'ingest 把面板上传/拍照的图像字节入库（bytesBase64+mime image/*；落库闸实测尺寸，' +
+        '血缘 provider=host-upload；i2v/i2i 参考图来源之一）。',
       input: {
-        action: 'get|list|favorite|delete',
+        action: 'get|list|favorite|delete|publish|ingest',
         assetId: 'string?',
         sha256: 'string?',
         sessionId: 'string?',
         kind: 'string?',
         limit: 'number(1..500)?',
         reason: 'string?',
+        bytesBase64: 'string?（ingest：图像字节 base64）',
+        mime: 'string?（ingest：image/*）',
+        source: 'string?（ingest：upload|camera）',
       },
     },
     {
@@ -182,6 +194,7 @@ const SPEC_SCHEMA = {
     styleRefs: { type: 'array', items: { type: 'string' } },
     refAssets: {
       type: 'array',
+      description: 'i2v 参考图（仅 video i2v 配方消费；h3 只有 t2v）。assetId＝资产库图像资产内容寻址 id（media_asset{action:"list",kind:"image"} 可列；video i2v 不接 attachmentId）。width/height 不给 ⇒ 工具线按参考图 manifest 实测 dims 保原图比例派生（长边≤1152、落 32 网格）；ref 缺实测 ⇒ 响亮拒不编数。',
       items: {
         type: 'object',
         properties: { attachmentId: { type: 'string' }, assetId: { type: 'string' }, role: { type: 'string', enum: [...REF_ROLES] } },
@@ -246,13 +259,16 @@ const PARAMETERS = {
     required: ['action'],
     additionalProperties: false,
     properties: {
-      action: { type: 'string', enum: ['get', 'list', 'favorite', 'delete', 'publish'] },
+      action: { type: 'string', enum: ['get', 'list', 'favorite', 'delete', 'publish', 'ingest'] },
       assetId: { type: 'string' },
       sessionId: { type: 'string' },
       kind: { type: 'string', enum: [...MEDIA_KINDS] },
       limit: { type: 'integer', minimum: 1, maximum: 500 },
       approved: { type: 'boolean', description: 'delete 的审批位：未审批 delete=0' },
       reason: { type: 'string' },
+      bytesBase64: { type: 'string', description: 'ingest：图像字节 base64（image/*）' },
+      mime: { type: 'string', description: 'ingest：image/*' },
+      source: { type: 'string', enum: ['upload', 'camera'], description: 'ingest：来源（面板上传/拍照）' },
     },
   },
   media_service: {

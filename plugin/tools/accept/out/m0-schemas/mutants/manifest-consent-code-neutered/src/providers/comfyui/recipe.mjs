@@ -471,6 +471,42 @@ const FAILURES_TEXT = String.raw`[
   ]`;
 
 const ATTEST = JSON.parse(require_attest_meta());
+
+// i2i 图（2026-12-08 能力矩阵补足）：t2i 图派生 + LoadImage 进 TextEncodeQwenImage21。
+// images 是 COMFY_AUTOGROW_V3：API 形态＝**点号扁平键**（"images.image_1": 链接对；
+// dynamic_paths 机制，comfy_api/latest/_io.py parse_class_inputs/_expand 实证）——
+// dict 嵌套/位序列表/顶层兄弟键三种形态全递不进槽（m5 diag1-6 逐一证伪：
+// dict⇒槽 None⇒零 latent 平色方图；兄弟键⇒execute 收意外 kwarg 炸）。
+// 节点 4 的 optional **vae 必须接**（m5 首跑实证：不接 vae ⇒ ref_latents 空 ⇒
+// latent 回落 resolution 方形，比例丢失）。KSampler 的 latent 接节点 4 第三出口
+// （参考图尺寸 latent，节点 tooltip：尺寸不匹配会 shift the edit）；节点 5
+// （EmptyLatentImage）留图不接——width/height 绑定路径保持可解析，i2i 尺寸由节点
+// 按参考图比例×resolutionHint 预算反算（比例保真由引擎做，不靠客户端猜）。
+const I2I_GRAPH_TEXT = Object.freeze(
+  GRAPH_TEXT
+    .replace('"4": {', '"IMG": {\n        "class_type": "LoadImage",\n        "inputs": {\n          "image": "REF_PLACEHOLDER"\n        }\n      },\n      "4": {')
+    .replace('"images": []', '"images.image_1": [\n            "IMG",\n            0\n          ]')
+    .replace('"resolution": 512,\n          "images', '"resolution": 512,\n          "vae": [\n            "3",\n            0\n          ],\n          "images')
+    .replace('"latent_image": [\n            "5",\n            0\n          ]', '"latent_image": [\n            "4",\n            2\n          ]'),
+);
+if (!I2I_GRAPH_TEXT.includes('"images.image_1": [')) {
+  throw new Error('I2I_GRAPH_TEXT 派生失败（点号槽键未注入）——拒落半截图');
+}
+if (!I2I_GRAPH_TEXT.includes('"latent_image": [\n            "4",\n            2\n          ]')) {
+  throw new Error('I2I_GRAPH_TEXT 派生失败（latent 未接节点 4 第三出口）——拒落半截图');
+}
+if (!I2I_GRAPH_TEXT.includes('"vae": [\n            "3",\n            0\n          ],')) {
+  throw new Error('I2I_GRAPH_TEXT 派生失败（节点 4 未接 vae ⇒ 比例丢失）——拒落半截图');
+}
+// m5 attest（2026-12-08 live 跑 · 54108793）：点号槽键形态真跑成立。
+const ATTEST_M5 = Object.freeze({
+  wallMs: 42049,
+  promptId: '54108793-2207-4fa1-831d-b341ba8f2b29',
+  seed: 20261208,
+  out: '1c99fc1ef5c2c6a3215eedb801a4f042d411bcda430ad979eb6bffa1636e0050',
+  attestedAt: '2026-12-08T21:27:00+08:00',
+  note: 'm5 live：352×768 竖图（参考图比例×resolutionHint 预算）；内容提示词主导、参考图定几何（edit 式拼接，denoise 1.0）',
+});
 function require_attest_meta() {
   // 只取几个标量，避免把整份 attest 变成运行时依赖
   return JSON.stringify({
@@ -534,6 +570,7 @@ export const RECIPES = Object.freeze({
     provider: 'comfyui',
     revision: 1,
     kind: 'image',
+    mode: 't2i',
     /** API-format 图（文本形态驻留以保 `1.0`；`graph()` 会给解析后的对象）。 */
     graphText: GRAPH_TEXT,
     /** 模板字节锁（attest `attested.recipe_sha16` 原值）：注册表文本被改一个字节就 ≠ 它。 */
@@ -584,6 +621,56 @@ export const RECIPES = Object.freeze({
       out: `sha256:${attested.evidence.out}`,
     },
     attest: { file: 'docs/attest/gen-geekpro-2026-12-03.json', attestedAt: '2026-12-03T20:20:00+08:00' },
+  },
+
+  // i2i（2026-12-08 能力矩阵补足 · attest m5）：t2i 同构 + LoadImage 进
+  // TextEncodeQwenImage21.images（object_info 活体实证：images 是 required 输入，
+  // t2i 递 []，i2i 递参考图）。结构锁＝文本 sha16；档位/权重/vram 口径与 t2i 同源。
+  'qwen.image21.gguf.i2i': {
+    id: 'qwen.image21.gguf.i2i',
+    provider: 'comfyui',
+    revision: 1,
+    kind: 'image',
+    mode: 'i2i',
+    graphText: I2I_GRAPH_TEXT,
+    sha16: recipeSha16(I2I_GRAPH_TEXT).sha16,
+    argBindings: Object.freeze({ ...ARG_BINDINGS, refImage: 'IMG.image' }),
+    fallbackBindings: {},
+    presets: {
+      '512-fast': { width: 512, height: 512, steps: 8, cfg: pyfloat('1.0') },
+      '1024-quality': { width: 1024, height: 1024, steps: 8, cfg: pyfloat('1.0') },
+    },
+    requires: {
+      nodes: {
+        core: ['CLIPLoader', 'VAELoader', 'TextEncodeQwenImage21', 'EmptyLatentImage', 'KSampler', 'VAEDecode', 'SaveImage', 'LoadImage'],
+        custom: ['UnetLoaderGGUF'],
+      },
+      comfyCommit: ATTEST.comfy_commit,
+      customNodeVersions: { 'ComfyUI-GGUF': '9ecc3c4' },
+      models: [
+        { role: 'diffusion', kind: 'diffusion_model', file: weights.diffusion.file, loader: weights.diffusion.loader, sizeMiB: weights.diffusion.sizeMiB, sha: null, shaSource: 'unobserved' },
+        { role: 'textEncoder', kind: 'clip', file: weights.textEncoder.file, loader: weights.textEncoder.loader, sizeMiB: weights.textEncoder.sizeMiB, hiddenSize: weights.textEncoder.hiddenSize, sha: null, shaSource: 'unobserved' },
+        { role: 'vae', kind: 'vae', file: weights.vae.file, loader: weights.vae.loader, sizeMiB: weights.vae.sizeMiB, sha: null, shaSource: 'unobserved' },
+      ],
+    },
+    weights,
+    sampling,
+    vramProfile: {
+      ...attested.vramProfile,
+      caliber: 'shared_device',
+      scopeLimited: true,
+      scopeNote: VRAM_CALIBER.sharedCaliber.why,
+      exclusive: VRAM_CALIBER,
+    },
+    // m5 attest（2026-12-08 live 跑）回填前：evidence 诚实 null，不编数。
+    evidence: {
+      promptId: ATTEST_M5.promptId,
+      host: ATTEST.host,
+      wallMs: ATTEST_M5.wallMs,
+      seed: ATTEST_M5.seed,
+      out: ATTEST_M5.out ? `sha256:${ATTEST_M5.out}` : null,
+    },
+    attest: { file: 'docs/attest/m5-comfyui-i2i-2026-12-08.json', attestedAt: ATTEST_M5.attestedAt },
   },
 });
 

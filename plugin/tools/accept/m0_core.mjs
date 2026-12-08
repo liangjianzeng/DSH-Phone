@@ -654,20 +654,54 @@ async function caseUiSlots(h) {
     return { detail: REVIEW_VERBS_DESIGN.join('/') };
   });
 
-  await h.test('行内联渲染：图像缩略／音频条／视频首帧+进度按工具形态出形', () => {
+  // M1 升级（2026-12-09）：行内联形态不再按工具面猜（M0-19 的 generate=image/asset=audio
+  // 占位口径），改由真实数据定形：result.summary.kind ＞ args.spec.kind/args.kind ＞ 兜底。
+  // 用户实证根因：图像资产经 media_asset 列出时满屏"音频产物"、图标空灰盒。
+  await h.test('行内联渲染（M1）：形态由真实数据定形、状态可见、图像缩略内容寻址', () => {
     const { reg } = simulateClientModule(src);
-    const renderOf = (key) => {
+    const renderOf = (key, props) => {
       const entry = reg.toolviews.find((r) => r.key === key);
       ok(entry, `${key} 没有 toolview 注册`);
-      const outer = entry.Component({});                 // (props) => h(MediaInline, {...})
-      const inner = outer.type(outer.props);             // MediaInline 元素
-      return inner.props['data-media-inline'];
+      const outer = entry.Component(props || {});        // (props) => h(MediaInline, {...})
+      const inner = outer.type(outer.props);             // MediaInline 直调（无 hooks）
+      return inner.props;
     };
-    eq(renderOf('media_generate'), 'image', 'media_generate 行内联＝图像缩略');
-    eq(renderOf('media_job'), 'video', 'media_job 行内联＝视频首帧+进度');
-    eq(renderOf('media_asset'), 'audio', 'media_asset 行内联＝音频条');
-    eq(renderOf('media_service'), 'pending', 'media_service 无媒体形态＝占位（不猜内容）');
-    return { detail: 'image/video/audio/pending 四形态齐' };
+    const inFlight = (argsRaw) => ({ phase: 'start', argsRaw });
+    const settled = (name, args, resultPayload) => ({
+      kind: 'result',
+      call: { name, args, argsRaw: JSON.stringify(args) },
+      isError: false,
+      content: resultPayload ? [{ type: 'text', text: JSON.stringify(resultPayload) }] : [],
+      meta: {},
+    });
+    // ① 兜底不猜内容（无 block）：generate/service ⇒ pending；asset ⇒ 通用媒体形态（不再是音频条）；job ⇒ 作业形态
+    eq(renderOf('media_generate')['data-media-inline'], 'pending', 'generate 无 args＝pending（不猜内容）');
+    eq(renderOf('media_asset')['data-media-inline'], 'asset', 'asset 无 args＝通用媒体形态（修"满屏音频产物"误标）');
+    eq(renderOf('media_job')['data-media-inline'], 'job', 'job 无 args＝作业形态');
+    eq(renderOf('media_service')['data-media-inline'], 'pending', 'service 无媒体形态＝占位');
+    // ② args 定形：spec.kind / kind 分流
+    eq(renderOf('media_generate', { block: inFlight(JSON.stringify({ spec: { kind: 'image' } })) })['data-media-inline'], 'image', 'generate args spec.kind=image');
+    eq(renderOf('media_generate', { block: inFlight(JSON.stringify({ spec: { kind: 'music' } })) })['data-media-inline'], 'audio', 'generate args spec.kind=music＝音频形态');
+    eq(renderOf('media_asset', { block: inFlight(JSON.stringify({ action: 'list', kind: 'image' })) })['data-media-inline'], 'image', 'asset args kind=image（图像资产不再标成音频）');
+    // ③ result 定形（权威）＋状态＋缩略：settled 成功 ⇒ ok；图像产物带内容寻址缩略 URL
+    const doneP = renderOf('media_generate', { block: settled('media_generate', { spec: { kind: 'image' } }, { tool: 'media_generate', ok: true, assetIds: ['sha256:abc123'], summary: { kind: 'image' } }) });
+    eq(doneP['data-media-inline'], 'image', 'result.summary.kind=image');
+    eq(doneP['data-media-state'], 'ok', 'settled 非错误＝ok 状态');
+    ok(typeof doneP['data-thumb'] === 'string' && doneP['data-thumb'].startsWith('/media/objects/'), '图像产物带内容寻址缩略 URL（/media/objects/<id>）');
+    // ④ 错误/在途状态可见
+    const errP = renderOf('media_generate', { block: { ...settled('media_generate', { spec: { kind: 'image' } }, null), isError: true } });
+    eq(errP['data-media-state'], 'error', 'isError＝error 状态');
+    eq(renderOf('media_generate', { block: inFlight(JSON.stringify({ spec: { kind: 'image' } })) })['data-media-state'], 'running', '在途＝running 状态');
+    // ⑤ 图标不再是空灰盒：根元素 children 里必须有 svg（真图标形）
+    const glyphCheck = (() => {
+      const entry = reg.toolviews.find((r) => r.key === 'media_asset');
+      const outer = entry.Component({});
+      const inner = outer.type(outer.props);
+      const flat = [inner, ...(inner.children || [])].some((c) => c && (c.type === 'svg' || (c.children || []).some((g) => g && g.type === 'svg')));
+      return flat;
+    })();
+    ok(glyphCheck, '图标为真实 SVG 形（不再是空灰盒占位）');
+    return { detail: '形态由真实数据定形；running/ok/error 状态可见；缩略内容寻址；SVG 图标' };
   });
 
   await h.test('评审卡渲染：五个 verb 按钮齐全且点击只经框架下发的 act(verb)', async () => {

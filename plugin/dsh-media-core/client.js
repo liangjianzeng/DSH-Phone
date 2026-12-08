@@ -134,6 +134,9 @@ window.__ModuleLoader__.load({
       en: {
         thumbnail: 'image asset', audio: 'audio asset', video: 'video first frame',
         pending: 'awaiting artifact…', progress: 'progress',
+        // M1 升级（2026-12-09）：行内联形态按真实数据定形后新增的通用形态与状态词
+        asset: 'media asset', job: 'job',
+        stateRunning: 'running', stateError: 'failed', stateStopped: 'stopped',
         accept: 'Accept', reroll: 'Reroll', variation: 'Variation', publish: 'Publish',
         retryWithModel: 'Retry with model', reviewTitle: 'Review this generation',
         // P1-9（2026-12-08）：retry-with-model 选择面（provider/model payload）
@@ -249,8 +252,11 @@ window.__ModuleLoader__.load({
         videoResAutoHint: 'h3 default 832×480 · ltx default 512×512',
       },
       zh: {
-        thumbnail: '图像产物', audio: '音频产物', video: '视频首帧',
+        thumbnail: '图像产物', audio: '音频产物', video: '视频产物',
         pending: '等待产物…', progress: '进度',
+        // M1 升级（2026-12-09）：行内联形态按真实数据定形后新增的通用形态与状态词
+        asset: '媒体产物', job: '作业',
+        stateRunning: '进行中', stateError: '失败', stateStopped: '已停止',
         accept: '采纳', reroll: '重抽', variation: '变体', publish: '发布',
         retryWithModel: '换模型重试', reviewTitle: '评审本次生成',
         // P1-9（2026-12-08）：retry-with-model 选择面（provider/model payload）
@@ -365,23 +371,127 @@ window.__ModuleLoader__.load({
       },
     };
 
-    // 工具 wire name → 行内联媒体形态（media_generate 按 spec.kind 分流在 M1；
-    // M0-19 先按工具面定形：generate＝图像缩略，job＝视频首帧+进度，asset＝音频条，
-    // service 无媒体形态 → pending 占位）。
-    function mediaKindOf(name) {
-      if (name === 'media_generate') return 'image';
-      if (name === 'media_job') return 'video';
-      if (name === 'media_asset') return 'audio';
-      return 'pending';
+    // ── 行内联媒体形态（M1 升级，2026-12-09；取代 M0-19 的"按工具面定形"）────────
+    // M0-19 占位面：generate＝图像、asset＝音频条、job＝视频——三个都是**猜**的：
+    // 图像资产经 media_asset 列出时满屏"音频产物"（用户实证），图标是空灰盒。
+    // M1 口径（与"不猜内容"纪律同源）：
+    //   ① 形态由**真实数据**定：result.summary.kind ＞ args.spec.kind/args.kind ＞ 工具兜底；
+    //   ② 兜底不猜内容：generate/service 无 args ⇒ pending；asset ⇒ 通用媒体形态；job ⇒ 作业形态；
+    //   ③ 状态取自 block（running/ok/error/stopped，落 data-media-state），不再只有形态没有状态；
+    //   ④ 图标为真实 SVG 形（不再空灰盒）；图像产物带 assetId 时经 /media/objects/<id>
+    //      取真缩略（与 Host asset list 的 objectUrl 同口径；加载失败 onError 露出底形）。
+    const OBJECTS_ROUTE = '/media/objects';
+
+    function kindToShape(kind) {
+      if (kind === 'image') return 'image';
+      if (kind === 'video') return 'video';
+      if (kind === 'music' || kind === 'voice') return 'audio';
+      return 'pending'; // train/未识别 ⇒ 不猜形态
+    }
+
+    function parseJsonSafe(text) {
+      if (typeof text !== 'string' || !text) return null;
+      try { const v = JSON.parse(text); return v && typeof v === 'object' ? v : null; } catch { return null; }
+    }
+
+    /**
+     * 行内联媒体模型：形态/状态/缩略全部从真实 block 推导，猜不出来就明说 pending。
+     * @param {string} name wire name（media_generate|media_job|media_asset|media_service）
+     * @param {object} [props] 宿主 toolview props（block 可缺席——判据以空 props 直调）
+     */
+    function mediaInlineModel(name, props) {
+      const block = props && props.block;
+      const settled = !!(block && 'kind' in block);
+      // args：settled ⇒ call.args（已解析对象优先，argsRaw 兜底）；在途 ⇒ argsRaw 可能不完整（解析失败＝无 args）
+      let args = null;
+      if (block) {
+        if (settled) {
+          const call = block.call;
+          args = (call && typeof call.args === 'object' && call.args !== null) ? call.args : parseJsonSafe(call && call.argsRaw);
+        } else {
+          args = parseJsonSafe(block.argsRaw);
+        }
+      }
+      // result：settled 且非错误 ⇒ 工具返回文本块（工具面返回是 JSON 摘要 {tool,ok,summary,assetIds,…}）
+      let result = null;
+      if (settled && block && !block.isError && Array.isArray(block.content)) {
+        for (const part of block.content) {
+          if (part && part.type === 'text') { result = parseJsonSafe(part.text); if (result) break; }
+        }
+      }
+      // 状态：error ＞ stopped ＞ ok ＞ running ＞ unknown（data-media-state 的口径）
+      let state = 'unknown';
+      if (block) {
+        if (!settled) state = 'running';
+        else if (block.isError) state = 'error';
+        else if (block.meta && block.meta.stopped === true) state = 'stopped';
+        else state = 'ok';
+      }
+      // 形态：result.kind ＞ args.kind ＞ 工具兜底（兜底不猜内容）
+      let shape = 'pending';
+      const resultKind = result && result.summary && result.summary.kind;
+      const argsKind = (args && args.spec && args.spec.kind) || (args && args.kind) || null;
+      if (resultKind) shape = kindToShape(resultKind);
+      else if (argsKind) shape = kindToShape(argsKind);
+      else if (name === 'media_asset') shape = 'asset';
+      else if (name === 'media_job') shape = 'job';
+      // media_generate / media_service 无 args ⇒ 保持 pending（不猜内容）
+      // 缩略：图像形态 + 真 assetId ⇒ 内容寻址字节面（与 Host tools list 的 objectUrl 同口径）
+      let thumbUrl = null;
+      if (shape === 'image' && result && Array.isArray(result.assetIds) && typeof result.assetIds[0] === 'string') {
+        thumbUrl = `${OBJECTS_ROUTE}/${encodeURIComponent(result.assetIds[0])}`;
+      }
+      return { shape, state, thumbUrl };
+    }
+
+    /** 各形态的 14px SVG 图标（纯元素、零依赖；颜色走 currentColor 由外层 style 定）。 */
+    function mediaGlyph(kind) {
+      const svgProps = { width: 14, height: 14, viewBox: '0 0 16 16', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.2 };
+      if (kind === 'image') {
+        return h('svg', svgProps,
+          h('rect', { x: 1.5, y: 2.5, width: 13, height: 11, rx: 2 }),
+          h('circle', { cx: 5.5, cy: 6.5, r: 1.4 }),
+          h('path', { d: 'M2.5 12.5 L6 9 L8.5 11.5 L11 8.5 L13.5 12.5' }));
+      }
+      if (kind === 'audio') {
+        // 波形：五根高低错落的竖线（比旧三条更明确是"声音"）
+        return h('svg', svgProps,
+          h('path', { d: 'M2 6.5 v3 M4.5 4.5 v7 M7 3 v10 M9.5 5 v6 M12 6.5 v3', strokeLinecap: 'round' }));
+      }
+      if (kind === 'video') {
+        return h('svg', svgProps,
+          h('rect', { x: 1.5, y: 3, width: 13, height: 10, rx: 2 }),
+          h('path', { d: 'M6.5 6 L10 8 L6.5 10 Z', fill: 'currentColor', stroke: 'none' }));
+      }
+      if (kind === 'job') {
+        return h('svg', svgProps,
+          h('circle', { cx: 8, cy: 8, r: 6 }),
+          h('path', { d: 'M8 4.5 V8 L10.5 9.5', strokeLinecap: 'round' }));
+      }
+      if (kind === 'asset') {
+        return h('svg', svgProps,
+          h('path', { d: 'M2.5 5.5 L8 2.5 L13.5 5.5 L13.5 10.5 L8 13.5 L2.5 10.5 Z' }),
+          h('path', { d: 'M2.5 5.5 L8 8.5 L13.5 5.5 M8 8.5 V13.5' }));
+      }
+      // pending：虚线圆（"等待产物"的通用形）
+      return h('svg', svgProps, h('circle', { cx: 8, cy: 8, r: 6, strokeDasharray: '2.5 2.5' }));
     }
 
     // ── 组件 ──────────────────────────────────────────────────────────────
-    // 行内联：媒体形态占位。真字节 URL 走 Host `ctx.webServer.register` 的
-    // /media/objects/ 路由（src/index.mjs 已落，M1 接资源层）；本 M0-19 半只落
-    // 渲染面与槽位占用，不猜内容、不出占位产物冒充成片（诚实产物纪律）。
+    // 行内联：形态/状态/缩略全由 mediaInlineModel 从真实 block 推导（见上）。
+    // 状态视觉：error 红、stopped 黄、其余中性（宿主主题 token，不留字面 hex）。
+    // 图像缩略：thumbUrl 在场时 <img> 覆在图标形上（加载失败 onError 露出底形，
+    // 不拿裂图冒充产物）；缩略 URL 与 Host asset list 的 objectUrl 同口径
+    // （/media/objects/<assetId>，鉴权由路由层 token/cookie 自校验）。
     function MediaInline(props) {
-      const kind = (props && props.kind) || 'pending';
       const label = DICT[(props && props.lang) || 'zh'];
+      const name = (props && (props.toolName || props.name)) || '';
+      const model = mediaInlineModel(name, props);
+      const kind = model.shape;
+      const LABELS = {
+        image: label.thumbnail, audio: label.audio, video: label.video,
+        asset: label.asset, job: label.job, pending: label.pending,
+      };
       const box = {
         display: 'inline-flex', alignItems: 'center', gap: 6,
         border: '1px solid var(--dsw-alias-border-l1)',
@@ -390,42 +500,43 @@ window.__ModuleLoader__.load({
         color: 'var(--dsw-alias-label-secondary)',
         fontSize: 12, lineHeight: '20px',
       };
-      if (kind === 'image') {
-        // 图像缩略：16px 方形占位（真缩略图由 attachment 呈现层经 tool.call.images 填）
-        return h('span', { style: box, 'data-media-inline': 'image', title: label.thumbnail },
-          h('span', {
-            'aria-hidden': true,
-            style: { width: 16, height: 16, borderRadius: 3, background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', display: 'inline-block' },
-          }),
-          h('span', null, label.thumbnail));
+      // 状态视觉（只动颜色 token，不动布局）
+      if (model.state === 'error') {
+        box.color = 'var(--dsw-alias-state-error-primary)';
+        box.borderColor = 'var(--dsw-alias-state-error-primary)';
+      } else if (model.state === 'stopped') {
+        box.color = 'var(--dsw-alias-state-warn-primary)';
       }
-      if (kind === 'audio') {
-        // 音频条：三条竖线示意波形（纯 React 元素，卸载即随组件消失）
-        return h('span', { style: box, 'data-media-inline': 'audio', title: label.audio },
-          h('span', { 'aria-hidden': true, style: { display: 'inline-flex', alignItems: 'flex-end', gap: 2, height: 14 } },
-            [4, 9, 6].map((v, i) => h('i', {
-              key: i,
-              style: { width: 2, height: v, background: 'var(--dsw-alias-state-success-primary)', borderRadius: 1 },
-            }))),
-          h('span', null, label.audio));
+      const title = model.state === 'error' ? `${LABELS[kind]} · ${label.stateError}`
+        : model.state === 'stopped' ? `${LABELS[kind]} · ${label.stateStopped}`
+        : LABELS[kind];
+      // 图标位：14px SVG 形；图像形态且有真缩略时 <img> 覆盖其上
+      const iconBox = { position: 'relative', display: 'inline-flex', width: 16, height: 16, alignItems: 'center', justifyContent: 'center', flexShrink: 0 };
+      const children = [h('span', { key: 'glyph', 'aria-hidden': true, style: iconBox }, mediaGlyph(kind))];
+      if (model.thumbUrl) {
+        children.push(h('img', {
+          key: 'thumb', src: model.thumbUrl, alt: '', loading: 'lazy',
+          onError: (e) => { if (e && e.target) e.target.style.display = 'none'; },
+          style: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', objectFit: 'cover', borderRadius: 3 },
+          'data-media-thumb': model.thumbUrl,
+        }));
       }
-      if (kind === 'video') {
-        // 视频首帧 + 进度：首帧占位 + 进度条（progress ∈ [0,1]，缺省 0；
-        // 进度数据 M1 由 projection wire.view 下发，本层不折叠会话事件）
-        const pct = Math.max(0, Math.min(1, Number(props && props.progress) || 0));
-        return h('span', { style: box, 'data-media-inline': 'video', title: label.video },
-          h('span', {
-            'aria-hidden': true,
-            style: { width: 24, height: 16, borderRadius: 3, background: 'var(--dsw-alias-bg-layer-2)', border: '1px solid var(--dsw-alias-border-l2)', display: 'inline-block' },
-          }),
-          h('span', {
-            'aria-hidden': true,
-            role: 'progressbar', 'aria-valuenow': Math.round(pct * 100), 'aria-valuemin': 0, 'aria-valuemax': 100,
-            style: { width: 48, height: 4, borderRadius: 2, background: 'var(--dsw-alias-border-l2)', overflow: 'hidden', display: 'inline-block' },
-          }, h('i', { style: { display: 'block', width: `${pct * 100}%`, height: '100%', background: 'var(--dsw-alias-state-warn-primary)' } })),
-          h('span', null, label.progress));
+      // 视频形态在途时附进度条（progress 由 wire.view 下发时才有；缺省不显示假进度）
+      if (kind === 'video' && props && props.progress != null) {
+        const pct = Math.max(0, Math.min(1, Number(props.progress) || 0));
+        children.push(h('span', {
+          key: 'prog', 'aria-hidden': true,
+          role: 'progressbar', 'aria-valuenow': Math.round(pct * 100), 'aria-valuemin': 0, 'aria-valuemax': 100,
+          style: { width: 48, height: 4, borderRadius: 2, background: 'var(--dsw-alias-border-l2)', overflow: 'hidden', display: 'inline-block' },
+        }, h('i', { style: { display: 'block', width: `${pct * 100}%`, height: '100%', background: 'var(--dsw-alias-state-warn-primary)' } })));
       }
-      return h('span', { style: box, 'data-media-inline': 'pending' }, label.pending);
+      children.push(h('span', { key: 'text' }, LABELS[kind]));
+      return h('span', {
+        style: box, title,
+        'data-media-inline': kind,
+        'data-media-state': model.state,
+        'data-thumb': model.thumbUrl || undefined,
+      }, children);
     }
 
     // 评审卡 Body：verbs 按钮行。act(verb, payload?) 由 actionCards 框架下发
@@ -2614,7 +2725,9 @@ function assetPreview(item, t) {
             name: 'tool.call.toolview', key: name, id: `${PLUGIN_ID}:${name}`, locale: LOCALE_NS,
           // 批次 E（2026-12-08）：lang 不再硬编码 zh——宿主下发字符串 lang（zh/en）则跟随，
           // 缺席/非词表值兜底 zh（DICT 只有这两组，喂对象会取到 undefined 词表炸渲染）。
-          }, (props) => h(MediaInline, { ...props, kind: mediaKindOf(name), lang: (props && typeof props.lang === 'string' && (props.lang === 'zh' || props.lang === 'en')) ? props.lang : 'zh' }))), `media-client:toolview(${name})`);
+          // M1 升级（2026-12-09）：不再静态传 kind（mediaKindOf 按工具面猜形态）——
+          // 形态/状态由 MediaInline 经 mediaInlineModel 从真实 block 推导（result＞args＞兜底）。
+          }, (props) => h(MediaInline, { ...props, toolName: name, lang: (props && typeof props.lang === 'string' && (props.lang === 'zh' || props.lang === 'en')) ? props.lang : 'zh' }))), `media-client:toolview(${name})`);
         }
 
         // ③ media.review 评审卡 Body（挂进 actionCards 框架；框架在 conversation.chat.turnTail）。
@@ -2838,7 +2951,16 @@ function assetPreview(item, t) {
         // ②send 惰性解析（点击生成时才读快照；仍无会话 ⇒ 抛如实原因，表单上屏，
         // 不装"已发送"）。sessions 服务整体缺席才 send=null。
         function panelInjectCreate() {
-          const base = { panel: TAB_CREATE, load: makeLoader(TAB_CREATE), loadCaps: () => fetchList('config', { action: 'capabilities' }) };
+          // 参考图两缝与右栏 panelInject 同源补齐（2026-12-08 用户实证主区域上传
+          // 失败）：主区域创作页签缺 loadRefs/ingestRef ⇒ 上传/拍照必走"无接缝"
+          // 错误分支。取数通道不另起：与右栏同一条 fetchList。
+          const base = {
+            panel: TAB_CREATE,
+            load: makeLoader(TAB_CREATE),
+            loadCaps: () => fetchList('config', { action: 'capabilities' }),
+            loadRefs: () => fetchList('asset', { action: 'list', kind: 'image' }),
+            ingestRef: (args) => fetchList('asset', args),
+          };
           const sessions = safeGet(ctx, 'sessions');
           if (!sessions || typeof sessions.scope !== 'function' || !sessions.list) {
             console.warn('[media-panel] 主区域创作：sessions 服务缺席 ⇒ send=null');

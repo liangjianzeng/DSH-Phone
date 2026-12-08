@@ -97,7 +97,7 @@
   "queue_ok": true,
   "interrupt_ok": false,
   "endpoint": "http://127.0.0.1:8188",
-  "probedAt": "2026-12-08T10:14:27.739Z",
+  "probedAt": "2026-12-08T16:52:34.640Z",
   "mode": "fixture",
   "verdict": "REJECT_FAKE_COMFYUI",
   "reasons": [

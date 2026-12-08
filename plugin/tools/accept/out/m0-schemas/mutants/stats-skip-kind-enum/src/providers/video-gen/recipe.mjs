@@ -220,6 +220,29 @@ const LTX_MODELS = Object.freeze([
  * 常量就是注册时的锚点，改模板文本必然 ≠ 常量 ⇒ RECIPE_DRIFT。
  */
 const H3_SHA16 = '91035c2869a71896';
+
+// h3 i2v（2026-12-08 能力矩阵补足）：t2v 同构 + LoadImage 首帧条件化——
+// MiniMaxH3ImageToVideo 的 optional first_frame/last_frame（活体 object_info 实证）。
+// 模板文本由 H3_GRAPH_TEXT 派生；sha16 在文本上算锁（与 LTX_I2V_SHA16 同纪律）。
+const H3_I2V_GRAPH_TEXT = Object.freeze(
+  H3_GRAPH_TEXT
+    .replace('"6": {"class_type": "MiniMaxH3ImageToVideo"', '"IMG": {"class_type": "LoadImage", "inputs": {"image": "REF_PLACEHOLDER"}},\n  "6": {"class_type": "MiniMaxH3ImageToVideo"')
+    .replace('"length": 39}},', '"length": 39, "first_frame": ["IMG", 0]}},'),
+);
+if (!H3_I2V_GRAPH_TEXT.includes('"first_frame": ["IMG", 0]')) {
+  throw new Error('H3_I2V_GRAPH_TEXT 派生失败（first_frame 未注入）——拒落半截图');
+}
+const H3_I2V_SHA16 = recipeSha16(H3_I2V_GRAPH_TEXT).sha16;
+// m6 attest（2026-12-08 live 跑 · 804af2a6）：首帧条件化真跑成立（832×480×39 帧）。
+const ATTEST_H3_I2V = Object.freeze({
+  wallMs: 74444,
+  note: 'm6 live：first_frame 条件化真跑（832×480，39 帧档）',
+  promptId: '804af2a6-7e26-4efd-8714-465890908015',
+  host: 'comfyui:8188',
+  seed: 20261208,
+  out: '910e29d21bb115a8055cb09aad6ad1bbd01e33d47cb374485748b221cb448063',
+  attestedAt: '2026-12-08T21:14:00+08:00',
+});
 const LTX_SHA16 = 'f94eb8460c828975';
 
 /** i2v 图锁字节：从 m4 归档直读（单一事实源，免手抄转录错）。
@@ -238,6 +261,7 @@ export const VIDEO_RECIPES = Object.freeze({
     revision: 1,
     kind: 'video',
     engine: 'h3',
+    mode: 't2v',
     /** API-format 图（文本形态驻留以保 1.0/24.0 字面量；graphOf() 会给解析后的对象）。 */
     graphText: H3_GRAPH_TEXT,
     sha16: H3_SHA16,
@@ -316,12 +340,75 @@ export const VIDEO_RECIPES = Object.freeze({
     }),
   },
 
+  // h3 i2v（2026-12-08 能力矩阵补足 · attest m6）：首帧图像条件化图生视频。
+  // 结构锁＝t2v 图＋LoadImage＋first_frame；其余档位/口径与 h3 t2v 同源同纪律。
+  'minimax.h3.fl2va.i2v': {
+    id: 'minimax.h3.fl2va.i2v',
+    provider: 'video',
+    revision: 1,
+    kind: 'video',
+    engine: 'h3',
+    mode: 'i2v',
+    graphText: H3_I2V_GRAPH_TEXT,
+    sha16: H3_I2V_SHA16,
+    argBindings: Object.freeze({ ...H3_ARG_BINDINGS, refImage: 'IMG.image' }),
+    floatBindings: H3_FLOAT_BINDINGS,
+    presets: {
+      'day0-min': { width: 832, height: 480, length: 39, steps: 4 },
+      'vae-int8': { vaeVideo: 'minimax_h3_video_vae_int8_convrot.safetensors' },
+      'vae-fp16-fallback': { vaeVideo: 'minimax_h3_video_vae_fp16.safetensors' },
+    },
+    vaeDefault: 'minimax_h3_video_vae_int8_convrot.safetensors',
+    vaeFallback: 'minimax_h3_video_vae_fp16.safetensors',
+    vaeDefaultAttested: false,
+    defaultResolution: Object.freeze({ width: 832, height: 480 }),
+    unattestedPresets: Object.freeze([
+      'turbo-4step-768p',
+      'ref2v-turbo-4step',
+      'latent-upscale',
+    ]),
+    requires: {
+      nodes: { core: [...H3_CORE_NODES, 'LoadImage'], custom: [] },
+      comfyCommit: ATTEST_H3.comfyCommit,
+      customNodeVersions: {},
+      models: H3_MODELS,
+    },
+    sampling: Object.freeze({ steps: 4, sampler: 'res_multistep', scheduler: 'simple', denoise: 1.0, fps: 24, length: 39 }),
+    vramProfile: null,
+    vramCaliber: Object.freeze({
+      source: 'measured',
+      caliber: 'pool_staged_weights',
+      stagedWeightMB: ATTEST_H3.stagedWeightMB,
+      poolPeakGiB: ATTEST_H3.poolPeakGiB,
+      perModelIncrement: 'unobserved',
+      why: '同 h3 t2v：GB10 NVML 掉线 ⇒ 单模型增量不可剥离，不猜数',
+    }),
+    wallMs: Object.freeze({ value: ATTEST_H3_I2V.wallMs, source: ATTEST_H3_I2V.wallMs != null ? 'measured' : null, note: ATTEST_H3_I2V.note }),
+    evidence: {
+      promptId: ATTEST_H3_I2V.promptId,
+      host: ATTEST_H3_I2V.host,
+      wallMs: ATTEST_H3_I2V.wallMs,
+      seed: ATTEST_H3_I2V.seed,
+      out: ATTEST_H3_I2V.out ? `sha256:${ATTEST_H3_I2V.out}` : null,
+    },
+    attest: { file: 'docs/attest/m6-h3-i2v-2026-12-08.json', attestedAt: ATTEST_H3_I2V.attestedAt },
+    defaultLength: 39,
+    frameRangeFlag: Object.freeze({
+      trainedRangeFrames: [124, 362],
+      trainedRangeSource: 'inferred',
+      day0Frames: 39,
+      day0Position: 'supported-but-outside-trained-range',
+      note: '同 h3 t2v：39 帧在训练范围外（旗不洗白）',
+    }),
+  },
+
   'ltx25.distilled.nvfp4.t2v': {
     id: 'ltx25.distilled.nvfp4.t2v',
     provider: 'video',
     revision: 1,
     kind: 'video',
     engine: 'ltx',
+    mode: 't2v',
     /** 量化档定案旗（lead 决策③ 2026-12-06）：nvfp4 定案，**不做 int8 对比、代码里不留
      *  int8 切换分支**。模板默认 int8，盘上 NVFP4 版按用户量化纪律（NVFP4>int8>fp8）切换，
      *  Day 0 真跑成立（attest Q3）。 */

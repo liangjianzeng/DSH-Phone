@@ -97,7 +97,7 @@
   "queue_ok": true,
   "interrupt_ok": false,
   "endpoint": "http://100.100.140.75:8188",
-  "probedAt": "2026-12-08T10:14:44.993Z",
+  "probedAt": "2026-12-08T16:52:53.025Z",
   "mode": "fixture",
   "verdict": "ACCEPT_REAL_COMFYUI",
   "reasons": [],
