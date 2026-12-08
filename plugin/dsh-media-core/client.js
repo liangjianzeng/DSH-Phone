@@ -1451,9 +1451,13 @@ function assetPreview(item, t) {
       // 能力组（2026-12-08 整体重组）：当前 kind+provider 的**全部**能力（video-gen
       // 跨引擎×模式有多条：h3-t2v/ltx-t2v/ltx-i2v）——模式/配方/参考图可用性全从
       // 这组派生：同源注册表，不手写镜像。
-      const kindCaps = capList.filter((c) => c && c.provider === effectiveProvider && (!kind || c.kind === kind));
+      // auto-provider（''）⇒ 按 kind 取并集（服务端 auto 也按 kind 选；客户端
+      // 单 provider 精确匹配在 auto 下会空组 ⇒ i2v 被误显"未落地"，2026-12-08 修）。
+      const kindCaps = capList.filter((c) => c && (!kind || c.kind === kind) && (!effectiveProvider || c.provider === effectiveProvider));
+      // auto 下的族判定基准：并集首条的 provider（服务端 auto 亦按 kind 选首条同源）。
+      const effProv = effectiveProvider || (kindCaps[0] ? kindCaps[0].provider : '');
       const effCap = kindCaps[0] || null;
-      const modelSupported = !!(effCap && Array.isArray(effCap.declaredParams) && effCap.declaredParams.includes('model'));
+      const modelSupported = kindCaps.some((c) => Array.isArray(c.declaredParams) && c.declaredParams.includes('model'));
       const modelFeed = caps && Array.isArray(caps.models) ? caps.models : [];
       // 模型下拉按 kind+provider 过滤（用户点名"生图模型下面挂着生视频模型"）：
       // 选项＝能力组声明的 model 标签 ∩ media_models 登记实况；组空 ⇒ 不下拉。
@@ -1474,9 +1478,7 @@ function assetPreview(item, t) {
       // P1-1：providerParams 动态参数键（剔除 'model'——已有专用模型下拉，避免重复入口）。
       // 批次 B（2026-12-08）：分辨率键（width/height/preset）也摘出通用网格——
       // 进专用分辨率区块（用户点名的"最基础选择"不再埋没）。
-      const allParamKeys = effCap && Array.isArray(effCap.declaredParams)
-        ? effCap.declaredParams.filter((k) => k !== 'model')
-        : [];
+      const allParamKeys = [...new Set(kindCaps.flatMap((c) => (Array.isArray(c.declaredParams) ? c.declaredParams : [])))].filter((k) => k !== 'model');
       // 2026-12-08 用户实证：prompt/negative 已有专用控件（主提示词框/负面提示框），
       // 网格再暴露＝"两个提示词"重复入口 ⇒ 剔除。
       const pparamKeys = allParamKeys.filter((k) => !CREATE_RES_KEYS.has(k) && k !== 'prompt' && k !== 'negative');
@@ -1484,7 +1486,7 @@ function assetPreview(item, t) {
       // 批次 B：预设档位下拉只在 provider 声明 'preset' 且是 comfyui（镜像档位
       // CREATE_COMFY_PRESETS 的唯一合法来源）时出现；其他 provider 声明 preset
       // 也不猜档位词表（只出 width/height 显式输入）。
-      const resPresetSupported = resKeys.includes('preset') && effectiveProvider === 'comfyui';
+      const resPresetSupported = resKeys.includes('preset') && effProv === 'comfyui';
       // 批次 F2：video 引擎默认（model 前缀映射 minimax-h3→h3 / ltx→ltx；provider.mjs:44-45
       // 模型名）。引擎不明（auto 多候选/未选 model）⇒ 不预填，占位符如实显两引擎缺省。
       const videoEngineDefaults = kind === 'video'
@@ -1512,10 +1514,10 @@ function assetPreview(item, t) {
       // pparams[k] 空 ⇒ 显示默认值；用户改动优先；用户清空（''）⇒ 显空＝后端缺省
       // （提交侧 buildProviderParams 空值不下发 ⇒ 服务端缺省＝所显默认，所见即所得）。
       const ppDefault = (k) => {
-        if (effectiveProvider === 'comfyui' && kind === 'image' && k === 'preset') return CREATE_COMFY_PRESETS[0];
+        if (effProv === 'comfyui' && kind === 'image' && k === 'preset') return CREATE_COMFY_PRESETS[0];
         // video 默认值直读服务端 capability（配方同源，含 seed 从图读）：解析序
         // recipeId > 引擎前缀 > 服务端回落引擎（h3，resolveRecipe 的兜底）。服务端缺席（旧）才回落镜像。
-        if (createProviderFamily(effectiveProvider) === 'video') {
+        if (createProviderFamily(effProv) === 'video') {
           const v = videoDefaultsFor(k);
           if (v != null) return v;
         }
@@ -1526,7 +1528,7 @@ function assetPreview(item, t) {
           return undefined; // 引擎/配方都不明 ⇒ 不预填（与 steps/宽高同纪律）
         }
         if (videoEngineDefaults && (k === 'width' || k === 'height' || k === 'steps')) return videoEngineDefaults[k];
-        const d = createDefaultsFor(effectiveProvider);
+        const d = createDefaultsFor(effProv);
         return d && d[k] != null ? String(d[k]) : undefined;
       };
       // 2026-12-08 用户要求：空着没默认又不常用的折叠进"更多参数"；选择项（引擎/配方 ID/
@@ -1535,7 +1537,7 @@ function assetPreview(item, t) {
       const ppPrimaryKeys = pparamKeys.filter((k) => PP_ALWAYS_KEYS.has(k) || ppDefault(k) != null);
       const ppMoreKeys = pparamKeys.filter((k) => !ppPrimaryKeys.includes(k));
       // 清晰度档解析：家族 + 引擎（video 引擎不明回落 h3，与 resolveRecipe 兜底同序）。
-      const resFamily = createProviderFamily(effectiveProvider);
+      const resFamily = createProviderFamily(effProv);
       const resEngine = resFamily === 'video' ? ((videoEngineDefaults && videoEngineDefaults.engine) || 'h3') : null;
       const resTiers = resFamily === 'comfyui'
         ? RES_TIER_TABLE.comfyui
@@ -1747,8 +1749,8 @@ function assetPreview(item, t) {
         // · width/height 显式输入优先于档位（provider 编译序 pp > render > preset）；
         // · 生效后端一个分辨率键都没声明 ⇒ 如实说"未开放"，不装样子。
         // 值仍走 providerParams 逃生舱（buildProviderParams 对账 allParamKeys）。
-        resKeys.length || (effectiveProvider && (kind === 'image' || kind === 'video'))
-          ? h('div', { style: PS.section, 'data-media-create-resolution': effectiveProvider || 'auto' },
+        resKeys.length || (effProv && (kind === 'image' || kind === 'video'))
+          ? h('div', { style: PS.section, 'data-media-create-resolution': effProv || 'auto' },
             h('div', { style: PS.sectionTitle }, tk(t, 'createResTitle')),
             // 参考图在场 ⇒ 分辨率默认走原图比例派生（提交时服务端算）；显式宽×高最优先。
             refAssetId && (refItems || []).find((it) => it.assetId === refAssetId)
