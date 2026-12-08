@@ -478,6 +478,18 @@ async function casePanelFields(h, surface, src) {
     assertM1UiOccupancy(reg);
     return { detail: RIGHT_TAB_KEYS.join('/') };
   });
+
+  // i2v 纳入创作面（2026-12-08 用户要求）：picker 控件 + refAssets 挂载 + 双语言字典 + loadRefs 缝。
+  await h.test('i2v 参考图 picker 纳入创作面：控件/refAssets/双语言字典/loadRefs 缝齐', () => {
+    match(src, /data-media-create-ref/, '创作面应有 i2v 参考图 picker');
+    match(src, /spec\.refAssets = \[\{ assetId: refAssetId/, '选图应挂 spec.refAssets（role img2img）');
+    match(src, /loadRefs: \(\) => fetchList\('asset', \{ action: 'list', kind: 'image' \}\)/, '图像资产清单走 remote asset 缝（kind 过滤）');
+    for (const k of ['createRefLabel', 'createRefHint', 'createRefNone']) {
+      const n = (src.match(new RegExp(k + ':', 'g')) || []).length;
+      ok(n >= 2, `${k} 应 zh/en 双语言字典都有值，实得 ${n} 处`);
+    }
+    return { detail: 'picker + refAssets + 双语言字典 + loadRefs' };
+  });
   await h.test('页签渲染面存在且数据源＝同一 Host 方法（源码纪律：面板取数走 callHost，不另起数据通道）', () => {
     // 源码纪律：右栏页签的渲染组件必须从 hostMethods/callHost 取数（client.js 是浏览器
     // artifact，取数经宿主桥；这里判"没有自己折事件/没有第二数据源"的纪律面）。

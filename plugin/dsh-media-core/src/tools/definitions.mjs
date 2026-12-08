@@ -67,6 +67,8 @@ export function toolDefinitions() {
         '【出网】+【第三方费用】：先出确认票（预计 gpuMs / queueWaitMs 与对端），用户确认后才提交，未确认不产生任何出站。' +
         `kind ∈ ${M0_REGISTERED_KINDS.join('|')}（M4 才加 asr/vision-eval/dataset）；` +
         'providerParams 只在 provider 显式声明的键内接受，未声明键直接 BAD_SPEC。' +
+        'i2v：providerParams.recipeId=ltx25.distilled.nvfp4.i2v ＋ refAssets[].assetId（库内图像资产）；' +
+        'width/height 不给 ⇒ 按参考图实测 dims 保原图比例派生；h3 只有 t2v（带 ref 拒）。' +
         NO_SILENT_FALLBACK,
       input: {
         spec: {
@@ -182,6 +184,7 @@ const SPEC_SCHEMA = {
     styleRefs: { type: 'array', items: { type: 'string' } },
     refAssets: {
       type: 'array',
+      description: 'i2v 参考图（仅 video i2v 配方消费；h3 只有 t2v）。assetId＝资产库图像资产内容寻址 id（media_asset{action:"list",kind:"image"} 可列；video i2v 不接 attachmentId）。width/height 不给 ⇒ 工具线按参考图 manifest 实测 dims 保原图比例派生（长边≤1152、落 32 网格）；ref 缺实测 ⇒ 响亮拒不编数。',
       items: {
         type: 'object',
         properties: { attachmentId: { type: 'string' }, assetId: { type: 'string' }, role: { type: 'string', enum: [...REF_ROLES] } },

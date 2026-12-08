@@ -155,6 +155,7 @@ window.__ModuleLoader__.load({
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
         createParamsTitle: 'Provider parameters', createCompositionTitle: 'Composition (video)',
         createDuration: 'Duration (s)', createSeed: 'Seed',
+        createRefLabel: 'Ref image (i2v first frame)', createRefHint: 'Pick an image ⇒ i2v (recipe id auto-filled); omitted W×H ⇒ derived from source aspect', createRefNone: 'No ref (text-to-video)',
         createNoCaps: 'No provider registered yet — add one under Settings → Providers. Kinds shown are fallback candidates only.',
         createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
         createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation. Track progress in the Queue tab.',
@@ -264,6 +265,7 @@ window.__ModuleLoader__.load({
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
         createParamsTitle: 'Provider 参数', createCompositionTitle: '构图（视频）',
         createDuration: '时长（秒）', createSeed: '种子',
+        createRefLabel: '参考图（i2v 首帧）', createRefHint: '选图 ⇒ i2v（配方 ID 自动填）；不给分辨率 ⇒ 按原图比例派生', createRefNone: '无参考图（文生视频）',
         createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加；当前类型仅为兜底候选。',
         createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
         createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。生成进度可到队列页签跟踪。',
@@ -1337,6 +1339,11 @@ function assetPreview(item, t) {
       const [pparams, setPparams] = useState({}); // providerParams 逃生舱（按 declaredParams 动态渲染）
       const [showMorePp, setShowMorePp] = useState(false); // 无默认·不常用参数折叠（2026-12-08 用户要求）
       const [resQuality, setResQuality] = useState('sd'); // 标清/高清档（默认标清=当前推荐值）
+      // i2v 参考图（2026-12-08 用户要求纳入 UI）：选图 ⇒ spec.refAssets；
+      // 不给分辨率 ⇒ 工具线按参考图实测 dims 原图比例派生（provider resolveAspectDims）。
+      const [refAssetId, setRefAssetId] = useState('');
+      const [refItems, setRefItems] = useState(null); // null=未取/未接通（不装已有清单）
+      const [refError, setRefError] = useState(null);
       const [status, setStatus] = useState(null); // null | 'sending' | 'sent' | 'error'
       const [sentCreated, setSentCreated] = useState(false); // sent 是否落入新建的创作会话
       const [error, setError] = useState(null);
@@ -1356,6 +1363,28 @@ function assetPreview(item, t) {
             console.warn('[media-panel] 能力清单获取失败:', e);
           });
       }, [loadCaps]);
+
+      // 参考图清单（i2v）：挂载拉一次图像资产；取失败如实上屏，不装已有清单。
+      useEffect(() => {
+        const loadRefs = props && typeof props.loadRefs === 'function' ? props.loadRefs : null;
+        if (!loadRefs || refItems) return;
+        Promise.resolve(loadRefs())
+          .then((out) => {
+            const items = out && Array.isArray(out.items) ? out.items.filter((it) => it && /^image\//.test(String(it.mime || ''))) : [];
+            setRefItems(items);
+            setRefError(null);
+          })
+          .catch((e) => { setRefError(e && e.message ? String(e.message) : String(e)); });
+      }, [props && props.loadRefs]);
+
+      const onRefChange = (v) => {
+        setRefAssetId(v);
+        // 选图 ⇒ i2v：配方 ID 自动填 ltx i2v（字段可见可改）；t2v 配方带 ref 会被 provider 响亮拒。
+        if (v) {
+          const rid = typeof pparams.recipeId === 'string' ? pparams.recipeId.trim() : '';
+          if (!rid.endsWith('.i2v')) setPparams({ ...pparams, recipeId: 'ltx25.distilled.nvfp4.i2v' });
+        }
+      };
 
       const capList = caps && Array.isArray(caps.capabilities) ? caps.capabilities : [];
       const kindOptions = caps && Array.isArray(caps.kinds) && caps.kinds.length ? caps.kinds : CREATE_KINDS_FALLBACK;
@@ -1507,6 +1536,8 @@ function assetPreview(item, t) {
         const pp = buildProviderParams();
         if (pp) spec.providerParams = pp;
         if (negative.trim()) spec.negative = negative.trim();
+        // i2v 参考图（2026-12-08）：选了图才挂 refAssets；t2v 不挂。
+        if (refAssetId) spec.refAssets = [{ assetId: refAssetId, role: 'img2img' }];
         const comp = buildComposition();
         if (comp) spec.composition = comp;
         const render = {};
@@ -1735,6 +1766,16 @@ function assetPreview(item, t) {
         kind === 'video'
           ? h('div', { style: PS.section },
             h('div', { style: PS.sectionTitle }, tk(t, 'createCompositionTitle')),
+            // i2v 参考图选择器（2026-12-08）：选图 ⇒ refAssets；分辨率不给 ⇒ 原图比例派生。
+            h('div', { style: fieldStyle, 'data-media-create-ref': true },
+              h('label', { style: labelStyle }, tk(t, 'createRefLabel')),
+              h('select', { style: inputStyle, value: refAssetId, onChange: (e) => onRefChange(e.target.value), 'data-media-create-ref-select': true },
+                h('option', { value: '' }, refItems === null ? tk(t, 'loadingLabel') : tk(t, 'createRefNone')),
+                ...(refItems || []).map((it) => h('option', { key: it.assetId, value: it.assetId },
+                  `${String(it.assetId).slice(7, 19)}… ${it.width}×${it.height}`))),
+              refError
+                ? h('span', { style: PS.meta }, refError)
+                : h('span', { style: PS.meta }, tk(t, 'createRefHint'))),
             h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 } },
               h('div', { style: fieldStyle },
                 h('label', { style: labelStyle }, tk(t, 'createDuration')),
@@ -2635,7 +2676,7 @@ function assetPreview(item, t) {
         function panelInject(panel, sessionId) {
           // 能力清单句柄（创作页签真值源）：kind/provider 下拉从注册表派生，
           // 客户端不写死类型清单（2026-12-07 去写死）。
-          const base = { panel, load: makeLoader(panel), loadCaps: () => fetchList('config', { action: 'capabilities' }) };
+          const base = { panel, load: makeLoader(panel), loadCaps: () => fetchList('config', { action: 'capabilities' }), loadRefs: () => fetchList('asset', { action: 'list', kind: 'image' }) };
           // 服务页签：probe/status 动作句柄（2026-12-07）——面板行内按钮走与
           // 列表同一条 remote 通道；结果如实呈现（fleet 缺席/未登记都上屏，不装）。
           if (panel === TAB_SERVICES) return { ...base, svcAction: (args) => fetchList('service', args) };
