@@ -479,7 +479,8 @@ async function casePanelFields(h, surface, src) {
     return { detail: RIGHT_TAB_KEYS.join('/') };
   });
 
-  // i2v 纳入创作面（2026-12-08 用户要求）：picker 控件 + refAssets 挂载 + 双语言字典 + loadRefs 缝。
+  // i2v 纳入创作面（2026-12-08 用户要求）＋整体重组：模式派生芯片/参考图三来源/
+  // 配方下拉/模型按 kind 过滤/ingest 缝——全部同源注册表派生，不手写镜像。
   await h.test('i2v 参考图 picker 纳入创作面：控件/refAssets/双语言字典/loadRefs 缝齐', () => {
     match(src, /data-media-create-ref/, '创作面应有 i2v 参考图 picker');
     match(src, /spec\.refAssets = \[\{ assetId: refAssetId/, '选图应挂 spec.refAssets（role img2img）');
@@ -489,6 +490,20 @@ async function casePanelFields(h, surface, src) {
       ok(n >= 2, `${k} 应 zh/en 双语言字典都有值，实得 ${n} 处`);
     }
     return { detail: 'picker + refAssets + 双语言字典 + loadRefs' };
+  });
+
+  await h.test('整体重组：模式派生/参考图三来源+重置/配方下拉/模型 kind 过滤/ingest 缝', () => {
+    match(src, /data-media-create-mode/, '应有模式与参考图区块');
+    match(src, /const kindCaps = capList\.filter/, '能力组应按 kind+provider 过滤（同源派生）');
+    match(src, /const recipeOptions = /, '配方选项应从能力组 recipeId 派生');
+    match(src, /capModels\.includes\(m\)/, '模型选项应按能力组 model 标签过滤');
+    match(src, /data-media-create-ref-upload/, '参考图来源应有上传');
+    match(src, /data-media-create-ref-camera/, '参考图来源应有拍照');
+    match(src, /data-media-create-ref-reset/, '参考图应可重置');
+    match(src, /ingestRef: \(args\) => fetchList\('asset', args\)/, '入库应走 remote asset 缝');
+    match(src, /action: 'ingest', bytesBase64: b64, mime, source/, '上传应提交 ingest 动作');
+    match(src, /createRefEmpty/, '空仓态应有诚实文案键');
+    return { detail: 'mode/kindCaps/recipeOptions/modelFilter/upload+camera+reset/ingest' };
   });
   await h.test('页签渲染面存在且数据源＝同一 Host 方法（源码纪律：面板取数走 callHost，不另起数据通道）', () => {
     // 源码纪律：右栏页签的渲染组件必须从 hostMethods/callHost 取数（client.js 是浏览器

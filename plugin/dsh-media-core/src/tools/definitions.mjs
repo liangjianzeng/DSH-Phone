@@ -119,19 +119,25 @@ export function toolDefinitions() {
       isConcurrencySafe: true, // 读多写少；delete 是四步且需审批，不放并发批里
       approvalActions: ['删模型'],
       description:
-        '资产库四动作：action ∈ get|list|favorite|delete。' +
+        '资产库六动作：action ∈ get|list|favorite|delete|publish|ingest。' +
         'get 返回**归一化 AssetManifest**（R 字段齐全、未观测量为 null）；' +
         'favorite 只写 `favoriteAt` 水印，不产生第二份文件（去重按 sha256 + 血缘）；' +
         'delete 走四步（软删→引用计数→TTL 清扫→物理删），`usedBy>0` 直接拒删并回显占用者，' +
-        '被引用的**模型**要删必须走【删模型】审批；删已删的资产回 GHOST_ASSET 而不是"删除成功"。',
+        '被引用的**模型**要删必须走【删模型】审批；删已删的资产回 GHOST_ASSET 而不是"删除成功"；' +
+        'publish 把资产发布到交付目录（文件名带分辨率标签）；' +
+        'ingest 把面板上传/拍照的图像字节入库（bytesBase64+mime image/*；落库闸实测尺寸，' +
+        '血缘 provider=host-upload；i2v/i2i 参考图来源之一）。',
       input: {
-        action: 'get|list|favorite|delete',
+        action: 'get|list|favorite|delete|publish|ingest',
         assetId: 'string?',
         sha256: 'string?',
         sessionId: 'string?',
         kind: 'string?',
         limit: 'number(1..500)?',
         reason: 'string?',
+        bytesBase64: 'string?（ingest：图像字节 base64）',
+        mime: 'string?（ingest：image/*）',
+        source: 'string?（ingest：upload|camera）',
       },
     },
     {

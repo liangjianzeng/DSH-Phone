@@ -155,7 +155,14 @@ window.__ModuleLoader__.load({
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
         createParamsTitle: 'Provider parameters', createCompositionTitle: 'Composition (video)',
         createDuration: 'Duration (s)', createSeed: 'Seed',
-        createRefLabel: 'Ref image (i2v first frame)', createRefHint: 'Pick an image ⇒ i2v (recipe id auto-filled); omitted W×H ⇒ derived from source aspect', createRefNone: 'No ref (text-to-video)',
+        createModeTitle: 'Mode & ref image', createModeHint: 'Available modes: {modes} — mode derives from kind + ref image + recipe, not hand-picked',
+        createRefLabel: 'Ref image (mode source)', createRefHint: 'Pick/upload an image ⇒ switches to a ref recipe; omitted W×H ⇒ derived from source aspect',
+        createRefNone: 'No ref', createRefEmpty: 'Repo has no image assets — upload or capture one',
+        createRefUnsupported: 'This backend declares no ref recipe (i2v/i2i not landed)', createR2vUnsupported: 'r2v: no engine declares it (maxRefs=1) — not opened',
+        createRefUpload: 'Upload', createRefCamera: 'Camera', createRefReset: 'Reset', createRefRefresh: 'Refresh',
+        createRefImageOnly: 'Image only (got {got})', createRefNoSeam: 'Ingest seam absent — remote media unavailable',
+        createRefIngesting: 'Ingesting…', createRefDerived: 'Selected {w}×{h} ⇒ derived from source aspect on submit (long edge ≤1152, 32-grid)',
+        createResDerived: 'Ref image {w}×{h} ⇒ omitted W×H derives from source aspect on submit; explicit W×H wins',
         createNoCaps: 'No provider registered yet — add one under Settings → Providers. Kinds shown are fallback candidates only.',
         createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
         createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation. Track progress in the Queue tab.',
@@ -265,7 +272,14 @@ window.__ModuleLoader__.load({
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
         createParamsTitle: 'Provider 参数', createCompositionTitle: '构图（视频）',
         createDuration: '时长（秒）', createSeed: '种子',
-        createRefLabel: '参考图（i2v 首帧）', createRefHint: '选图 ⇒ i2v（配方 ID 自动填）；不给分辨率 ⇒ 按原图比例派生', createRefNone: '无参考图（文生视频）',
+        createModeTitle: '模式与参考图', createModeHint: '可用模式：{modes}——模式由 类型+参考图+配方 派生，非手选',
+        createRefLabel: '参考图（模式来源）', createRefHint: '选图/上传 ⇒ 切参考图配方；不给分辨率 ⇒ 按原图比例派生',
+        createRefNone: '无参考图', createRefEmpty: '仓库无图像资产——可上传或拍照',
+        createRefUnsupported: '当前后端无参考图配方（i2v/i2i 未落地）', createR2vUnsupported: 'r2v：无引擎声明（maxRefs=1），未开放',
+        createRefUpload: '上传', createRefCamera: '拍照', createRefReset: '重置', createRefRefresh: '重载',
+        createRefImageOnly: '只收图像（实得 {got}）', createRefNoSeam: '入库缝缺席——remote media 不可用',
+        createRefIngesting: '入库中…', createRefDerived: '已选 {w}×{h} ⇒ 提交时按原图比例派生（长边≤1152、32 网格）',
+        createResDerived: '参考图 {w}×{h} ⇒ 不给宽×高则提交时按原图比例派生；显式宽×高最优先',
         createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加；当前类型仅为兜底候选。',
         createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
         createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。生成进度可到队列页签跟踪。',
@@ -1344,6 +1358,11 @@ function assetPreview(item, t) {
       const [refAssetId, setRefAssetId] = useState('');
       const [refItems, setRefItems] = useState(null); // null=未取/未接通（不装已有清单）
       const [refError, setRefError] = useState(null);
+      const [refReload, setRefReload] = useState(0); // 重载键：刷新/入库后 +1（effect 去重靠它）
+      const [refIngesting, setRefIngesting] = useState(false);
+      const fileRefInputRef = useRef(null);
+      const camRefInputRef = useRef(null);
+      const refFetchKey = useRef('');
       const [status, setStatus] = useState(null); // null | 'sending' | 'sent' | 'error'
       const [sentCreated, setSentCreated] = useState(false); // sent 是否落入新建的创作会话
       const [error, setError] = useState(null);
@@ -1364,10 +1383,13 @@ function assetPreview(item, t) {
           });
       }, [loadCaps]);
 
-      // 参考图清单（i2v）：挂载拉一次图像资产；取失败如实上屏，不装已有清单。
+      // 参考图清单（i2v/i2i）：挂载拉一次图像资产；重载键 +1（刷新/入库）再拉。
+      // 三态诚实：null=加载中；error=上屏原因；空数组=仓库无图像资产（提示上传/拍照）。
       useEffect(() => {
         const loadRefs = props && typeof props.loadRefs === 'function' ? props.loadRefs : null;
-        if (!loadRefs || refItems) return;
+        const key = String(refReload);
+        if (!loadRefs || refFetchKey.current === key) return;
+        refFetchKey.current = key;
         Promise.resolve(loadRefs())
           .then((out) => {
             const items = out && Array.isArray(out.items) ? out.items.filter((it) => it && /^image\//.test(String(it.mime || ''))) : [];
@@ -1375,15 +1397,49 @@ function assetPreview(item, t) {
             setRefError(null);
           })
           .catch((e) => { setRefError(e && e.message ? String(e.message) : String(e)); });
-      }, [props && props.loadRefs]);
+      }, [props && props.loadRefs, refReload]);
 
       const onRefChange = (v) => {
         setRefAssetId(v);
-        // 选图 ⇒ i2v：配方 ID 自动填 ltx i2v（字段可见可改）；t2v 配方带 ref 会被 provider 响亮拒。
-        if (v) {
+        // 选图 ⇒ 切到支持参考图的配方（同源能力组派生，不手写镜像）；
+        // 清图 ⇒ 配方不动（用户可自改）。t 配方带 ref 会被 provider 响亮拒。
+        if (v && refMode) {
+          const cap = kindCaps.find((c) => Array.isArray(c.modes) && c.modes.includes(refMode));
           const rid = typeof pparams.recipeId === 'string' ? pparams.recipeId.trim() : '';
-          if (!rid.endsWith('.i2v')) setPparams({ ...pparams, recipeId: 'ltx25.distilled.nvfp4.i2v' });
+          if (cap && cap.recipeId && rid !== cap.recipeId) setPparams({ ...pparams, recipeId: cap.recipeId });
         }
+      };
+
+      // 上传/拍照入库（2026-12-08 用户要求）：FileReader ⇒ base64 ⇒ media_asset{ingest}
+      // ⇒ 新资产进仓库清单并选中；入库失败如实上屏，不静默换路。
+      const onRefFile = (e, source) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        const mime = /^image\//.test(f.type || '') ? f.type : null;
+        if (!mime) { setRefError(tk(t, 'createRefImageOnly').replace('{got}', f.type || '?')); return; }
+        const ingest = props && typeof props.ingestRef === 'function' ? props.ingestRef : null;
+        if (!ingest) { setRefError(tk(t, 'createRefNoSeam')); return; }
+        setRefIngesting(true); setRefError(null);
+        const rd = new FileReader();
+        rd.onerror = () => { setRefIngesting(false); setRefError(String((rd.error && rd.error.message) || rd.error || 'FileReader 失败')); };
+        rd.onload = () => {
+          const b64 = String(rd.result || '').split(',')[1] || '';
+          Promise.resolve(ingest({ action: 'ingest', bytesBase64: b64, mime, source }))
+            .then((out) => {
+              setRefIngesting(false);
+              const id = out && out.assetId;
+              if (!id) { setRefError(String((out && (out.error || out.code)) || 'ingest 没回 assetId')); return; }
+              setRefAssetId(id);
+              if (refMode) {
+                const cap = kindCaps.find((c) => Array.isArray(c.modes) && c.modes.includes(refMode));
+                if (cap && cap.recipeId) setPparams((prev) => ({ ...prev, recipeId: cap.recipeId }));
+              }
+              setRefReload((k) => k + 1);
+            })
+            .catch((err) => { setRefIngesting(false); setRefError(String((err && err.message) || err)); });
+        };
+        rd.readAsDataURL(f);
       };
 
       const capList = caps && Array.isArray(caps.capabilities) ? caps.capabilities : [];
@@ -1392,10 +1448,29 @@ function assetPreview(item, t) {
       const effectiveProvider = providerOptions.includes(provider) ? provider : '';
       // 模型下拉（2026-12-07）：只在生效 provider 声明了 'model' 参数时出现（comfyui
       // 固定配方不声明 ⇒ 不显示，不装样子）；选项＝media_models 登记实况。
-      const effCap = capList.find((c) => c.provider === effectiveProvider && (!kind || c.kind === kind));
+      // 能力组（2026-12-08 整体重组）：当前 kind+provider 的**全部**能力（video-gen
+      // 跨引擎×模式有多条：h3-t2v/ltx-t2v/ltx-i2v）——模式/配方/参考图可用性全从
+      // 这组派生：同源注册表，不手写镜像。
+      const kindCaps = capList.filter((c) => c && c.provider === effectiveProvider && (!kind || c.kind === kind));
+      const effCap = kindCaps[0] || null;
       const modelSupported = !!(effCap && Array.isArray(effCap.declaredParams) && effCap.declaredParams.includes('model'));
       const modelFeed = caps && Array.isArray(caps.models) ? caps.models : [];
-      const modelOptions = [...new Set(modelFeed.map((m) => m && m.model).filter(Boolean))];
+      // 模型下拉按 kind+provider 过滤（用户点名"生图模型下面挂着生视频模型"）：
+      // 选项＝能力组声明的 model 标签 ∩ media_models 登记实况；组空 ⇒ 不下拉。
+      const capModels = [...new Set(kindCaps.map((c) => c && c.model).filter(Boolean))];
+      const modelOptions = [...new Set(modelFeed.map((m) => m && m.model).filter((m) => capModels.includes(m)))];
+      // 配方下拉选项＝能力组 recipeId（替代自由文本"配方 ID"）。
+      const recipeOptions = [...new Set(kindCaps.map((c) => c && c.recipeId).filter(Boolean))];
+      // 参考图模式可用性：能力组 modes 声明 i2v/i2i 才开放；r2v 无引擎声明
+      // （LTX maxRefs=1）⇒ 禁用芯片如实给原因，不装样子。
+      const capModes = [...new Set(kindCaps.flatMap((c) => (Array.isArray(c && c.modes) ? c.modes : [])))];
+      const refMode = capModes.includes('i2v') ? 'i2v' : (capModes.includes('i2i') ? 'i2i' : null);
+      const r2vSupported = capModes.includes('r2v');
+      const curCap = kindCaps.find((c) => c && c.recipeId === pparams.recipeId) || null;
+      // 模式芯片：有参考图 ⇒ i2v/i2i；无 ⇒ 当前配方（或能力组）的 t 模式。
+      const mode = refAssetId
+        ? (refMode || 'i2v')
+        : ((curCap && Array.isArray(curCap.modes) && curCap.modes[0]) || capModes.find((m) => m.startsWith('t')) || (kind === 'video' ? 't2v' : 't2i'));
       // P1-1：providerParams 动态参数键（剔除 'model'——已有专用模型下拉，避免重复入口）。
       // 批次 B（2026-12-08）：分辨率键（width/height/preset）也摘出通用网格——
       // 进专用分辨率区块（用户点名的"最基础选择"不再埋没）。
@@ -1482,7 +1557,20 @@ function assetPreview(item, t) {
       // pp 旋钮单字段渲染（常显/折叠两组共用；2026-12-08 折叠改造从内联 map 抽出）。
       const ppField = (k) => h('div', { key: k, style: fieldStyle },
         h('label', { style: labelStyle }, ppLabel(k, t)),
-        h('input', {
+        // 配方 ID 改下拉（2026-12-08 整体重组）：选项＝当前 kind+provider 能力组的
+        // recipeId（同源注册表），选项标签带 modes——不再让用户手打配方字符串。
+        k === 'recipeId' && recipeOptions.length
+          ? h('select', {
+            style: selectStyle, value: pparams.recipeId ?? ppDefault(k) ?? '',
+            onChange: (e) => setPparams((prev) => ({ ...prev, recipeId: e.target.value })),
+            'data-media-create-pparam': k,
+          },
+            h('option', { value: '' }, tk(t, 'createAuto')),
+            recipeOptions.map((r) => {
+              const c = kindCaps.find((x) => x && x.recipeId === r);
+              return h('option', { key: r, value: r }, `${r} [${(c && Array.isArray(c.modes) ? c.modes : []).join('/')}]`);
+            }))
+          : h('input', {
           type: CREATE_NUMERIC_PARAMS.has(k) || CREATE_FLOAT_PARAMS.has(k) ? 'number' : 'text',
           // 批次 F 修订：value 渲染期直读默认（ppDefault），不再依赖 effect 预填
           style: inputStyle, value: pparams[k] ?? ppDefault(k) ?? '',
@@ -1662,6 +1750,13 @@ function assetPreview(item, t) {
         resKeys.length || (effectiveProvider && (kind === 'image' || kind === 'video'))
           ? h('div', { style: PS.section, 'data-media-create-resolution': effectiveProvider || 'auto' },
             h('div', { style: PS.sectionTitle }, tk(t, 'createResTitle')),
+            // 参考图在场 ⇒ 分辨率默认走原图比例派生（提交时服务端算）；显式宽×高最优先。
+            refAssetId && (refItems || []).find((it) => it.assetId === refAssetId)
+              ? h('div', { style: PS.meta, 'data-media-create-res-derived': true },
+                tk(t, 'createResDerived')
+                  .replace('{w}', String((refItems || []).find((it) => it.assetId === refAssetId).width))
+                  .replace('{h}', String((refItems || []).find((it) => it.assetId === refAssetId).height)))
+              : null,
             resKeys.length
               ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 } },
                 resPresetSupported
@@ -1761,21 +1856,46 @@ function assetPreview(item, t) {
           h('label', { style: labelStyle }, tk(t, 'createNegative')),
           h('input', { type: 'text', style: inputStyle, value: negative, onChange: (e) => setNegative(e.target.value), 'data-media-create-negative': true }),
           h('span', { style: PS.meta }, tk(t, 'createNegativeHint'))),
+        // 模式与参考图（2026-12-08 整体重组）：模式＝f(kind, 参考图, 配方) 派生，
+        // 不是独立手选控件；参考图来源＝仓库选择/上传/拍照，可重置可重载；
+        // 加载中/错误/空仓三态诚实分显，不拿"加载中"冒充一切。
+        h('div', { style: PS.section, 'data-media-create-mode': true },
+          h('div', { style: PS.sectionTitle }, tk(t, 'createModeTitle')),
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+            h('span', { style: { ...PS.btn, background: 'var(--dsw-alias-state-business-primary)', color: 'var(--dsw-alias-bg-layer-0)', fontWeight: 600 } }, String(mode).toUpperCase()),
+            h('span', { style: PS.meta }, tk(t, 'createModeHint').replace('{modes}', capModes.join(', ') || '—')),
+            refMode ? null : h('span', { style: PS.meta }, tk(t, 'createRefUnsupported')),
+            r2vSupported ? null : h('span', { style: PS.meta }, tk(t, 'createR2vUnsupported'))),
+          h('div', { style: fieldStyle, 'data-media-create-ref': true },
+            h('label', { style: labelStyle }, tk(t, 'createRefLabel')),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+              h('select', {
+                style: selectStyle, value: refAssetId, disabled: !refItems || refItems.length === 0,
+                onChange: (e) => onRefChange(e.target.value), 'data-media-create-ref-select': true,
+              },
+                h('option', { value: '' }, refItems === null ? tk(t, 'loadingLabel') : (refItems.length ? tk(t, 'createRefNone') : tk(t, 'createRefEmpty'))),
+                ...(refItems || []).map((it) => h('option', { key: it.assetId, value: it.assetId },
+                  `${String(it.assetId).slice(7, 19)}… ${it.width}×${it.height}`))),
+              h('button', { type: 'button', style: PS.btn, disabled: refIngesting, onClick: () => fileRefInputRef.current && fileRefInputRef.current.click(), 'data-media-create-ref-upload': true }, tk(t, 'createRefUpload')),
+              h('button', { type: 'button', style: PS.btn, disabled: refIngesting, onClick: () => camRefInputRef.current && camRefInputRef.current.click(), 'data-media-create-ref-camera': true }, tk(t, 'createRefCamera')),
+              h('button', { type: 'button', style: PS.btn, disabled: !refAssetId, onClick: () => { setRefAssetId(''); }, 'data-media-create-ref-reset': true }, tk(t, 'createRefReset')),
+              h('button', { type: 'button', style: PS.btn, onClick: () => setRefReload((k) => k + 1), 'data-media-create-ref-refresh': true }, tk(t, 'createRefRefresh')),
+              h('input', { ref: (el) => { fileRefInputRef.current = el; }, type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: (e) => onRefFile(e, 'upload') }),
+              h('input', { ref: (el) => { camRefInputRef.current = el; }, type: 'file', accept: 'image/*', capture: 'environment', style: { display: 'none' }, onChange: (e) => onRefFile(e, 'camera') })),
+            refError
+              ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-error-primary)' }, 'data-media-create-ref-error': true }, refError)
+              : refIngesting
+                ? h('span', { style: PS.meta }, tk(t, 'createRefIngesting'))
+                : refAssetId && (refItems || []).find((it) => it.assetId === refAssetId)
+                  ? h('span', { style: PS.meta }, tk(t, 'createRefDerived').replace('{w}', String((refItems || []).find((it) => it.assetId === refAssetId).width)).replace('{h}', String((refItems || []).find((it) => it.assetId === refAssetId).height)))
+                  : refItems === null
+                    ? h('span', { style: PS.meta }, tk(t, 'loadingLabel'))
+                    : h('span', { style: PS.meta }, tk(t, 'createRefHint')))),
         // P1-1：构图（仅 video 出形）。批次 C：aspect/shots 死控件已移除——
         // durationMs 是唯一有 provider 消费的构图键（video-gen 缺省时长未定档 ⇒ 必需）。
         kind === 'video'
           ? h('div', { style: PS.section },
             h('div', { style: PS.sectionTitle }, tk(t, 'createCompositionTitle')),
-            // i2v 参考图选择器（2026-12-08）：选图 ⇒ refAssets；分辨率不给 ⇒ 原图比例派生。
-            h('div', { style: fieldStyle, 'data-media-create-ref': true },
-              h('label', { style: labelStyle }, tk(t, 'createRefLabel')),
-              h('select', { style: inputStyle, value: refAssetId, onChange: (e) => onRefChange(e.target.value), 'data-media-create-ref-select': true },
-                h('option', { value: '' }, refItems === null ? tk(t, 'loadingLabel') : tk(t, 'createRefNone')),
-                ...(refItems || []).map((it) => h('option', { key: it.assetId, value: it.assetId },
-                  `${String(it.assetId).slice(7, 19)}… ${it.width}×${it.height}`))),
-              refError
-                ? h('span', { style: PS.meta }, refError)
-                : h('span', { style: PS.meta }, tk(t, 'createRefHint'))),
             h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 } },
               h('div', { style: fieldStyle },
                 h('label', { style: labelStyle }, tk(t, 'createDuration')),
@@ -2676,7 +2796,7 @@ function assetPreview(item, t) {
         function panelInject(panel, sessionId) {
           // 能力清单句柄（创作页签真值源）：kind/provider 下拉从注册表派生，
           // 客户端不写死类型清单（2026-12-07 去写死）。
-          const base = { panel, load: makeLoader(panel), loadCaps: () => fetchList('config', { action: 'capabilities' }), loadRefs: () => fetchList('asset', { action: 'list', kind: 'image' }) };
+          const base = { panel, load: makeLoader(panel), loadCaps: () => fetchList('config', { action: 'capabilities' }), loadRefs: () => fetchList('asset', { action: 'list', kind: 'image' }), ingestRef: (args) => fetchList('asset', args) };
           // 服务页签：probe/status 动作句柄（2026-12-07）——面板行内按钮走与
           // 列表同一条 remote 通道；结果如实呈现（fleet 缺席/未登记都上屏，不装）。
           if (panel === TAB_SERVICES) return { ...base, svcAction: (args) => fetchList('service', args) };

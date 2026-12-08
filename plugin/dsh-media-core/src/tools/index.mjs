@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const JOB_READ_MAX = 65_536;
-const ASSET_ACTIONS = ['get', 'list', 'favorite', 'delete', 'publish'];
+const ASSET_ACTIONS = ['get', 'list', 'favorite', 'delete', 'publish', 'ingest'];
 const JOB_ACTIONS = ['get', 'list', 'read', 'cancel'];
 const SERVICE_ACTIONS = ['list', 'status', 'start', 'stop', 'models', 'probe', 'logs'];
 // P1-4（2026-12-08）：job list 载荷随附的服务端轮询节奏（device-manager 同款：
@@ -514,6 +514,50 @@ export function createToolSurface(deps = {}) {
   async function asset(args = {}, meta = {}) {
     const action = args.action;
     if (!ASSET_ACTIONS.includes(action)) throw fail('BAD_SPEC', `media_asset 未知 action：${action}（只认 ${ASSET_ACTIONS.join('|')}）`);
+    if (action === 'ingest') {
+      // 上传/拍照入库（2026-12-08 用户要求）：面板字节流 → 资产库（i2v/i2i 参考图来源之一）。
+      // 落库闸复用 persistArtifact：id/sha/bytes 按字节流实测；生产 kernel 的 probeMedia
+      // 量 width/height/durationS（②b 核心实测义务）；测不出报 null，不编数。
+      const mime = typeof args.mime === 'string' ? args.mime.trim() : '';
+      const b64 = typeof args.bytesBase64 === 'string' ? args.bytesBase64.trim() : '';
+      if (!/^image\//.test(mime)) throw fail('BAD_SPEC', `media_asset{ingest} 需要 mime image/*（实得：${mime || '空'}）——参考图只收图像`);
+      if (!b64) throw fail('BAD_SPEC', 'media_asset{ingest} 需要 bytesBase64');
+      const bytes = Buffer.from(b64, 'base64');
+      if (!bytes.length) throw fail('BAD_SPEC', 'bytesBase64 解码为空壳——拒入库');
+      const persist = requireDep(deps.persistArtifact, '落库闸门（persistArtifact）');
+      const runId = `ing${Date.now().toString(36)}`;
+      const now = Date.now();
+      const sessionId = args.sessionId || meta.sessionId || null;
+      const manifest = {
+        id: 'sha256:RECOMPUTED',
+        kind: 'image',
+        mime,
+        bytes: bytes.length,
+        width: null, height: null, durationS: null, fps: null,
+        reported: { bytes: bytes.length, dims: null, duration: null },
+        preview: { poster: null, thumbs: null, waveform: null },
+        lineage: {
+          jobId: runId, sessionId, turn: meta.turn ?? 1, toolCallId: meta.toolCallId || runId,
+          provider: 'host-upload', service: null, recipe: null, recipeSha16: null, comfyCommit: null,
+          customNodeVersions: null, graphHash: null, promptHash: null, model: null, modelSha: null,
+          seed: null, params: { source: args.source === 'camera' ? 'panel-camera' : 'panel-upload' }, parentAssets: null,
+        },
+        truth: { stub: false, placeholder: false, kindStub: false, degradation: false, degradationNotice: null, notes: [], mismatch: [] },
+        compliance: {
+          aiLabel: true, watermark: false, licenseModel: 'unknown', licenseUsage: 'unknown', music: null,
+          consent: { granted: true, scope: ['store', 'render'], evidenceRef: `panel:${args.source === 'camera' ? 'camera' : 'upload'}:${now}`, grantedAt: now, revokedAt: null },
+          visibility: 'private', ttlMs: null, purgedAt: null,
+        },
+        evidence: { host: 'dsh-media-core', externalId: runId, wallMs: null, warmMs: null, out: null, attestRef: null },
+        usage: { gpuMs: null, vramPeakMiB: null, vramMs: null, queueWaitMs: null, source: 'upload' },
+        delivery: { publishedTo: null, publishedAt: null, aiLabeled: true, licenseCleared: false },
+      };
+      const r = await persist({ bytes, manifest, models: deps.models, runId });
+      if (!r?.assetId) throw fail('BAD_SPEC', 'persistArtifact 没回 assetId → 记账断链，拒');
+      await emit({ kind: 'ingest', ts: clock(), actor: meta.caller || 'panel', sessionId, runId, assetId: r.assetId });
+      log('info', `ingest 入库 ${r.assetId}（${mime}，${bytes.length}B，${args.source === 'camera' ? '拍照' : '上传'}）`);
+      return boundReturn({ tool: 'media_asset', action, ok: true, assetId: r.assetId, deduped: !!r.deduped, cacheReplay: !!r.cacheReplay, mismatch: r.mismatch || [] }, { limit: RETURN_LIMIT_BYTES, tempDir: deps.tempDir, crypto: deps.crypto, log }).value;
+    }
     if (action === 'get') {
       const id = args.assetId;
       if (!id) throw fail('BAD_SPEC', 'media_asset{get} 需要 assetId');
