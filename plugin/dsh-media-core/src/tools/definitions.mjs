@@ -255,13 +255,16 @@ const PARAMETERS = {
     required: ['action'],
     additionalProperties: false,
     properties: {
-      action: { type: 'string', enum: ['get', 'list', 'favorite', 'delete', 'publish'] },
+      action: { type: 'string', enum: ['get', 'list', 'favorite', 'delete', 'publish', 'ingest'] },
       assetId: { type: 'string' },
       sessionId: { type: 'string' },
       kind: { type: 'string', enum: [...MEDIA_KINDS] },
       limit: { type: 'integer', minimum: 1, maximum: 500 },
       approved: { type: 'boolean', description: 'delete 的审批位：未审批 delete=0' },
       reason: { type: 'string' },
+      bytesBase64: { type: 'string', description: 'ingest：图像字节 base64（image/*）' },
+      mime: { type: 'string', description: 'ingest：image/*' },
+      source: { type: 'string', enum: ['upload', 'camera'], description: 'ingest：来源（面板上传/拍照）' },
     },
   },
   media_service: {

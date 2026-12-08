@@ -1829,6 +1829,25 @@ async function casePublishGate(h, ctx) {
     return { detail: '同方法同返回（actor 仅留痕）' };
   });
 
+  await h.test('ingest 入库：面板字节流过落库闸（血缘 host-upload、consent panel:*、无探测 ⇒ dims 诚实 null）', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const res = await core.callHost('asset', { action: 'ingest', bytesBase64: png.toString('base64'), mime: 'image/png', source: 'camera' }, 'tool');
+    ok(res && res.ok && res.assetId, `ingest 应回 assetId（实得 ${JSON.stringify(res).slice(0, 140)}）`);
+    const rec = await core.manifestsTable.get(res.assetId);
+    const m = rec && rec.record ? rec.record : rec;
+    eq(m.kind, 'image', 'ingest 资产 kind=image');
+    eq(m.lineage.provider, 'host-upload', '血缘 provider=host-upload（不冒充生成）');
+    eq(m.lineage.params.source, 'panel-camera', 'source=camera ⇒ params.source=panel-camera');
+    ok(String(m.compliance.consent.evidenceRef).startsWith('panel:camera:'), `consent evidenceRef 应指 panel 来源（实得 ${m.compliance.consent.evidenceRef}）`);
+    deepEq(m.truth.mismatch, [], 'ingest 不应有 mismatch');
+    eq(m.width, null, 'accept 核无探测 ⇒ width 诚实 null（不编数）');
+    eq(m.height, null, 'accept 核无探测 ⇒ height 诚实 null（不编数）');
+    let threw = null;
+    try { await core.callHost('asset', { action: 'ingest', bytesBase64: png.toString('base64'), mime: 'audio/mpeg', source: 'upload' }, 'tool'); } catch (e) { threw = e; }
+    ok(threw && threw.code === 'BAD_SPEC', `非图像 mime 应响亮拒（实得 ${threw && threw.code}）`);
+    return { detail: 'ingest 血缘/consent/诚实 null/非图像拒' };
+  });
+
   await h.test('盖章写 delivery.* 并追加 media_stats{kind:publish}', async () => {
     const b0 = uniqBytes('pub-stamp');
     const r = await core.persistArtifact({ bytes: b0, manifest: manifestFor(b0), models });

@@ -82,10 +82,13 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
       throw err(code, `拒绝落库：${reasons.join(', ')}`, { reasons, assetId: m.id });
     }
 
-    // ④ 与 media_models 对账（对不上＝禁拿缓存冒充）
+    // ④ 与 media_models 对账（对不上＝禁拿缓存冒充）。
+    // 豁免（2026-12-08）：lineage.provider=host-upload（面板上传/拍照入库）无权重
+    // 身份 ⇒ modelSha null 合法；生成资产的对账纪律一点不松。
+    const noModelProvenance = m.lineage?.provider === 'host-upload';
     const table = models || (await modelsT.entries()).map(([, v]) => v);
     const known = (table || []).some((x) => x?.sha256 === m.lineage.modelSha || x?.modelSha === m.lineage.modelSha);
-    if (!known) {
+    if (!known && !noModelProvenance) {
       throw err('MODEL_MISSING', `lineage.modelSha=${m.lineage.modelSha} 不在 media_models → 拒落（禁拿缓存冒充）`, {
         reasons: [`modelSha=${m.lineage.modelSha}`], nextAction: '先把该权重登记进 media_models（含 sha256 与来源），再重跑',
       });

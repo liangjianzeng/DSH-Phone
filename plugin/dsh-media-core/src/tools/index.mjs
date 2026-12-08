@@ -549,7 +549,7 @@ export function createToolSurface(deps = {}) {
           visibility: 'private', ttlMs: null, purgedAt: null,
         },
         evidence: { host: 'dsh-media-core', externalId: runId, wallMs: null, warmMs: null, out: null, attestRef: null },
-        usage: { gpuMs: null, vramPeakMiB: null, vramMs: null, queueWaitMs: null, source: 'upload' },
+        usage: { gpuMs: null, vramPeakMiB: null, vramMs: null, queueWaitMs: null, source: { gpuMs: null, vramPeakMiB: null, vramMs: null, queueWaitMs: null } },
         delivery: { publishedTo: null, publishedAt: null, aiLabeled: true, licenseCleared: false },
       };
       const r = await persist({ bytes, manifest, models: deps.models, runId });
@@ -653,7 +653,11 @@ export function createToolSurface(deps = {}) {
       return { tool: 'media_asset', action, ok: true, assetId: id, favoriteAt: next.favoriteAt, dedup: 'sha256+lineage' };
     }
     if (action === 'publish') {
-      return requireDep(deps.publish, '发布闸门（publish）')({ ...args, actor: meta.caller || args.actor || 'tool' });
+      // id 格式桥（2026-12-08 活体实证）：list/面板递横杠形（sha256-<hex>），
+      // publish 闸只认冒号形（sha256:<hex>）——工具线归一，两侧契约都不动。
+      const aid = typeof args.assetId === 'string' && args.assetId.startsWith('sha256-')
+        ? `sha256:${args.assetId.slice(7)}` : args.assetId;
+      return requireDep(deps.publish, '发布闸门（publish）')({ ...args, assetId: aid, actor: meta.caller || args.actor || 'tool' });
     }
     // delete：四步 + 审批 + `usedBy>0` 拒删，全在 core 的 gc 里（M0-18），这里只把门。
     // 契约桥接（2026-12-06 修）：注册 schema 声明 assetId(string)+approved(boolean)，
