@@ -1,0 +1,37 @@
+{
+  "id": "m5-comfyui-i2i",
+  "attestedAt": "2026-12-08T21:27:00+08:00",
+  "capability": "image/qwen-image-2.1-turbo-gguf-q5km i2i (reference-image conditioning via TextEncodeQwenImage21 autogrow slots)",
+  "method": "ComfyUI :8188 真跑（/upload/image + /prompt + /history），与 m4 同口径；本次跑只为取证，产物不入资产库",
+  "engine": "comfyui",
+  "comfyCommit": null,
+  "comfyCommitNote": "未取到 git commit（如实 null）；节点版本同 t2i attest（ComfyUI-GGUF 9ecc3c4）",
+  "refImage": {
+    "assetId": "sha256:115db91e71aa9a2f4625a9ccd90fff0400d069e5fa514d811b239e6a3485bc0b",
+    "role": "img2img",
+    "note": "资产库内容寻址对象（红裙 jpg 1280×2849）"
+  },
+  "promptId": "54108793-2207-4fa1-831d-b341ba8f2b29",
+  "wallMs": 42049,
+  "wallMsSource": "client-side poll wall (submit→history completed)",
+  "graph": {
+    "sha16": "95087dab4331eea0",
+    "note": "t2i 图派生：LoadImage 进 TextEncodeQwenImage21 的 autogrow 槽（点号扁平键 images.image_1，唯一成立形态）；节点 4 接 vae；KSampler latent 接节点 4 第三出口（参考图尺寸 latent）；EmptyLatentImage 留图不接"
+  },
+  "artifact": {
+    "nodeId": "8",
+    "filename": "m5_qwen_i2i_00004_.png",
+    "subfolder": "attest",
+    "type": "output",
+    "sha256": "1c99fc1ef5c2c6a3215eedb801a4f042d411bcda430ad979eb6bffa1636e0050",
+    "bytes": 498760,
+    "probe": { "width": 352, "height": 768 }
+  },
+  "output": { "width": 352, "height": 768 },
+  "source": "measured",
+  "deviations": [
+    "autogrow API 形态 diag1-6 逐一证伪：顶层裸链接⇒tensor 炸 boolean-ambiguous；dict 嵌套/位序列表/顶层兄弟键⇒槽 None 或意外 kwarg；点号扁平键 images.image_N 为唯一成立形态（_io.py parse_class_inputs/_expand 源码实证）",
+    "不接 vae 时 ref_latents 空⇒latent 回落 resolution 方形（比例丢失）⇒ 节点 4 vae 为结构必需",
+    "内容语义由提示词主导（denoise 1.0 edit 式拼接）；参考图决定几何/比例与视觉塔上下文——i2i 语义是条件化编辑而非像素级保真，降 denoise 才加深编辑"
+  ]
+}

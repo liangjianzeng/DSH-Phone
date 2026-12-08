@@ -397,6 +397,11 @@ export function createMediaKernel(opts = {}) {
             provider: name, kind: c.kind ?? null, model: c.model ?? null,
             modes: Array.isArray(c.modes) ? c.modes : [],
             declaredParams: Array.isArray(c.declaredParams) ? [...c.declaredParams] : [],
+            // 2026-12-08 矩阵补足：配方清单/参考图上限/配方→模式映射随能力下发——
+            // 创作面板的配方下拉与参考图配方自动切换读同源数据，不再空转。
+            recipes: Array.isArray(c.recipes) ? [...c.recipes] : [],
+            maxRefs: c.maxRefs ?? 0,
+            recipeModes: c.recipeModes && typeof c.recipeModes === 'object' ? { ...c.recipeModes } : {},
             // 批次 D（2026-12-08 UX）：显存档案随能力下发——创作页的提交前预估
             // （耗时/显存峰值）读它；provider 没报 ⇒ null（面板显"未观测"，不猜数）。
             vramProfile: c.vramProfile && typeof c.vramProfile === 'object' ? { ...c.vramProfile } : null,

@@ -31,7 +31,7 @@ import { startFakeCloud, blobBytes, blobSha256, DEFAULT_CANARY } from '../../tes
 import { TEST_ONLY } from './fakes/core_fake.mjs';
 import { V } from './lib/vocab.mjs';   // 枚举只准从唯一词表之家取（取不到即 VOCAB_UNKNOWN）
 
-const CASES = ['tools', 'ipc-ledger', 'persist-gate', 'publish-gate', 'gc', 'vram-attribution', 'impl', 'schemas', 'egress', 'prompt-freeze', 'caps', 'deps', 'ui-slots', 'skill', 'review-persist', 'panel-route', 'probe'];
+const CASES = ['tools', 'ipc-ledger', 'persist-gate', 'publish-gate', 'gc', 'vram-attribution', 'impl', 'schemas', 'egress', 'prompt-freeze', 'caps', 'deps', 'ui-slots', 'skill', 'review-persist', 'panel-route', 'probe', 'recipe-matrix'];
 const NOT_YET = {
   schemas: 'seam（M0-06）在 Lane B/C 名下，落盘即接 --impl',
   egress: 'lib/egress.js（M0-07）未落地',
@@ -60,6 +60,7 @@ async function main() {
     if (c === 'review-persist') return h.finish(await caseReviewPersist(h)); // P1-5：评审记录持久化（真 review.mjs + 假域盘上重启），不 boot 全核
     if (c === 'panel-route') return h.finish(await casePanelRoute(h));   // P1-3：面板数据 HTTP 后备通道（真 panel-route.mjs 纯逻辑半直测），不 boot 全核
     if (c === 'probe') return h.finish(await caseProbe(h));              // 2026-12-08：ffprobe 实测探针（fixture 真跑 + 坏字节/缺二进制诚实回判），不 boot 全核
+    if (c === 'recipe-matrix') return h.finish(await caseRecipeMatrix(h)); // 2026-12-08：能力矩阵双射（能力×配方×模式×登记模型），不 boot 全核
     const ctx = await boot({ home, argv, cloud, h });
     if (c === 'tools') return h.finish(await caseTools(h, ctx));
     if (c === 'ipc-ledger') return h.finish(await caseIpcLedger(h, ctx));
@@ -2029,6 +2030,85 @@ async function caseProbe(h) {
     const left = fsP.readdirSync(tmp).filter((f) => f.startsWith('probe-'));
     eq(left.length, 0, `temp 应无 probe-* 残骸，实得 ${JSON.stringify(left)}`);
     return { detail: '0 残骸' };
+  });
+  return {};
+}
+
+// ── case: recipe-matrix（2026-12-08 能力矩阵补足的双射判据）────────────────
+// 判的是"能力声明×配方表×模式映射×登记模型"四者闭合：
+//  ① 每条能力的 recipes 都解析得到配方、recipeModes 全覆盖、declared modes ⊆ 配方模式并集；
+//  ② i2i（comfyui）与 h3 i2v 真落地：图结构锚（点号槽键/vae/latent 出口；first_frame）＋attest sha16 对账；
+//  ③ media_models 登记的每个模型都在某条能力的 model 里（登记了却没能力＝矩阵洞）。
+async function caseRecipeMatrix(h) {
+  const { createComfyuiProvider } = await import('../../dsh-media-core/src/providers/comfyui/provider.mjs');
+  const { createVideoProvider } = await import('../../dsh-media-core/src/providers/video-gen/provider.mjs');
+  const { createMusicProvider } = await import('../../dsh-media-core/src/providers/music/provider.mjs');
+  const { createVoiceProvider } = await import('../../dsh-media-core/src/providers/voice/provider.mjs');
+  const { recipeFor: comfyRecipeFor } = await import('../../dsh-media-core/src/providers/comfyui/recipe.mjs');
+  const { videoRecipeFor } = await import('../../dsh-media-core/src/providers/video-gen/recipe.mjs');
+
+  const providers = [createComfyuiProvider({}), createVideoProvider({}), createMusicProvider({ baseUrl: 'http://127.0.0.1:8900' }), createVoiceProvider({ baseUrl: 'http://127.0.0.1:8901' })];
+  const caps = providers.flatMap((p) => p.capabilities().map((c) => ({ ...c, _provider: p.name ?? p.PROVIDER_NAME ?? '?' })));
+
+  await h.test('能力×配方双射：recipes 可解析、recipeModes 全覆盖、modes ⊆ 配方模式并集', async () => {
+    const withRecipes = caps.filter((c) => Array.isArray(c.recipes));
+    eq(withRecipes.length >= 2, true, `带 recipes 声明的能力应≥2（实际 ${withRecipes.length}）`);
+    for (const c of withRecipes) {
+      const lookup = c._provider === 'comfyui' ? comfyRecipeFor : videoRecipeFor;
+      const modesUnion = new Set();
+      for (const rid of c.recipes) {
+        const r = lookup({ id: rid });
+        eq(typeof r.id === 'string' && r.id === rid, true, `配方 ${rid} 解析不回自身`);
+        const m = c.recipeModes && c.recipeModes[rid];
+        eq(typeof m === 'string' && m.length > 0, true, `recipeModes 缺 ${rid}`);
+        eq(r.mode === m, true, `配方 ${rid} 的 mode 与 recipeModes 不一致`);
+        modesUnion.add(m);
+      }
+      for (const mode of c.modes || []) {
+        eq(modesUnion.has(mode), true, `能力声明 mode=${mode} 但配方模式并集无它（${[...modesUnion].join('|')}）`);
+      }
+    }
+  });
+
+  await h.test('i2i 落地：comfyui 能力声明 i2i＋图结构锚＋attest sha16 对账', async () => {
+    const cap = caps.find((c) => c._provider === 'comfyui');
+    eq(!!cap, true, 'comfyui 能力缺席');
+    includes(cap.modes, 'i2i');
+    eq(cap.maxRefs >= 1, true, `comfyui maxRefs=${cap.maxRefs} 应≥1`);
+    const r = comfyRecipeFor({ id: 'qwen.image21.gguf.i2i' });
+    eq(r.mode, 'i2i', 'i2i 配方 mode 不对');
+    const g = r.graphText;
+    eq(g.includes('"images.image_1": ['), true, '点号槽键形态（autogrow 唯一成立形态）');
+    eq(g.includes('"vae": [\n            "3",\n            0\n          ],'), true, '节点 4 必须接 vae（否则比例丢失）');
+    eq(g.includes('"latent_image": [\n            "4",\n            2\n          ]'), true, 'latent 必须接节点 4 第三出口');
+    const att = readJson(path.join(REPO_ROOT, 'docs/attest/m5-comfyui-i2i-2026-12-08.json'));
+    eq(att.graph.sha16, r.sha16, 'attest sha16 与配方 sha16 不符');
+    eq(att.source, 'measured', 'attest 来源应 measured');
+  });
+
+  await h.test('h3 i2v 落地：h3 能力声明 i2v＋first_frame 结构锚＋attest sha16 对账', async () => {
+    const cap = caps.find((c) => c._provider === 'video' && /minimax/i.test(String(c.model)));
+    eq(!!cap, true, 'h3 能力缺席');
+    includes(cap.modes, 'i2v');
+    const r = videoRecipeFor({ id: 'minimax.h3.fl2va.i2v' });
+    eq(r.mode, 'i2v', 'h3 i2v 配方 mode 不对');
+    const g = r.graphText;
+    eq(g.includes('"class_type": "LoadImage"'), true, 'first_frame 条件化需 LoadImage');
+    eq(g.includes('"first_frame": ["IMG", 0]'), true, 'MiniMaxH3ImageToVideo 必须接 first_frame');
+    const att = readJson(path.join(REPO_ROOT, 'docs/attest/m6-h3-i2v-2026-12-08.json'));
+    eq(att.graph.sha16, r.sha16, 'attest sha16 与配方 sha16 不符');
+  });
+
+  await h.test('登记模型覆盖：media_models 每个登记模型都在某条能力里（登记了没能力＝矩阵洞）', async () => {
+    const refsDir = path.join(os.homedir(), '.dsh/storages/media_models/refs');
+    const names = fs.existsSync(refsDir)
+      ? fs.readdirSync(refsDir).map((f) => { try { return JSON.parse(fs.readFileSync(path.join(refsDir, f), 'utf8')).record; } catch { return null; } }).filter(Boolean).map((r) => r.model).filter(Boolean)
+      : [];
+    includes(names, 'qwen-image-2.1-turbo-gguf-q5km', 'fixture 前置：登记清单应含 qwen');
+    const capModels = new Set(caps.map((c) => c.model));
+    for (const n of names) {
+      includes([...capModels], n, `登记模型 ${n} 没有任何能力覆盖`);
+    }
   });
   return {};
 }

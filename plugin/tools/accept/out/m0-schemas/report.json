@@ -1,0 +1,232 @@
+{
+  "generatedAt": "2026-12-08T11:04:11.147Z",
+  "case": "schemas",
+  "counts": {
+    "assertions": 54,
+    "pass": 54,
+    "fail": 0,
+    "skipped": 0,
+    "failureCodesDoc": 19,
+    "failureCodesImpl": 23,
+    "seamContractsDoc": 9,
+    "seamSitesImplemented": 9
+  },
+  "checks": [
+    {
+      "name": "inventory/seam 契约清单可从 §1.1 现取（9 个契约名逐个点名）",
+      "status": "pass"
+    },
+    {
+      "name": "inventory/每个契约在 dsh-media-core 里有实现位（文件在盘、符号在文件里）",
+      "status": "pass"
+    },
+    {
+      "name": "inventory/seam 落地形态盘点：无 dsh-media 独立包、全仓无 zod 依赖（事实带出，不替它圆谎）",
+      "status": "pass"
+    },
+    {
+      "name": "spec/正例：最小合法 spec 归一化通过（render.variants 补默认 1，不改语义）",
+      "status": "pass"
+    },
+    {
+      "name": "spec/反例：缺 prompt → BAD_SPEC 且 reasons 指到字段",
+      "status": "pass"
+    },
+    {
+      "name": "spec/反例：kind 越出 MediaKind 全集 → BAD_SPEC",
+      "status": "pass"
+    },
+    {
+      "name": "spec/反例：未注册的 kind（asr ∈ 全集但 ∉ M0 注册集）→ BAD_SPEC，不静默换 kind",
+      "status": "pass"
+    },
+    {
+      "name": "spec/反例：未声明的 providerParams 键 → BAD_SPEC（报错而非静默丢弃，§2.1）",
+      "status": "pass"
+    },
+    {
+      "name": "spec/反例：delivery.dir 绝对路径 → BAD_SPEC（只准工作区相对路径）",
+      "status": "pass"
+    },
+    {
+      "name": "spec/反例：variants 超出能力上限 → BAD_SPEC（**不静默夹到上限**，§2.10 无静默降级）",
+      "status": "pass"
+    },
+    {
+      "name": "provider/正例：compile/submit/artifacts 齐的最小 provider 注册成功（§2.2 三函数缺一不可）",
+      "status": "pass"
+    },
+    {
+      "name": "provider/反例：缺 artifacts → BAD_SPEC provider_shape（注册期就拦，不等到出货）",
+      "status": "pass"
+    },
+    {
+      "name": "provider/反例：无 name → BAD_SPEC（name 唯一、进能力矩阵，§2.2）",
+      "status": "pass"
+    },
+    {
+      "name": "progress/Progress.state 枚举与 §2.2 文档逐字一致（现取文档联合对比实现，集合相等）",
+      "status": "pass"
+    },
+    {
+      "name": "progress/反例：pending 不是 Progress 状态（握手态归 provider 内部消化，§2.2 注）",
+      "status": "pass"
+    },
+    {
+      "name": "assetref/AssetRef schema 在 dsh-media-core 有实现位且有正/反用例",
+      "status": "pass"
+    },
+    {
+      "name": "runrecord/正例：九项必填齐的 RunRecord 过 assertRunRecord",
+      "status": "pass"
+    },
+    {
+      "name": "runrecord/反例：缺 owner → BAD_SPEC（省略＝unowned，跨会话越权，§2.5/§2.6）",
+      "status": "pass"
+    },
+    {
+      "name": "runrecord/反例：dispatch 越出 queued|inline → BAD_SPEC",
+      "status": "pass"
+    },
+    {
+      "name": "runrecord/反例：cancelledBy 越出 user|core → BAD_SPEC（取消率分母口径，§17.2）",
+      "status": "pass"
+    },
+    {
+      "name": "runrecord/实现的必填列 ⊆ §2.6 文档 RunRecord 的非可选字段（文档侧现取对比）",
+      "status": "pass"
+    },
+    {
+      "name": "runrecord/反例：跳步迁移 queued→succeeded → BAD_SPEC（STATE_TRANSITIONS 是唯一裁判表，§2.6）",
+      "status": "pass"
+    },
+    {
+      "name": "runrecord/正例：合法迁移 queued→running 放行",
+      "status": "pass"
+    },
+    {
+      "name": "stat-event/StatEvent.kind 枚举与 §2.6 StatEventBody 文档逐字一致（现数 15 项，集合相等）",
+      "status": "pass"
+    },
+    {
+      "name": "stat-event/正例：合法事件落账（seq 从 1 起、零填充键）",
+      "status": "pass"
+    },
+    {
+      "name": "stat-event/反例：kind 越出枚举 → BAD_SPEC（15 项之外的词一律拒）",
+      "status": "pass"
+    },
+    {
+      "name": "stat-event/反例：字段写成 \"\" 占位 → BAD_SPEC（未知一律显式 null，§2.6）",
+      "status": "pass"
+    },
+    {
+      "name": "stat-event/反例：usage 里写 0 占位 → BAD_SPEC（未观测必须 null，PLACEHOLDER_ZERO）",
+      "status": "pass"
+    },
+    {
+      "name": "manifest/正例：与 §2.7 逐行对齐的夹具过 validateForProducer（producer=core）",
+      "status": "pass"
+    },
+    {
+      "name": "manifest/正例：core 侧 validateManifest 对同一夹具零 reason（两份校验器同判）",
+      "status": "pass"
+    },
+    {
+      "name": "manifest/反例：缺 compliance.consent → CONSENT_MISSING（fail-closed，缺字段＝未授权，§2.7）",
+      "status": "pass"
+    },
+    {
+      "name": "manifest/反例：bytes 写成 \"\" → PLACEHOLDER_EMPTY（占位值扫描，§2.7 诚实行）",
+      "status": "pass"
+    },
+    {
+      "name": "manifest/反例：kind 越出 MANIFEST_KINDS → bad_enum",
+      "status": "pass"
+    },
+    {
+      "name": "auth/正例：§2.3 文档联合里的每种 type 都被归一化承接（none/bearer/basic/header/query/oauth）",
+      "status": "pass"
+    },
+    {
+      "name": "auth/反例：未知 type → BAD_SPEC（不猜、不透传）",
+      "status": "pass"
+    },
+    {
+      "name": "auth/反例：Security-Level 头一律打回（服务端不读它，§2.3 review 打回项）",
+      "status": "pass"
+    },
+    {
+      "name": "auth/反例：credential 写明文（sk- 前缀）→ BAD_SPEC（必须是 ref 名，§2.3）",
+      "status": "pass"
+    },
+    {
+      "name": "failure-codes/M0-06 行的 19 码全部在实现枚举里（文档侧现数 ⊆ 实现，不转述数字）",
+      "status": "pass"
+    },
+    {
+      "name": "failure-codes/实现多出的码每一个都有出处注释（防 taxonomy 被静默扩表）",
+      "status": "pass"
+    },
+    {
+      "name": "failure-codes/NVML_UNAVAILABLE 是观测态：不入 FAILURE_CODES，但在 OBSERVATION_STATES（M0-06 行原文）",
+      "status": "pass"
+    },
+    {
+      "name": "failure-codes/正例：文档 19 码逐个可构造 MediaError（构造器收 taxonomy 内的码）",
+      "status": "pass"
+    },
+    {
+      "name": "failure-codes/反例：构造表外码（NVML_UNAVAILABLE）→ 构造器直接抛（不静默收编）",
+      "status": "pass"
+    },
+    {
+      "name": "failure-codes/worker err.code → FailureCode 唯一映射点按 §2.4 落位（未映射一律 BAD_SPEC）",
+      "status": "pass"
+    },
+    {
+      "name": "failure-codes/工具线的 FAILURE_CODES 副本不越出词表之家（子集检查；漂移作为 fact 带出）",
+      "status": "pass"
+    },
+    {
+      "name": "spec-decl/正例：真声明面 ⊆ 校验面白名单（assertSpecDeclSubset 过）",
+      "status": "pass"
+    },
+    {
+      "name": "spec-decl/反证：声明面含校验面不认的键（render.aspect）→ BAD_SPEC（机检有牙）",
+      "status": "pass"
+    },
+    {
+      "name": "spec-decl/反证：spec 顶层含校验面不认的键 → BAD_SPEC",
+      "status": "pass"
+    },
+    {
+      "name": "spec-decl/反证：工具名重复 → assertBijection 抛 BAD_SPEC（双射机检有牙）",
+      "status": "pass"
+    },
+    {
+      "name": "spec-decl/双保险：assertBijection 与 assertSpecDeclSubset 同时挂真声明面都过",
+      "status": "pass"
+    },
+    {
+      "name": "mutation/反证 vocab-drop-quota：从 FailureCode 表删掉 QUOTA ⇒「M0-06 文档 19 码 ⊆ 实现」这道机检必须翻红",
+      "status": "pass"
+    },
+    {
+      "name": "mutation/反证 spec-silent-drop-undeclared：未声明 providerParams 键改为静默丢弃 ⇒ 反例「未声明键 → BAD_SPEC」必须翻红",
+      "status": "pass"
+    },
+    {
+      "name": "mutation/反证 auth-accept-unknown-type：未知 AuthDescriptor.type 一律放行 ⇒ 反例「未知 type → BAD_SPEC」必须翻红",
+      "status": "pass"
+    },
+    {
+      "name": "mutation/反证 stats-skip-kind-enum：STAT_KINDS 枚举检查被跳过 ⇒ 反例「kind 越出枚举 → BAD_SPEC」必须翻红",
+      "status": "pass"
+    },
+    {
+      "name": "mutation/反证 manifest-consent-code-neutered：pickCode 的 CONSENT_MISSING 归并被拆 ⇒ 缺授权不再 fail-closed 归码 ⇒ 反例「缺授权 → CONSENT_MISSING」必须翻红",
+      "status": "pass"
+    }
+  ]
+}

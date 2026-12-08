@@ -1,0 +1,51 @@
+{
+  "generatedAt": "2026-12-08T11:04:11.147Z",
+  "note": "每条变异＝对 dsh-media-core/src 单一文件的一处真实替换；替换没打上（命中≠1）时 buildMutant 直接抛＝反证无效。变异树保留在 mutants/<id>/src 供复核。",
+  "mutants": [
+    {
+      "id": "vocab-drop-quota",
+      "file": "ledgers/vocab.mjs",
+      "gate": "failureCodesContainDoc",
+      "apply": "replace",
+      "find": "'PUBLISH_BLOCKED', 'QUOTA',",
+      "replace": "'PUBLISH_BLOCKED',",
+      "why": "从 FailureCode 表删掉 QUOTA ⇒「M0-06 文档 19 码 ⊆ 实现」这道机检必须翻红"
+    },
+    {
+      "id": "spec-silent-drop-undeclared",
+      "file": "core/spec.mjs",
+      "gate": "specRejectsUndeclaredParams",
+      "apply": "replace",
+      "find": "if (undeclared.length) {",
+      "replace": "if (undeclared.length && false) {",
+      "why": "未声明 providerParams 键改为静默丢弃 ⇒ 反例「未声明键 → BAD_SPEC」必须翻红"
+    },
+    {
+      "id": "auth-accept-unknown-type",
+      "file": "providers/capabilities.mjs",
+      "gate": "authRejectsUnknownType",
+      "apply": "replace-line",
+      "find": "未知 AuthDescriptor.type",
+      "replace": "  return null; // MUTANT",
+      "why": "未知 AuthDescriptor.type 一律放行 ⇒ 反例「未知 type → BAD_SPEC」必须翻红"
+    },
+    {
+      "id": "stats-skip-kind-enum",
+      "file": "ledgers/stats_ledger.mjs",
+      "gate": "statRejectsUnknownKind",
+      "apply": "replace",
+      "find": "if (!STAT_KINDS.includes(body.kind))",
+      "replace": "if (false && !STAT_KINDS.includes(body.kind))",
+      "why": "STAT_KINDS 枚举检查被跳过 ⇒ 反例「kind 越出枚举 → BAD_SPEC」必须翻红"
+    },
+    {
+      "id": "manifest-consent-code-neutered",
+      "file": "ledgers/errors.mjs",
+      "gate": "manifestFlagsMissingConsent",
+      "apply": "replace",
+      "find": "if (list.some((r) => String(r).startsWith('CONSENT_MISSING') || /(^|:)compliance\\.consent/.test(String(r)))) return 'CONSENT_MISSING';",
+      "replace": "if (false && list.some((r) => String(r).startsWith('CONSENT_MISSING') || /(^|:)compliance\\.consent/.test(String(r)))) return 'CONSENT_MISSING';",
+      "why": "pickCode 的 CONSENT_MISSING 归并被拆 ⇒ 缺授权不再 fail-closed 归码 ⇒ 反例「缺授权 → CONSENT_MISSING」必须翻红"
+    }
+  ]
+}

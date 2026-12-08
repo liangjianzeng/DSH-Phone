@@ -1,0 +1,85 @@
+{
+  "manager": {
+    "probe_order": [
+      "GET /manager/version",
+      "(404 时) GET /v2/manager/version",
+      "GET /customnode/getlist?mode=cache"
+    ],
+    "branch": "absent",
+    "manager_version": null,
+    "/manager/version": 404,
+    "/v2/manager/version": 404,
+    "getlist_reachable": false,
+    "getlist_status": {
+      "/customnode/getlist?mode=cache": 404,
+      "/externalmodel/getlist?mode=cache": 404
+    },
+    "getlist_without_mode": {
+      "/customnode/getlist": 404,
+      "/externalmodel/getlist": 404
+    }
+  },
+  "vramConsistency": {
+    "nvidia_total_MiB": null,
+    "system_stats_vram_total": 130593890304,
+    "deltaPct": null,
+    "ok": true
+  },
+  "customNodeVersions": {
+    "ComfyUI-LTXVideo": "15d09abb5a187a8dcaea2fc31fe51ee96e6c9d0d"
+  },
+  "customNodeVersionsRaw": {
+    "ComfyUI-LTXVideo": "15d09abb5a187a8dcaea2fc31fe51ee96e6c9d0d"
+  },
+  "parentRepoCommitGuard": "detected",
+  "comfy_commit": "1e719279f56558b2c6d5d2f2aa590b197559f1f6",
+  "comfyui_version": "0.45.0",
+  "os": "linux",
+  "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+  "devices": [
+    {
+      "name": "cuda:0 NVIDIA GB10 : cudaMallocAsync",
+      "vram_total": 130593890304,
+      "vram_free": 11170037760
+    }
+  ],
+  "nvidia_smi": {
+    "ok": true,
+    "attempts": 1,
+    "gpu": "NVIDIA GB10",
+    "total_MiB": null,
+    "used_MiB": null,
+    "free_MiB": null,
+    "driver": "580.196.07",
+    "source": "nvidia-smi"
+  },
+  "nvmlAttempts": 1,
+  "routes": {
+    "/system_stats": 200,
+    "/object_info": 200,
+    "/queue": 200,
+    "/history": 200,
+    "/prompt": 200,
+    "/api/jobs": 200,
+    "/interrupt": 404,
+    "/manager/version": 404,
+    "/v2/manager/version": 404,
+    "/customnode/getlist": 404,
+    "/customnode/getlist?mode=cache": 404,
+    "/externalmodel/getlist": 404,
+    "/externalmodel/getlist?mode=cache": 404,
+    "/api/jobs/{id}/cancel": 404
+  },
+  "api_jobs_ok": true,
+  "queue_ok": true,
+  "interrupt_ok": false,
+  "endpoint": "http://127.0.0.1:8188",
+  "probedAt": "2026-12-05T03:02:24.471Z",
+  "mode": "live",
+  "verdict": "ACCEPT_REAL_COMFYUI",
+  "reasons": [],
+  "notes": [
+    "Manager 路由全 404：只记录，不进反作弊断言（B2 未解除，v1 只读裁剪成立）"
+  ],
+  "usableForAdmission": true
+}

@@ -1401,12 +1401,13 @@ function assetPreview(item, t) {
 
       const onRefChange = (v) => {
         setRefAssetId(v);
-        // 选图 ⇒ 切到支持参考图的配方（同源能力组派生，不手写镜像）；
+        // 选图 ⇒ 切到支持参考图的配方（同源能力组 recipeModes 派生，不手写镜像）；
         // 清图 ⇒ 配方不动（用户可自改）。t 配方带 ref 会被 provider 响亮拒。
         if (v && refMode) {
-          const cap = kindCaps.find((c) => Array.isArray(c.modes) && c.modes.includes(refMode));
-          const rid = typeof pparams.recipeId === 'string' ? pparams.recipeId.trim() : '';
-          if (cap && cap.recipeId && rid !== cap.recipeId) setPparams({ ...pparams, recipeId: cap.recipeId });
+          const hit = kindCaps.find((c) => c && c.recipeModes && Object.values(c.recipeModes).includes(refMode));
+          const rid = hit ? Object.keys(hit.recipeModes).find((r) => hit.recipeModes[r] === refMode) : null;
+          const cur = typeof pparams.recipeId === 'string' ? pparams.recipeId.trim() : '';
+          if (hit && rid && cur !== rid) setPparams({ ...pparams, recipeId: rid });
         }
       };
 
@@ -1432,8 +1433,9 @@ function assetPreview(item, t) {
               if (!id) { setRefError(String((out && (out.error || out.code)) || 'ingest 没回 assetId')); return; }
               setRefAssetId(id);
               if (refMode) {
-                const cap = kindCaps.find((c) => Array.isArray(c.modes) && c.modes.includes(refMode));
-                if (cap && cap.recipeId) setPparams((prev) => ({ ...prev, recipeId: cap.recipeId }));
+                const hit = kindCaps.find((c) => c && c.recipeModes && Object.values(c.recipeModes).includes(refMode));
+                const rid = hit ? Object.keys(hit.recipeModes).find((r) => hit.recipeModes[r] === refMode) : null;
+                if (rid) setPparams((prev) => ({ ...prev, recipeId: rid }));
               }
               setRefReload((k) => k + 1);
             })
@@ -1463,14 +1465,19 @@ function assetPreview(item, t) {
       // 选项＝能力组声明的 model 标签 ∩ media_models 登记实况；组空 ⇒ 不下拉。
       const capModels = [...new Set(kindCaps.map((c) => c && c.model).filter(Boolean))];
       const modelOptions = [...new Set(modelFeed.map((m) => m && m.model).filter((m) => capModels.includes(m)))];
-      // 配方下拉选项＝能力组 recipeId（替代自由文本"配方 ID"）。
-      const recipeOptions = [...new Set(kindCaps.map((c) => c && c.recipeId).filter(Boolean))];
+      // 配方下拉选项＝能力组 recipes 并集（同源注册表；旧服务端无 recipes 字段
+      // 才回落单数 recipeId——兼容不猜数）。
+      const recipeOptions = [...new Set(kindCaps.flatMap((c) => (
+        Array.isArray(c && c.recipes) ? c.recipes : (c && c.recipeId ? [c.recipeId] : [])
+      ))).filter(Boolean)];
       // 参考图模式可用性：能力组 modes 声明 i2v/i2i 才开放；r2v 无引擎声明
       // （LTX maxRefs=1）⇒ 禁用芯片如实给原因，不装样子。
       const capModes = [...new Set(kindCaps.flatMap((c) => (Array.isArray(c && c.modes) ? c.modes : [])))];
       const refMode = capModes.includes('i2v') ? 'i2v' : (capModes.includes('i2i') ? 'i2i' : null);
       const r2vSupported = capModes.includes('r2v');
-      const curCap = kindCaps.find((c) => c && c.recipeId === pparams.recipeId) || null;
+      const curCap = kindCaps.find((c) => c && (
+        Array.isArray(c.recipes) ? c.recipes.includes(pparams.recipeId) : c.recipeId === pparams.recipeId
+      )) || null;
       // 模式芯片：有参考图 ⇒ i2v/i2i；无 ⇒ 当前配方（或能力组）的 t 模式。
       const mode = refAssetId
         ? (refMode || 'i2v')
@@ -1569,8 +1576,8 @@ function assetPreview(item, t) {
           },
             h('option', { value: '' }, tk(t, 'createAuto')),
             recipeOptions.map((r) => {
-              const c = kindCaps.find((x) => x && x.recipeId === r);
-              return h('option', { key: r, value: r }, `${r} [${(c && Array.isArray(c.modes) ? c.modes : []).join('/')}]`);
+              const c = kindCaps.find((x) => x && x.recipeModes && x.recipeModes[r]);
+              return h('option', { key: r, value: r }, `${r} [${(c && c.recipeModes[r]) || '?'}]`);
             }))
           : h('input', {
           type: CREATE_NUMERIC_PARAMS.has(k) || CREATE_FLOAT_PARAMS.has(k) ? 'number' : 'text',

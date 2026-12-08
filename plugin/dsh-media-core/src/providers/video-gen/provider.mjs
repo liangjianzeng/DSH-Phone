@@ -228,12 +228,19 @@ export function createVideoProvider(opts = {}) {
       engine,
       recipeId: recipe.id,
       service,
-      modes: isH3 ? ['t2v'] : ['t2v', 'i2v'], // h3 Day 0 只有文生；LTX i2v 2026-12-08 attest m4（docs/attest/m4-ltx-i2v-2026-12-08.json）⇒ 声明
-      maxRefs: isH3 ? 0 : 1, // i2v 单参考图；h3 无参考图链
+      modes: ['t2v', 'i2v'], // h3 i2v 2026-12-08 attest m6（首帧条件化）；LTX i2v attest m4 ⇒ 两引擎双模式
+      maxRefs: 1, // 2026-12-08 矩阵补足：h3 首帧条件化（MiniMaxH3ImageToVideo.first_frame，attest m6）⇒ h3 也有 i2v
       // 本能力覆盖的配方 id 清单：工具线 selectProvider 在**同 kind 多能力**（h3/ltx 双链）时
       // 按 spec.providerParams.recipeId/engine 显式选能力，不默认抓第一个（2026-12-08 活体实证：
       // i2v 跑成 h3 票面）。
       recipes: listVideoRecipes().filter((rid) => { try { return videoRecipeFor({ id: rid }).engine === engine; } catch { return false; } }),
+      // 配方→模式映射（同源 recipe.mode）：客户端配方下拉的 [mode] 标签与参考图
+      // 配方自动切换都读它，不手写镜像（2026-12-08 矩阵补足）。
+      recipeModes: Object.freeze(Object.fromEntries(
+        listVideoRecipes()
+          .filter((rid) => { try { return videoRecipeFor({ id: rid }).engine === engine; } catch { return false; } })
+          .map((rid) => [rid, videoRecipeFor({ id: rid }).mode ?? null]),
+      )),
       // 有效默认值直出（配方同源）：创作页"留空呈现默认"用（2026-12-08 用户要求：不要留空，
       // 默认是多少就呈现多少）。seed 从模板图绑定节点读（与 resolveSeed 的 templateSeed 同源）；
       // 客户端**不再手搓镜像**，旧服务端无此字段时客户端才回落镜像。

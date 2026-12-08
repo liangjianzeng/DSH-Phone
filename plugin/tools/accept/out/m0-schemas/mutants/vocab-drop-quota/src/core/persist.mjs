@@ -1,0 +1,196 @@
+// 落库闸门（M0-16 · §2.7 / §2.6a）：缺 `R` 字段拒落、与 media_models 对账、墓碑命中判红、
+// 自报与实测不符写 truth.mismatch[] 并让 publish fail-closed、**CACHE_REPLAY 不计一次生成**。
+// ────────────────────────────────────────────────────────────────────────────
+// 为什么 CACHE_REPLAY 必须在落库这一层拦（而不是在指标层）：同 seed 重提时"假产物数 == 0"会被静默击穿。
+// 真生成 vs 缓存回放的唯一信号是 `/history` 的 `execution_cached`；命中全节点缓存的一次提交：
+//   `media_runs.state` **不进 succeeded**、**不落 media_assets**、**不进 usage 与配额计量**、不出资产卡，
+//   只写一条 `media_stats{kind:'settle'}` 并在 `rule` 标 `CACHE_REPLAY`（**不新增 failure code**）。
+'use strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { err } from './errors.mjs';
+import { assetIdOf } from './util.mjs';
+import { validateManifest, consentProblem } from './manifest.mjs';
+
+/**
+ * @param {object} deps
+ * @param {ReturnType<import('./store.mjs').createStore>} deps.store
+ * @param {{objects:string, temp:string}} deps.home
+ * @param {() => number} deps.clock
+ * @param {(level:string, text:string)=>void} deps.log
+ * @param {(body:any)=>Promise<any>} deps.appendStat
+ * @param {(bytes:Buffer, hint?:object)=>Promise<{width?:number|null,height?:number|null,durationS?:number|null,fps?:number|null,notes?:string[]}>} [deps.probeMedia]
+ *        core 自己的探针（node:crypto + 自研/ffprobe）。拿不到就回 null + notes，**不给假数**。
+ * @param {{persistSkipStep?:string|null}} [deps.faults] 判据用故障注入（negative control）
+ */
+export function createPersistGate({ store, home, clock, log, appendStat, probeMedia = null, faults = {} }) {
+  const manifestsT = store.manifestsTable();
+  const bySessionT = store.bySessionTable();
+  const deletedT = store.deletedTable();
+  const modelsT = store.modelsTable();
+  const counters = { persistWrites: 0, placeholderHits: 0 };
+
+  /**
+   * 落库。**任何**一步不过就抛，且抛之前不落任何字节（"拒落不得留下任何记录"）。
+   * @param {object} p
+   * @param {Buffer} p.bytes            产物字节（core 实测的唯一依据，不信 provider 自报）
+   * @param {object} p.manifest         待落 manifest
+   * @param {Array<{sha256?:string,modelSha?:string}>} [p.models] media_models 快照；省略即读域里的表
+   * @param {object} [p.measured]       core 实测覆盖（探针结果）
+   * @param {object} [p.cache]          `{executionCached, cachedNodes, historyCachedNodes, totalNodes, seed}`
+   * @param {string} [p.runId]
+   * @returns {Promise<{assetId:string|null, manifest?:object, deduped:boolean, cacheReplay?:boolean, mismatch:string[]}>}
+   */
+  async function persistArtifact(p = {}) {
+    const { bytes, manifest, models, measured, cache, runId } = p;
+    if (!Buffer.isBuffer(bytes)) throw err('BAD_SPEC', 'persistArtifact 需要产物字节（core 实测，不信 provider 自报）', { reasons: ['bad_type:bytes'] });
+
+    const m = structuredClone(manifest);
+    if (!m || typeof m !== 'object') throw err('BAD_SPEC', 'persistArtifact 需要 manifest', { reasons: ['missing:manifest'] });
+
+    // ① 身份：id 由 core 用 node:crypto 复算，与申报不符即丢（provider 骗不了闸门）
+    const computedId = assetIdOf(bytes);
+    if (m.id && m.id !== 'sha256:RECOMPUTED' && m.id !== computedId) {
+      throw err('BAD_SPEC', `manifest.id 与实测 sha256 不符（${m.id} ≠ ${computedId}）→ 丢弃`, { reasons: ['id_mismatch'] });
+    }
+    m.id = computedId;
+    m.bytes = bytes.length;
+
+    // ② 实测块：只有调用方/探针明确给出实测值才覆盖；探针不可用 ⇒ 保留 null + notes
+    if (measured) {
+      for (const f of ['width', 'height', 'durationS', 'fps']) if (measured[f] !== undefined) m[f] = measured[f];
+      if (Array.isArray(measured.notes) && measured.notes.length) {
+        m.truth = { ...(m.truth || {}), notes: [...new Set([...(m.truth?.notes || []), ...measured.notes])] };
+      }
+    }
+
+    // ②b 实测是 **core 的义务**（§2.7 生产者矩阵里 width/height/durationS/fps 的 producer=core）：
+    //     调用方（工具线、卡片按钮）没有探针、也不该有。没给实测就现场测一次，探针不可用时
+    //     显式写 `notes:['NO_PROBE']` —— 闸门据此放行"null + 说明"，但绝不放行"null + 沉默"。
+    if (!measured) {
+      const self = await measure(bytes, { kind: m.kind, mime: m.mime });
+      for (const f of ['width', 'height', 'durationS', 'fps']) if (m[f] == null && self[f] != null) m[f] = self[f];
+      if (self.notes.length) m.truth = { ...(m.truth || {}), notes: [...new Set([...(m.truth?.notes || []), ...self.notes])] };
+    }
+
+    // ③ 字段矩阵 + consent（缺字段＝未授权，fail-closed）
+    const reasons = validateManifest(m);
+    const consent = consentProblem(m);
+    if (consent) reasons.push(consent);
+    if (reasons.length) {
+      const code = reasons.some((r) => r.startsWith('CONSENT_MISSING')) ? 'CONSENT_MISSING' : 'BAD_SPEC';
+      throw err(code, `拒绝落库：${reasons.join(', ')}`, { reasons, assetId: m.id });
+    }
+
+    // ④ 与 media_models 对账（对不上＝禁拿缓存冒充）
+    const table = models || (await modelsT.entries()).map(([, v]) => v);
+    const known = (table || []).some((x) => x?.sha256 === m.lineage.modelSha || x?.modelSha === m.lineage.modelSha);
+    if (!known) {
+      throw err('MODEL_MISSING', `lineage.modelSha=${m.lineage.modelSha} 不在 media_models → 拒落（禁拿缓存冒充）`, {
+        reasons: [`modelSha=${m.lineage.modelSha}`], nextAction: '先把该权重登记进 media_models（含 sha256 与来源），再重跑',
+      });
+    }
+
+    // ⑤ 幽灵资产：命中墓碑即判红（幂等缓存不得命中已回收 assetId）
+    if (await deletedT.get(m.id)) throw err('GHOST_ASSET', `幂等缓存命中墓碑 ${m.id}：已回收 assetId 不得命中`, { reasons: ['ghost:self'] });
+    for (const parent of m.lineage.parentAssets || []) {
+      if (await deletedT.get(parent)) throw err('GHOST_ASSET', `parentAssets 引用已回收 assetId ${parent}`, { reasons: [`ghost:parentAssets=${parent}`] });
+    }
+
+    // ⑥ CACHE_REPLAY：全节点 execution_cached 命中 ⇒ 这不是"生成"，一条资产都不落、一次配额都不计
+    const replay = detectCacheReplay({ cache, manifest: m });
+    if (replay.mismatch.length) {
+      m.truth = { ...(m.truth || {}), mismatch: [...new Set([...(m.truth?.mismatch || []), ...replay.mismatch])] };
+    }
+    if (replay.replay) {
+      // 只写一条 settle 事件，rule 标 CACHE_REPLAY；不新增 failure code
+      await appendStat({
+        kind: 'settle', rule: 'CACHE_REPLAY', runId: runId ?? m.runId ?? null, provider: m.lineage?.provider ?? null,
+        service: m.lineage?.service ?? null, recipe: m.lineage?.recipe ?? null, sessionId: m.lineage?.sessionId ?? null,
+        outcome: 'cache_replay', actor: 'core',
+      });
+      log('warn', `CACHE_REPLAY：全节点缓存命中（${replay.reasons.join('; ')}）→ 不计一次生成`);
+      return { assetId: null, cacheReplay: true, deduped: false, mismatch: m.truth?.mismatch || [], reasons: replay.reasons };
+    }
+
+    // ⑦ 自报 vs 实测：以 core 为准，差异写 truth.mismatch[]（publish 随后 fail-closed）
+    //     缓存诊断的自报漂移（⑥ 里已并进 m.truth.mismatch）必须保留 —— 那是"provider 骗我们"的证据
+    const mismatch = [...new Set([...(m.truth?.mismatch || []), ...computeMismatch(m, bytes)])];
+    m.truth = { ...(m.truth || {}), mismatch };
+
+    // ⑧ 幂等：同内容已入库 → 直接返回既有（不重复写、不重复计量）
+    const existing = await manifestsT.get(m.id);
+    if (existing) return { assetId: m.id, manifest: existing, deduped: true, mismatch: existing.truth?.mismatch || [] };
+
+    // ⑨ 落盘：实体字节 + 索引 + 会话反查（内容寻址，$DSH_HOME/media/objects/<2hex>/<assetId>）
+    const objDir = path.join(home.objects, m.id.slice(7, 9));
+    fs.mkdirSync(objDir, { recursive: true });
+    const objPath = path.join(objDir, m.id);
+    try { fs.writeFileSync(objPath, bytes, { mode: 0o600, flag: 'wx' }); }
+    catch (e) { if (e?.code !== 'EEXIST') throw err('DEPENDENCY_MISSING', `实体字节落盘失败：${objPath}（${e?.code || e?.message}）`, { reasons: ['write_failed'] }); }
+    if (faults.persistSkipStep === 'bytes') {
+      log('warn', `fault injection：跳过落盘计数（persistSkipStep=bytes）`);
+    }
+    // 批次 G2（2026-12-08 用户需求"看出样本产出先后"）：首落盘打 createdAt 时间戳；
+    // 若同 id 已在册（EEXIST 重落盘等路径）保留旧 createdAt——创建时间不得被重写漂移。
+    // 老资产（本改动前落盘）无 createdAt ⇒ 下游 null ⇒ 面板显"时间未观测"，不编。
+    const prevM = await manifestsT.get(m.id).catch(() => null);
+    await manifestsT.put(m.id, { ...m, createdAt: prevM && Number.isFinite(prevM.createdAt) ? prevM.createdAt : clock(), updatedAt: clock() });
+    const sessionId = m.lineage?.sessionId;
+    if (sessionId) {
+      const idx = (await bySessionT.get(sessionId)) || { assetIds: [] };
+      if (!idx.assetIds.includes(m.id)) { idx.assetIds = [...idx.assetIds, m.id]; await bySessionT.put(sessionId, idx); }
+    }
+    counters.persistWrites++;
+    return { assetId: m.id, manifest: m, deduped: false, mismatch, objectPath: objPath };
+  }
+
+  /** 探针（可选注入）：给 core 实测块用；不可用必须回 notes，**不给假数**。 */
+  async function measure(bytes, hint = {}) {
+    if (!probeMedia) return { width: null, height: null, durationS: null, fps: null, notes: ['NO_PROBE'] };
+    try {
+      const r = await probeMedia(bytes, hint);
+      const notes = Array.isArray(r?.notes) ? r.notes : [];
+      const out = { width: r?.width ?? null, height: r?.height ?? null, durationS: r?.durationS ?? null, fps: r?.fps ?? null, notes };
+      if ((out.width == null || out.height == null) && !out.notes.length) out.notes.push('PROBE_UNAVAILABLE');
+      return out;
+    } catch (e) {
+      return { width: null, height: null, durationS: null, fps: null, notes: [`PROBE_FAILED:${e?.code || e?.name || 'ERR'}`] };
+    }
+  }
+
+  return { persistArtifact, measure, counters, objectPath: (assetId) => path.join(home.objects, assetId.slice(7, 9), assetId) };
+}
+
+/** 自报 vs 实测：三条都对账（bytes / dims / duration），以 core 为准。 */
+export function computeMismatch(m, bytes) {
+  const out = [];
+  const rep = m.reported || {};
+  if (rep.bytes != null && rep.bytes !== bytes.length) out.push(`reported.bytes=${rep.bytes}!=measured=${bytes.length}`);
+  if (rep.dims?.w != null && m.width != null && rep.dims.w !== m.width) out.push(`reported.dims.w=${rep.dims.w}!=measured=${m.width}`);
+  if (rep.dims?.h != null && m.height != null && rep.dims.h !== m.height) out.push(`reported.dims.h=${rep.dims.h}!=measured=${m.height}`);
+  if (rep.duration != null && m.durationS != null && rep.duration !== m.durationS) out.push(`reported.duration=${rep.duration}!=measured=${m.durationS}`);
+  return out;
+}
+
+/**
+ * CACHE_REPLAY 判定（§2.7 诚实块那条）。
+ * @param {{cache?:{executionCached?:boolean,cachedNodes?:string[],totalNodes?:number,historyCachedNodes?:string[]|null}, manifest?:object}} p
+ * @returns {{replay:boolean, reasons:string[], mismatch:string[]}}
+ */
+export function detectCacheReplay({ cache, manifest } = {}) {
+  const reasons = [];
+  const mismatch = [];
+  if (!cache) return { replay: false, reasons, mismatch };
+  const cached = Array.isArray(cache.cachedNodes) ? cache.cachedNodes : null;
+  const total = Number.isFinite(cache.totalNodes) ? cache.totalNodes : (Array.isArray(cache.allNodes) ? cache.allNodes.length : null);
+  if (cache.executionCached === true) reasons.push('history.execution_cached=true');
+  if (cached && total && cached.length >= total) reasons.push(`cachedNodes=${cached.length}/${total} 全节点命中`);
+  // provider 自报与 core 从 /history 读到的不一致 ⇒ 它在骗我们（不是探针不可用，也不是我们降档）
+  const coreSeen = Array.isArray(cache.historyCachedNodes) ? new Set(cache.historyCachedNodes) : null;
+  if (coreSeen && cached) {
+    const drift = [...new Set([...cached.filter((x) => !coreSeen.has(x)), ...[...coreSeen].filter((x) => !cached.includes(x))])];
+    if (drift.length) mismatch.push(`cachedNodes 自报与 /history 不符：${drift.slice(0, 6).join(', ')}`);
+  }
+  return { replay: reasons.length > 0, reasons, mismatch };
+}

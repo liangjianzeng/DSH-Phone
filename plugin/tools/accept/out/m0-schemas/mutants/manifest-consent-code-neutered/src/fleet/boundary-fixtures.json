@@ -1,0 +1,58 @@
+{
+  "_说明": "边界审计的反证夹具。故意用 .json（boundary.mjs 只扫 .mjs）：这些字符串**是数据不是模块**，放 .mjs 里会被自己的扫描器当成真 import 抓到（踩过一次，红给我看才明白）。",
+  "cases": {
+    "oobLoadable": {
+      "name": "probe.mjs",
+      "src": "import { hello } from '../core/util.mjs';\nexport const x = hello;",
+      "expect": [
+        "越界 import"
+      ]
+    },
+    "legit": {
+      "name": "probe.mjs",
+      "src": "import { FAILURE_CODES } from '../ledgers/vocab.mjs';\nimport { EgressGate } from '../worker/egress.mjs';\nimport { normalizeAuthKind } from '../providers/capabilities.mjs';\nimport { readFileSync } from 'node:fs';\nimport { helper } from './uri.mjs';\nexport const k = [FAILURE_CODES, EgressGate, normalizeAuthKind, readFileSync, helper];",
+      "expect": []
+    },
+    "commentOnly": {
+      "name": "attest.mjs",
+      "src": "// 口径抄自 tools/accept/m0_env_attest.mjs（判据），本模块不 import 它\n/* import { judge } from '../core/util.mjs'; */\nexport const v = 1;",
+      "expect": []
+    },
+    "realJudgeImport": {
+      "name": "attest.mjs",
+      "src": "// 口径抄自判据\nimport { judge } from '../../../tools/accept/m0_env_attest.mjs';\nexport const v = judge;",
+      "expect": [
+        "越界 import"
+      ]
+    },
+    "prodChildProcess": {
+      "name": "fleet.mjs",
+      "src": "import { execFileSync } from 'node:child_process';\nexport const e = execFileSync;",
+      "expect": [
+        "意外的 node 内置"
+      ]
+    },
+    "adapterCross": {
+      "name": "accept-impl/fleet.mjs",
+      "kind": "adapter",
+      "src": "import { q } from '../core/queue.mjs';\nexport const x = q;",
+      "expect": [
+        "越界 import"
+      ]
+    },
+    "dangerHeader": {
+      "name": "manager.mjs",
+      "src": "const headers = { 'Security-Level': 'high' };\nexport const h = headers;",
+      "expect": [
+        "Security-Level"
+      ]
+    },
+    "bareFetch": {
+      "name": "probe.mjs",
+      "src": "export async function get(u) { const r = await fetch(u); return r; }",
+      "expect": [
+        "fetch"
+      ]
+    }
+  }
+}

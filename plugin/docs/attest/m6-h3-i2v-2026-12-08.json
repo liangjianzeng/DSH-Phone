@@ -1,0 +1,37 @@
+{
+  "id": "m6-h3-i2v",
+  "attestedAt": "2026-12-08T21:14:00+08:00",
+  "capability": "video/minimax-h3-fl2va-int8 i2v (image-to-video, first-frame conditioning)",
+  "method": "ComfyUI :8188 真跑（/upload/image + /prompt + /history），与 m4 同口径；本次跑只为取证，产物不入资产库",
+  "engine": "h3",
+  "comfyCommit": null,
+  "comfyCommitNote": "未取到 git commit（如实 null）；节点版本同 m3 Day-0（全核心节点）",
+  "refImage": {
+    "assetId": "sha256:115db91e71aa9a2f4625a9ccd90fff0400d069e5fa514d811b239e6a3485bc0b",
+    "role": "img2img",
+    "note": "资产库内容寻址对象（红裙 jpg 1280×2849）"
+  },
+  "promptId": "804af2a6-7e26-4efd-8714-465890908015",
+  "wallMs": 74444,
+  "wallMsSource": "client-side poll wall (submit→history completed)",
+  "graph": {
+    "sha16": "eb96fe3238189f57",
+    "note": "h3 t2v 图派生：LoadImage 进 MiniMaxH3ImageToVideo 的 optional first_frame（object_info 活体实证 optional first_frame/last_frame）"
+  },
+  "artifact": {
+    "nodeId": "15",
+    "filename": "m6_h3_i2v_00001_.mp4",
+    "subfolder": "attest",
+    "type": "output",
+    "sha256": "910e29d21bb115a8055cb09aad6ad1bbd01e33d47cb374485748b221cb448063",
+    "bytes": 701528,
+    "probe": { "width": 832, "height": 480 },
+    "probeNote": "39 帧档（day0-min）；ffprobe nb_frames 读数与 24fps 网格歧义，帧数如实记请求值不冒充实测"
+  },
+  "output": { "width": 832, "height": 480, "fps": 24, "length": 39 },
+  "source": "measured",
+  "deviations": [
+    "39 帧在训练范围（~124-362）外（同 h3 t2v day0 口径，旗不洗白）",
+    "first_frame 条件化只锁首帧几何；首帧之后的主体一致性靠提示词与训练先验（ref2v-turbo-4step lora 路径盘上有但未 attest，仍登记 unattested）"
+  ]
+}

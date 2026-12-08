@@ -178,14 +178,22 @@ export function createToolSurface(deps = {}) {
     }
     await emit({ kind: 'submit', ts: clock(), runId, provider: providerName, service: capability.service || providerName, sessionId, actor: meta.caller || 'tool' });
 
-    // ── i2v 首帧原图比例派生（2026-12-08 用户裁决）：width/height 未给且有 ref ⇒
-    //    按参考图 manifest 实测 dims 保比例派生；ref 缺实测 ⇒ 响亮拒不编数。
-    //    显式给过 width/height ⇒ 尊重用户不派生。派生来源写日志（票面/manifest 对账可查）。
-    if (capability?.kind === 'video' && Array.isArray(spec.refAssets) && spec.refAssets.length) {
+    // ── 参考图原图比例派生（2026-12-08 用户裁决；同日矩阵补足泛化到 image kind）：
+    //    width/height 未给且有 ref ⇒ 按参考图 manifest 实测 dims 保比例派生（i2v/i2i 同纪律）；
+    //    ref 缺实测 ⇒ 响亮拒不编数。显式给过 width/height ⇒ 尊重用户不派生。
+    //    派生来源写日志（票面/manifest 对账可查）。
+    if ((capability?.kind === 'video' || capability?.kind === 'image') && Array.isArray(spec.refAssets) && spec.refAssets.length) {
       const aspect = await resolveAspectDims(spec, async (id) => (tables.manifests ? await tables.manifests.get(id) : null));
       if (aspect?.derived) {
         spec.providerParams = aspect.spec.providerParams;
-        log('info', `i2v 原图比例派生 ${aspect.derived.srcW}×${aspect.derived.srcH} ⇒ ${aspect.derived.width}×${aspect.derived.height}`);
+        // image kind（i2i）：qwen 节点按参考图比例×resolutionHint 预算反算 W×H ⇒
+        // 派生尺寸折成预算（max 边）同时下发；width/height 保留给认它的引擎。
+        if (capability.kind === 'image' && aspect.derived.width && aspect.derived.height) {
+          spec.providerParams.resolutionHint = Math.max(aspect.derived.width, aspect.derived.height);
+          log('info', `ref 原图比例派生 ${aspect.derived.srcW}×${aspect.derived.srcH} ⇒ ${aspect.derived.width}×${aspect.derived.height}（resolutionHint=${spec.providerParams.resolutionHint}）`);
+        } else {
+          log('info', `ref 原图比例派生 ${aspect.derived.srcW}×${aspect.derived.srcH} ⇒ ${aspect.derived.width}×${aspect.derived.height}`);
+        }
       }
     }
 
