@@ -146,15 +146,18 @@ window.__ModuleLoader__.load({
         // P0（2026-12-06）：创作页签
         createTitle: 'Create', createKind: 'Kind', createPrompt: 'Prompt', createNegative: 'Negative',
         createVariants: 'Variants', createQuality: 'Quality', createSubmit: 'Generate',
-        createSubmitting: 'Sending to session…', createSent: 'Request sent to this conversation — confirm the approval card to run.',
-        createSentCreated: 'Recent conversations are busy — request sent to a new media session. Confirm the approval card there to run.',
+        createSubmitting: 'Sending to session…', createSent: 'Request sent to this conversation — confirm the approval card to run, then track progress in the Queue tab.',
+        createSentCreated: 'Recent conversations are busy — request sent to a new media session. Confirm the approval card there to run, then track progress in its Queue tab.',
         createSendFailed: 'Send failed', createNoSession: 'No active session — open a conversation first.',
         // 2026-12-07：注册表驱动的类型/后端选择
         createProvider: 'Provider', createAuto: 'Auto (pick by kind)',
         createModel: 'Model', createModelAuto: 'Default (provider registered)',
+        // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
+        createParamsTitle: 'Provider parameters', createCompositionTitle: 'Composition (video)',
+        createAspect: 'Aspect', createAspectAuto: 'Default', createDuration: 'Duration (ms)', createShots: 'Shots', createSeed: 'Seed',
         createNoCaps: 'No provider registered yet — add one under Settings → Providers. Kinds shown are fallback candidates only.',
         createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
-        createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation.',
+        createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation. Track progress in the Queue tab.',
         settingsTitle: 'Media', providersSection: 'Providers', fleetSection: 'Fleet', quotaSection: 'Quota',
         fleetSource: 'data source: {s}',
         refresh: 'Refresh', noData: 'No data yet (data source not connected)', emptyList: 'Empty list',
@@ -192,15 +195,18 @@ window.__ModuleLoader__.load({
         // P0（2026-12-06）：创作页签
         createTitle: '创作', createKind: '类型', createPrompt: '提示词', createNegative: '负面提示',
         createVariants: '变体数', createQuality: '质量', createSubmit: '生成',
-        createSubmitting: '正在发送到会话…', createSent: '请求已送入本会话——在确认卡上点确认即开始生成。',
-        createSentCreated: '近期会话都被占用——请求已送入新建的创作会话，去该会话点确认卡即开始生成。',
+        createSubmitting: '正在发送到会话…', createSent: '请求已送入本会话——在确认卡上点确认即开始生成；进度可到队列页签跟踪。',
+        createSentCreated: '近期会话都被占用——请求已送入新建的创作会话，去该会话点确认卡即开始生成；进度可到该会话的队列页签跟踪。',
         createSendFailed: '发送失败', createNoSession: '没有活跃会话——请先打开一个对话。',
         // 2026-12-07：注册表驱动的类型/后端选择
         createProvider: 'Provider', createAuto: '自动（按类型选）',
         createModel: '模型', createModelAuto: '默认（provider 登记值）',
+        // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
+        createParamsTitle: 'Provider 参数', createCompositionTitle: '构图（视频）',
+        createAspect: '宽高比', createAspectAuto: '默认', createDuration: '时长（毫秒）', createShots: '分镜数', createSeed: '种子',
         createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加；当前类型仅为兜底候选。',
         createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
-        createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。',
+        createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。生成进度可到队列页签跟踪。',
         settingsTitle: '多媒体', providersSection: 'Provider 凭据', fleetSection: 'Fleet', quotaSection: '配额',
         fleetSource: '数据源：{s}',
         refresh: '刷新', noData: '暂无数据（数据源未接入）', emptyList: '空列表',
@@ -702,6 +708,14 @@ function assetPreview(item, t) {
     // 如实标注"能力未接通"——注册表可达时它是唯一真值源，GUI 保存 provider 即时生效。
     const CREATE_KINDS_FALLBACK = ['image', 'music', 'video', 'voice', 'train'];
     const CREATE_QUALITIES = ['draft', 'standard', 'high'];
+    // 构图宽高比 8 档（镜像 src/tools/schema.mjs ASPECTS，逐字对齐；客户端零依赖
+    // 不能 import 宿主 ESM，故此处持一份并注释钉死同源——schema 改这里必须跟改）。
+    const CREATE_ASPECTS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
+    // providerParams 数值白名单：declaredParams 只下发键名（无类型），UI 无法凭空知道
+    // 某键是数值还是字符串。只对**确定是整数**的键渲染 number 输入并转 int（错配会被
+    // normalizeSpec 的 num() 响亮拒，不静默）；其余键一律按字符串下发。'model' 不走这里
+    // （已有专用模型下拉，避免重复入口）。
+    const CREATE_NUMERIC_PARAMS = new Set(['steps', 'seed', 'batch', 'batch_size', 'inference_steps', 'width', 'height', 'duration_s', 'frameRate', 'audioFrames', 'audioFrameRate']);
 
     function CreatePanel(props) {
       const t = props && props.t;
@@ -716,6 +730,12 @@ function assetPreview(item, t) {
       const [negative, setNegative] = useState('');
       const [variants, setVariants] = useState(1);
       const [quality, setQuality] = useState('standard');
+      // P1-1（2026-12-08）：扩字段——构图（按 kind 条件显示）+ seed + providerParams 动态参数。
+      const [aspect, setAspect] = useState('');
+      const [durationMs, setDurationMs] = useState('');
+      const [shots, setShots] = useState('');
+      const [seed, setSeed] = useState('');
+      const [pparams, setPparams] = useState({}); // providerParams 逃生舱（按 declaredParams 动态渲染）
       const [status, setStatus] = useState(null); // null | 'sending' | 'sent' | 'error'
       const [sentCreated, setSentCreated] = useState(false); // sent 是否落入新建的创作会话
       const [error, setError] = useState(null);
@@ -746,6 +766,10 @@ function assetPreview(item, t) {
       const modelSupported = !!(effCap && Array.isArray(effCap.declaredParams) && effCap.declaredParams.includes('model'));
       const modelFeed = caps && Array.isArray(caps.models) ? caps.models : [];
       const modelOptions = [...new Set(modelFeed.map((m) => m && m.model).filter(Boolean))];
+      // P1-1：providerParams 动态参数键（剔除 'model'——已有专用模型下拉，避免重复入口）。
+      const pparamKeys = effCap && Array.isArray(effCap.declaredParams)
+        ? effCap.declaredParams.filter((k) => k !== 'model')
+        : [];
 
       const fieldStyle = { display: 'flex', flexDirection: 'column', gap: 4 };
       const labelStyle = { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' };
@@ -753,28 +777,75 @@ function assetPreview(item, t) {
       const selectStyle = { ...inputStyle, cursor: 'pointer' };
       const textareaStyle = { ...inputStyle, minHeight: 60, resize: 'vertical', fontFamily: 'inherit' };
 
+      // P1-1（2026-12-08）：构图块——只放当前 kind 真正有意义的键（video 才出
+      // aspect/durationMs/shots；其余 kind 的构图键无消费方，塞了也是空跑）。
+      // 值域与 normalizeSpec 对齐（durationMs 0..600000 整数、shots 1..64 整数、aspect 8 档枚举）。
+      const buildComposition = () => {
+        if (kind !== 'video') return null;
+        const c = {};
+        if (CREATE_ASPECTS.includes(aspect)) c.aspect = aspect;
+        const d = parseInt(durationMs, 10);
+        if (Number.isInteger(d) && d >= 0 && d <= 600000) c.durationMs = d;
+        const s = parseInt(shots, 10);
+        if (Number.isInteger(s) && s >= 1 && s <= 64) c.shots = s;
+        return Object.keys(c).length ? c : null;
+      };
+
+      // providerParams：模型下拉的 model + 动态参数（数值白名单转 int，其余按字符串；
+      // 空值一律不下发）。未声明的键到不了这里（UI 只渲染 declaredParams），但即便误填
+      // 也会被 normalizeSpec 响亮拒——不静默。
+      const buildProviderParams = () => {
+        const pp = {};
+        if (modelSupported && model) pp.model = model;
+        for (const k of pparamKeys) {
+          const raw = pparams[k];
+          if (raw === undefined || raw === null || String(raw).trim() === '') continue;
+          if (CREATE_NUMERIC_PARAMS.has(k)) {
+            const n = parseInt(raw, 10);
+            if (Number.isInteger(n)) pp[k] = n; // 非整数输入 ⇒ 不下发（不猜）
+          } else {
+            pp[k] = String(raw);
+          }
+        }
+        return Object.keys(pp).length ? pp : null;
+      };
+
       const buildSpec = () => {
         const spec = { kind, prompt: prompt.trim() };
-        // 显式点名 provider 时随 spec 下发（pickProvider 支持 spec.provider；
-        // 留空＝按 kind 从注册表选，不写死后端）。
-        if (effectiveProvider) spec.provider = effectiveProvider;
-        // 选定模型 ⇒ providerParams.model 逃生舱（仅声明 'model' 的 provider；
-        // 工具线对账 media_models 登记，未登记的模型到不了 persist 闸门④）。
-        if (modelSupported && model) spec.providerParams = { model };
+        // 选定模型/动态参数 ⇒ providerParams 逃生舱（仅声明的键；工具线对账 declaredParams）。
+        const pp = buildProviderParams();
+        if (pp) spec.providerParams = pp;
         if (negative.trim()) spec.negative = negative.trim();
+        const comp = buildComposition();
+        if (comp) spec.composition = comp;
         const render = {};
         const v = parseInt(variants, 10);
         if (v >= 1 && v <= 8) render.variants = v;
         if (quality && quality !== 'standard') render.quality = quality;
+        // seed：重试保真的锁定字段（0 是合法值，空串才跳过）。
+        const sd = parseInt(seed, 10);
+        if (seed !== '' && Number.isInteger(sd) && sd >= 0) render.seed = sd;
         if (Object.keys(render).length) spec.render = render;
+        // 同参重试幂等键（clientRequestId）：内容哈希派生，同参重发不重复扣配额。
+        // 留空即可——工具线缺省时按内容哈希兜底（idemKeyOf）。
         return spec;
       };
 
-      const buildInstruction = () => {
+      // P1-1：provider 是 media_generate 的**顶层**参数（definitions.mjs:219），不是 spec 的键
+      // （SPEC_KEYS 不含 provider，塞进 spec 会被 normalizeSpec 判 BAD_SPEC"未知字段"——
+      // 2026-12-08 修复的存量 bug：旧版把 provider 写进 spec.provider，面板选具体后端必炸）。
+      const buildPayload = () => {
         const spec = buildSpec();
+        const payload = { spec };
+        if (effectiveProvider) payload.provider = effectiveProvider;
+        return payload;
+      };
+
+      const buildInstruction = () => {
+        const payload = buildPayload();
         // 构建明确的 media_generate 调用指令，让 agent 直接解析执行。
-        // 格式：工具名 + JSON 参数（agent 能可靠识别）。
-        return `请调用 media_generate 工具，参数：${JSON.stringify({ spec }, null, 0)}`;
+        // 格式：工具名 + JSON 参数（agent 能可靠识别）。provider 在顶层、与 spec 平级。
+        return `请调用 media_generate 工具，参数：${JSON.stringify(payload, null, 0)}`;
       };
 
       const handleSubmit = () => {
@@ -803,12 +874,21 @@ function assetPreview(item, t) {
         // 类型（注册表驱动：kinds 来自已注册 provider 的能力实况）
         h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createKind')),
-          h('select', { style: selectStyle, value: kind, onChange: (e) => setKind(e.target.value), 'data-media-create-kind': true },
+          h('select', {
+            style: selectStyle, value: kind, 'data-media-create-kind': true,
+            // 换类型 ⇒ 清空 kind 专属构图值与 providerParams（declaredParams 随 kind/provider 变，
+            // 旧值对新后端可能是未声明键 ⇒ 会被 BAD_SPEC 拒；清掉比留着撞墙干净）。
+            onChange: (e) => { setKind(e.target.value); setAspect(''); setDurationMs(''); setShots(''); setPparams({}); },
+          },
             kindOptions.map((k) => h('option', { key: k, value: k }, k)))),
         // Provider（按 kind 过滤；'' = 自动按 kind 选，不写死后端）
         h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createProvider')),
-          h('select', { style: selectStyle, value: effectiveProvider, onChange: (e) => setProvider(e.target.value), 'data-media-create-provider': true },
+          h('select', {
+            style: selectStyle, value: effectiveProvider, 'data-media-create-provider': true,
+            // 换后端 ⇒ 清空模型与动态参数（declaredParams 不同后端不同，防未声明键）。
+            onChange: (e) => { setProvider(e.target.value); setModel(''); setPparams({}); },
+          },
             h('option', { value: '' }, tk(t, 'createAuto')),
             providerOptions.map((p) => h('option', { key: p, value: p }, p)))),
         // 模型（仅 provider 声明 'model' 参数时出现；选项＝media_models 登记实况）
@@ -818,6 +898,21 @@ function assetPreview(item, t) {
             h('select', { style: selectStyle, value: model, onChange: (e) => setModel(e.target.value), 'data-media-create-model': true },
               h('option', { value: '' }, tk(t, 'createModelAuto')),
               modelOptions.map((m) => h('option', { key: m, value: m }, m))))
+          : null,
+        // P1-1：providerParams 动态参数（按生效 provider 的 declaredParams 渲染；数值白名单
+        // → number 输入并转 int，其余按字符串。空值不下发；未声明键到不了这里）。
+        pparamKeys.length
+          ? h('div', { style: PS.section },
+            h('div', { style: PS.sectionTitle }, tk(t, 'createParamsTitle')),
+            h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 } },
+              pparamKeys.map((k) => h('div', { key: k, style: fieldStyle },
+                h('label', { style: labelStyle }, k),
+                h('input', {
+                  type: CREATE_NUMERIC_PARAMS.has(k) ? 'number' : 'text',
+                  style: inputStyle, value: pparams[k] ?? '',
+                  onChange: (e) => setPparams((prev) => ({ ...prev, [k]: e.target.value })),
+                  'data-media-create-pparam': k,
+                })))))
           : null,
         // 能力接通状态：未接通/空注册表如实说，不装样子。
         capsError
@@ -835,6 +930,24 @@ function assetPreview(item, t) {
         h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createNegative')),
           h('input', { type: 'text', style: inputStyle, value: negative, onChange: (e) => setNegative(e.target.value), 'data-media-create-negative': true })),
+        // P1-1：构图（仅 video 出形——aspect/durationMs/shots 是唯一有消费方的构图键；
+        // 其余 kind 的构图键无 provider 消费，塞了是空跑，故不渲染）。
+        kind === 'video'
+          ? h('div', { style: PS.section },
+            h('div', { style: PS.sectionTitle }, tk(t, 'createCompositionTitle')),
+            h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 } },
+              h('div', { style: fieldStyle },
+                h('label', { style: labelStyle }, tk(t, 'createAspect')),
+                h('select', { style: selectStyle, value: aspect, onChange: (e) => setAspect(e.target.value), 'data-media-create-aspect': true },
+                  h('option', { value: '' }, tk(t, 'createAspectAuto')),
+                  CREATE_ASPECTS.map((a) => h('option', { key: a, value: a }, a)))),
+              h('div', { style: fieldStyle },
+                h('label', { style: labelStyle }, tk(t, 'createDuration')),
+                h('input', { type: 'number', min: 0, max: 600000, style: inputStyle, value: durationMs, placeholder: 'ms', onChange: (e) => setDurationMs(e.target.value), 'data-media-create-duration': true })),
+              h('div', { style: fieldStyle },
+                h('label', { style: labelStyle }, tk(t, 'createShots')),
+                h('input', { type: 'number', min: 1, max: 64, style: inputStyle, value: shots, onChange: (e) => setShots(e.target.value), 'data-media-create-shots': true }))))
+          : null,
         // 变体数 + 质量
         h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
           h('div', { style: fieldStyle },
@@ -844,6 +957,10 @@ function assetPreview(item, t) {
             h('label', { style: labelStyle }, tk(t, 'createQuality')),
             h('select', { style: selectStyle, value: quality, onChange: (e) => setQuality(e.target.value), 'data-media-create-quality': true },
               CREATE_QUALITIES.map((q) => h('option', { key: q, value: q }, q))))),
+        // P1-1：seed（重试保真的锁定字段——同 seed 重跑可复现；0 是合法值，空串才跳过）。
+        h('div', { style: fieldStyle },
+          h('label', { style: labelStyle }, tk(t, 'createSeed')),
+          h('input', { type: 'number', min: 0, style: inputStyle, value: seed, placeholder: '—', onChange: (e) => setSeed(e.target.value), 'data-media-create-seed': true })),
         // 提交按钮 + 状态
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
           h('button', {

@@ -14,7 +14,7 @@
 // 数据契约（逐字对齐 src/tools/index.mjs，2026-12-05 核对）：
 //   queue    ← media_job{list}       {jobs:[{runId,state,kind,provider,externalId,updatedAt}], truncated}
 //   assets   ← media_asset{list}     {assetIds, total}；get → summary{mime,bytes,width,height,durationMs,sha256,truth,compliance}
-//   services ← media_service{list}   {services:[{id,provider,running,endpoint,lanes,observationOnly,containment}]}
+//   services ← media_service{list}   {services:[{id,provider,running,endpoint,lanes,observationOnly,containment,mode}]}
 //   models   ← media_service{models} {models:[{model,sha256,present,bytes,lastSeenAt}], cached, note}
 'use strict';
 import fs from 'node:fs';
@@ -242,7 +242,7 @@ const t = (k) => T_DICT[k] || k;
   const rows = walk(el).filter((e) => e.props && e.props['data-media-record']);
   eq(rows.length, 2, 'services：两条服务各一行');
   const fieldsOfRow = (row) => walk(row).filter((e) => e.props && e.props.style && e.props.style.flex === '0 0 auto').map((e) => text(e).replace(':', ''));
-  eq(fieldsOfRow(rows[0]), ['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment'], 'services 行字段集合逐字一致');
+  eq(fieldsOfRow(rows[0]), ['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment', 'mode'], 'services 行字段集合逐字一致');
   const rowText = text(rows[1]);
   ok(rowText.includes('未知'), 'services：null 的 endpoint/lanes/provider 显"未知"');
   ok(rowText.includes('unverified') || text(rows[0]).includes('unverified'), 'services：containment=unverified 原样呈现（合法下发值不吞）');
@@ -291,6 +291,8 @@ const t = (k) => T_DICT[k] || k;
   ok(find(el, (e) => e.props && e.props['data-media-create-variants'] === true), 'create：变体数输入在场');
   ok(find(el, (e) => e.props && e.props['data-media-create-quality'] === true), 'create：质量选择在场');
   ok(find(el, (e) => e.props && e.props['data-media-create-submit'] === true), 'create：生成按钮在场');
+  // P1-1（2026-12-08）：seed 字段无条件在场（重试保真锁定字段；不依赖能力清单）。
+  ok(find(el, (e) => e.props && e.props['data-media-create-seed'] === true), 'create：seed 输入在场');
   // 五种类型词表齐全（M0_REGISTERED_KINDS）
   const kindSel = find(el, (e) => e.props && e.props['data-media-create-kind'] === true);
   const kindOpts = kindSel ? walk(kindSel).filter((e) => e.type === 'option').map((e) => e.props.value) : [];
