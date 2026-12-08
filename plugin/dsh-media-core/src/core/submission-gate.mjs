@@ -10,6 +10,10 @@
 //   ① ask ≠ 放行：QuotaGuard 返回 ask:true（1×~1.2× / 并发满）⇒ 必须走确认票
 //      （'第三方费用'），用户点头才提交；**不许静默通过**（P1 rerollGate 同款纪律）。
 //      没有确认票通道 ⇒ 拒（fail-closed），不"当作已同意"。
+//      **去重（2026-12-08 用户裁决）**：主确认票已含'第三方费用'时，配额闸**不再重复弹**
+//      同一动作（同一动作对同一 generation 问两遍＝重复弹窗）。这不是"静默放行"——人工
+//      已对'第三方费用'点过头（主票），这里只是不重复问；票面/日志明标"已由主票覆盖"留痕。
+//      主票未含'第三方费用'（如 voice 只'出网'）时照旧弹第二道。
 //   ② 未观测不猜数：显存闸走 createAdmission.decide（观测四级链 nvml → nvidia-smi →
 //      /system_stats → unobserved）；全不可用 ⇒ compute 快照自动落 unobserved ⇒
 //      reserve 退化为"互斥组串行"（cap=1），绝不按 0 放行。自报侧（:8188 是 0.46.0-fake，
@@ -44,7 +48,7 @@ export function createSubmissionGate(deps = {}) {
    * @param {{sessionId:string|null, spec:object, estimate:object, provider:string,
    *          runId:string, idemKey:string, ticketId?:string,
    *          requestApproval?:(detail:object)=>Promise<any>}} o
-   * @returns {Promise<{grant:any|null, quotaAsk:boolean, quotaSkipped:boolean, vramSkipped:boolean, why:string|null}>}
+   * @returns {Promise<{grant:any|null, quotaAsk:boolean, quotaAskCoveredByMain:boolean, quotaSkipped:boolean, vramSkipped:boolean, why:string|null}>}
    *   throw QUOTA/VRAM_DENIED/BAD_SPEC ⇒ 工具线原码透传（提交没发生、账本没落行）。
    */
   async function admissionGate(o = {}) {
@@ -58,20 +62,30 @@ export function createSubmissionGate(deps = {}) {
       const verdict = await kernel.quota.admit({ sessionId, spec, estimate, provider, runId, rerun: false });
       if (!verdict.allowed) throw fail('QUOTA', verdict.why || '配额拒绝', { reasons: verdict.reasons || ['quota_denied'], options: verdict.options, nextAction: verdict.nextAction });
       if (verdict.ask) {
-        // ask ≠ 放行：交确认票（'第三方费用'——配额越界就是要不要多烧钱的人工决定）。
-        if (typeof o.requestApproval !== 'function') {
-          throw fail('QUOTA', `配额要求人工确认（${verdict.why}）但没有确认票通道 ⇒ 拒绝提交（不静默放行）`, { reasons: ['ask_without_approval_channel'], options: verdict.options });
+        // 去重（2026-12-08 用户裁决）：主确认票已含'第三方费用'⇒ 不重复弹同一动作。
+        // 人工已对'第三方费用'点过头（主票），这里只留痕不再问；主票未含则照旧弹。
+        const mainCovers = Array.isArray(o.mainActions) && o.mainActions.includes('第三方费用');
+        if (mainCovers) {
+          out.quotaAsk = true;
+          out.quotaAskCoveredByMain = true;
+          out.why = verdict.why ?? null;
+          log('stat', `配额 ask 已由主确认票覆盖（主票含'第三方费用'），免第二道：session=${sessionId} run=${runId}（${verdict.why}）`);
+        } else {
+          // ask ≠ 放行：交确认票（'第三方费用'——配额越界就是要不要多烧钱的人工决定）。
+          if (typeof o.requestApproval !== 'function') {
+            throw fail('QUOTA', `配额要求人工确认（${verdict.why}）但没有确认票通道 ⇒ 拒绝提交（不静默放行）`, { reasons: ['ask_without_approval_channel'], options: verdict.options });
+          }
+          const approved = await o.requestApproval({
+            tool: 'media_generate', quotaAsk: true, why: verdict.why, projection: verdict.projection,
+            ticketId: o.ticketId ?? null, runId, sessionId, provider,
+          });
+          if (approved !== true && approved?.approved !== true) {
+            throw fail('QUOTA', `配额确认未通过（${verdict.why}）⇒ 不提交（在途作业不取消，新提交一律拒）`, { reasons: ['quota_ask_denied'], options: verdict.options });
+          }
+          out.quotaAsk = true;
+          out.why = verdict.why ?? null;
+          log('warn', `配额 ask 经确认票放行：session=${sessionId} run=${runId}（${verdict.why}）`);
         }
-        const approved = await o.requestApproval({
-          tool: 'media_generate', quotaAsk: true, why: verdict.why, projection: verdict.projection,
-          ticketId: o.ticketId ?? null, runId, sessionId, provider,
-        });
-        if (approved !== true && approved?.approved !== true) {
-          throw fail('QUOTA', `配额确认未通过（${verdict.why}）⇒ 不提交（在途作业不取消，新提交一律拒）`, { reasons: ['quota_ask_denied'], options: verdict.options });
-        }
-        out.quotaAsk = true;
-        out.why = verdict.why ?? null;
-        log('warn', `配额 ask 经确认票放行：session=${sessionId} run=${runId}（${verdict.why}）`);
       } else {
         out.why = verdict.why ?? null;
       }

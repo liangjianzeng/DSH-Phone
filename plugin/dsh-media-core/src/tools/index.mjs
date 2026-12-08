@@ -120,7 +120,9 @@ export function createToolSurface(deps = {}) {
     //    grant 的 release 在下方 finally（提交失败/异常/取消都走到；TTL 只兜崩溃）。
     const gateOut = requireDep(deps.admissionGate, '提交闸（admissionGate：配额+显存准入，kernel.submissionGate 注入）')({
       sessionId, spec, estimate, provider: providerName, runId, idemKey, ticketId: ticket.id,
-      // ask:true（1×~1.2×/并发满）⇒ 第二道确认票（'第三方费用'）；通道缺席时闸内 fail-closed 拒。
+      // 去重（2026-12-08 用户裁决）：把主票动作传给闸——主票已含'第三方费用'时闸不再重复弹。
+      mainActions: actions,
+      // ask:true（1×~1.2×/并发满）且主票未覆盖 ⇒ 第二道确认票（'第三方费用'）；通道缺席时闸内 fail-closed 拒。
       requestApproval: (detail) => requestApproval(deps, ['第三方费用'], { ...detail, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null }),
     });
     counters.admissionGates++;

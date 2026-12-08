@@ -205,6 +205,31 @@ async function caseQuota(h, ctx) {
     eq(proj2.projectedGpuMs, 500, 'projection 必须报预计总量');
     return { detail: `ceiling=${proj.ceilingGpuMs}ms` };
   });
+
+  await h.test('配额闸 ask 去重（2026-12-08 用户裁决）：主票已含「第三方费用」⇒ 免第二道；未含 ⇒ 照弹', async () => {
+    const gate = core.kernel.submissionGate.admissionGate;
+    const mkSpec = { quota: { maxGpuMs: 1000 } };
+    // 构造 1×~1.2× 越界（已用 900 + 预计 200 = 1100 > 1000，未超 1.2×=1200 ⇒ ask:true 非硬拒）。
+    await core.chargeQuota({ sessionId: 'ses_q_dd1', idemKey: 'k-dd1', amount: 900 });
+    await core.chargeQuota({ sessionId: 'ses_q_dd2', idemKey: 'k-dd2', amount: 900 });
+
+    // ① 主票含「第三方费用」⇒ requestApproval 零调用 + 明标 covered（同一动作不问两遍）。
+    let calls1 = 0;
+    const o1 = await gate({ sessionId: 'ses_q_dd1', spec: mkSpec, estimate: { gpuMs: 200 }, provider: 'fixture-p', runId: 'run-dd1',
+      mainActions: ['出网', '第三方费用'], requestApproval: async () => { calls1++; return true; } });
+    eq(o1.quotaAsk, true, '前置：配额必须确实 ask（否则判据空转）');
+    eq(calls1, 0, '主票已含「第三方费用」⇒ 配额闸不得再弹第二道（去重）');
+    eq(o1.quotaAskCoveredByMain, true, '去重必须明标 quotaAskCoveredByMain=true');
+
+    // ② 主票未含「第三方费用」（voice 只「出网」）⇒ 照弹第二道恰一次（不许静默放行）。
+    let calls2 = 0;
+    const o2 = await gate({ sessionId: 'ses_q_dd2', spec: mkSpec, estimate: { gpuMs: 200 }, provider: 'fixture-p', runId: 'run-dd2',
+      mainActions: ['出网'], requestApproval: async () => { calls2++; return true; } });
+    eq(o2.quotaAsk, true, '第二道仍须 ask');
+    eq(calls2, 1, '主票未含「第三方费用」⇒ 必须弹第二道（恰一次）');
+    ok(o2.quotaAskCoveredByMain === undefined, '未覆盖时不得误标 covered');
+    return { detail: '主票覆盖免第二道 / voice 未含照弹' };
+  });
   return {};
 }
 
