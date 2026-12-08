@@ -1469,7 +1469,7 @@ function assetPreview(item, t) {
       // 才回落单数 recipeId——兼容不猜数）。
       const recipeOptions = [...new Set(kindCaps.flatMap((c) => (
         Array.isArray(c && c.recipes) ? c.recipes : (c && c.recipeId ? [c.recipeId] : [])
-      ))).filter(Boolean)];
+      )))].filter(Boolean);
       // 参考图模式可用性：能力组 modes 声明 i2v/i2i 才开放；r2v 无引擎声明
       // （LTX maxRefs=1）⇒ 禁用芯片如实给原因，不装样子。
       const capModes = [...new Set(kindCaps.flatMap((c) => (Array.isArray(c && c.modes) ? c.modes : [])))];
