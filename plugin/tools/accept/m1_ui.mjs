@@ -116,7 +116,10 @@ const SEED = {
   ],
   // 缺字段模型行：只有 model + sha256，present/bytes/lastSeenAt 不下发
   modelsSparse: [{ model: 'mystery', sha256: 'sha256:' + 'c'.repeat(64) }],
-  jobs: [{ runId: 'mr-ui-1', state: V.state('succeeded'), kind: 'image', provider: 'cloud', externalId: 'ext-1', updatedAt: 1764752013000 }],
+  // run 行**不带 kind**（§2.6 RUN_FIELDS 白名单，写上去即漂移）——kind 由 job{list}
+  // 走 run.artifacts → media_manifests join 派生（产物侧唯一真相）。这里给 artifacts
+  // 指向下方 manifest（kind:image），让判据真正走 join 路径而非在 run 行里塞第二份真相。
+  jobs: [{ runId: 'mr-ui-1', state: V.state('succeeded'), artifacts: ['sha256:' + 'd'.repeat(64)], provider: 'cloud', externalId: 'ext-1', updatedAt: 1764752013000 }],
   // 缺字段作业行：只有 runId + state（kind/provider/externalId/updatedAt 不下发）
   jobsSparse: [{ runId: 'mr-ui-2', state: V.state('queued') }],
   manifests: [{

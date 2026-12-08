@@ -392,7 +392,18 @@ export function createToolSurface(deps = {}) {
         if (!r) continue;
         if (args.sessionId && r.sessionId !== args.sessionId) continue;
         if (args.state && r.state !== args.state) continue;
-        out.push({ runId: r.runId ?? id, state: r.state, kind: r.kind ?? null, provider: r.provider ?? null, externalId: r.externalId ?? null, updatedAt: r.updatedAt ?? null });
+        // kind 走 manifest 血缘 join（§2.6 run 表**不许**有 kind 字段——RUN_FIELDS 白名单，
+        // 写上去即漂移、putRun 打 warn）。run.artifacts 是产物 assetId 列表（合法字段），
+        // 每个 assetId 去 media_manifests 取 kind（manifest 是产物侧唯一真相）。
+        // 在途 run（无 artifacts / 表未注入）→ null，面板诚实显"未知"，不编。
+        let kind = null;
+        if (Array.isArray(r.artifacts) && r.artifacts.length && tables.manifests) {
+          for (const aid of r.artifacts) {
+            const m = await tables.manifests.get(aid);
+            if (m && m.kind) { kind = m.kind; break; }
+          }
+        }
+        out.push({ runId: r.runId ?? id, state: r.state, kind, provider: r.provider ?? null, externalId: r.externalId ?? null, updatedAt: r.updatedAt ?? null });
       }
       // P1-4（2026-12-08）：近实时更新的服务端下发节奏（device-manager 同款——
       // Host 统一下发，客户端只夹取不各写一份）。panelMs＝页签静默轮询间隔，
