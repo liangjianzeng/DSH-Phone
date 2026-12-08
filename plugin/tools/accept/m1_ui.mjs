@@ -96,7 +96,7 @@ const ANCHORS = {
   jobs: ['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt', 'failure'],
   models: ['model', 'sha256', 'present', 'bytes', 'lastSeenAt'],
   assetGet: ['assetId', 'summary'],
-  assetGetSummary: ['mime', 'bytes', 'width', 'height', 'durationMs', 'sha256', 'truth', 'compliance'],
+  assetGetSummary: ['mime', 'bytes', 'width', 'height', 'durationS', 'sha256', 'truth', 'compliance'],
   serviceStatus: ['service', 'containment'],
 };
 // callHost 信封公共键（四个工具返回都带；行级锚点之外再钉一层）
@@ -126,7 +126,7 @@ const SEED = {
   jobsSparse: [{ runId: 'mr-ui-2', state: V.state('queued') }],
   manifests: [{
     id: 'sha256:' + 'd'.repeat(64), mime: 'image/png', bytes: 4096, width: 512, height: 512,
-    durationMs: null, truth: { stub: false, placeholder: false, kindStub: false, degradation: null, degradationNotice: null, notes: [], mismatch: [] },
+    durationS: null, truth: { stub: false, placeholder: false, kindStub: false, degradation: null, degradationNotice: null, notes: [], mismatch: [] },
     compliance: { aiLabel: true, watermark: false, visibility: 'private' }, kind: 'image',
     lineage: { sessionId: 'ses-ui' }, runId: 'mr-ui-1',
   }],
@@ -451,7 +451,7 @@ async function caseFieldContract(h, surface) {
     const g = await call('asset', { action: 'get', assetId: SEED.manifests[0].id });
     for (const k of ANCHORS.assetGet) includes(Object.keys(g), k, `asset get 缺键 ${k}`);
     const sumKeys = Object.keys(g.summary).sort();
-    deepEq(sumKeys, [...ANCHORS.assetGetSummary].sort(), 'asset summary 键集合 ≠ 锚点（mime/bytes/width/height/durationMs/sha256/truth/compliance）');
+    deepEq(sumKeys, [...ANCHORS.assetGetSummary].sort(), 'asset summary 键集合 ≠ 锚点（mime/bytes/width/height/durationS/sha256/truth/compliance）');
     eq(g.summary.mime, 'image/png', 'asset summary.mime');
     eq(g.summary.bytes, 4096, 'asset summary.bytes');
     return { detail: `total=${l.total}，summary 8 键齐` };
@@ -569,7 +569,7 @@ await h.test('assets 页签行与 media_asset{list} 返回一致（assetIds 全�
     const r = await call('asset', { action: 'list' });
     const tab = reg.keyedRegs.find((n) => n.name === PANEL_SLOT && n.key === 'assets');
     const m = SEED.manifests[0];
-    const items = [{ assetId: m.id, mime: m.mime, kind: m.kind, bytes: m.bytes, width: m.width, height: m.height, durationMs: m.durationMs, objectUrl: `/media/objects/${encodeURIComponent(m.id)}` }];
+    const items = [{ assetId: m.id, mime: m.mime, kind: m.kind, bytes: m.bytes, width: m.width, height: m.height, durationS: m.durationS, objectUrl: `/media/objects/${encodeURIComponent(m.id)}` }];
     const el = renderEntry(tab, { panel: 'assets', data: { assetIds: [m.id], total: 1, items } });
     const titles = findAll(el, (n) => n.props && n.props['data-media-asset-title'] === m.id);
     ok(titles.length === 1, `友好标题钩子应恰 1 个（实得 ${titles.length}）`);

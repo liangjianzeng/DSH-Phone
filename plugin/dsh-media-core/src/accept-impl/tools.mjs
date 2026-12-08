@@ -60,7 +60,7 @@ export const ACCEPT_IMPL_PROVENANCE = Object.freeze({
 });
 
 /** §2.7 生产者矩阵的必填位（与 `test-fixtures/manifests/base.valid.json` 对齐）。 */
-const REQUIRED_TOP = ['id', 'kind', 'mime', 'bytes', 'width', 'height', 'durationMs', 'fps', 'reported', 'preview', 'lineage', 'truth', 'compliance', 'evidence', 'usage', 'delivery'];
+const REQUIRED_TOP = ['id', 'kind', 'mime', 'bytes', 'width', 'height', 'durationS', 'fps', 'reported', 'preview', 'lineage', 'truth', 'compliance', 'evidence', 'usage', 'delivery'];
 const REQUIRED_NESTED = {
   lineage: ['jobId', 'sessionId', 'turn', 'toolCallId', 'provider', 'service', 'recipe', 'recipeSha16', 'comfyCommit', 'customNodeVersions', 'graphHash', 'promptHash', 'model', 'modelSha', 'seed', 'params', 'parentAssets'],
   truth: ['stub', 'placeholder', 'kindStub', 'degradation', 'degradationNotice', 'notes', 'mismatch'],
@@ -253,7 +253,7 @@ export function createMediaCore(opts = {}) {
       bytes: bits.bytes?.length ?? bits.reported?.bytes ?? null,
       width: isImageLike ? (bits.reported?.dims?.w ?? 1024) : null,
       height: isImageLike ? (bits.reported?.dims?.h ?? 576) : null,
-      durationMs: bits.reported?.duration ?? null,
+      durationS: bits.reported?.duration ?? null,
       fps: null,
       reported: { bytes: bits.reported?.bytes ?? null, dims: bits.reported?.dims ?? null, duration: bits.reported?.duration ?? null },
       preview: { poster: null, thumbs: [], waveform: null },

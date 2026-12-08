@@ -52,7 +52,7 @@ const isInt = (v) => Number.isInteger(v);
  */
 export const SPEC_KEYS = ['kind', 'prompt', 'negative', 'styleRefs', 'refAssets', 'composition', 'render', 'quota', 'providerParams', 'delivery', 'confirmTicket', 'clientRequestId'];
 export const REF_ASSET_KEYS = ['attachmentId', 'assetId', 'role'];
-export const COMPOSITION_KEYS = ['aspect', 'durationMs', 'fps', 'shots', 'camera', 'bpm', 'key', 'lyrics', 'voiceId', 'captions'];
+export const COMPOSITION_KEYS = ['aspect', 'durationS', 'fps', 'shots', 'camera', 'bpm', 'key', 'lyrics', 'voiceId', 'captions'];
 export const RENDER_KEYS = ['quality', 'steps', 'seed', 'variants', 'upscale', 'format'];
 export const QUOTA_KEYS = ['maxGpuMs', 'maxVramPeakMiB', 'concurrency', 'dailyReruns'];
 export const DELIVERY_KEYS = ['publish', 'naming', 'dir', 'target'];
@@ -137,7 +137,7 @@ export function normalizeSpec(raw, opts = {}) {
     unknownKeys(raw.composition, COMPOSITION_KEYS, 'spec.composition');
     const c = {};
     if (raw.composition.aspect !== undefined) c.aspect = str(raw.composition.aspect, 'spec.composition.aspect', { enum: ASPECTS });
-    if (raw.composition.durationMs !== undefined) c.durationMs = num(raw.composition.durationMs, 'spec.composition.durationMs', { min: 0, max: 10 * 60 * 1000, int: true });
+    if (raw.composition.durationS !== undefined) c.durationS = num(raw.composition.durationS, 'spec.composition.durationS', { min: 0, max: 600, int: false }); // 秒（可小数）
     if (raw.composition.fps !== undefined) c.fps = num(raw.composition.fps, 'spec.composition.fps', { min: 1, max: 60, int: true });
     if (raw.composition.shots !== undefined) c.shots = num(raw.composition.shots, 'spec.composition.shots', { min: 1, max: 64, int: true });
     if (raw.composition.camera !== undefined) c.camera = str(raw.composition.camera, 'spec.composition.camera', { max: 128 });

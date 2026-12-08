@@ -13,7 +13,7 @@ export const MEDIA_KINDS = Object.freeze(['image', 'music', 'video', 'voice', 't
 export const M0_REGISTERED_KINDS = Object.freeze(['image', 'music', 'video', 'voice', 'train']);
 
 const REF_ROLES = Object.freeze(['img2img', 'inpaint', 'voiceClone', 'control']);
-const COMPOSITION_KEYS = Object.freeze(['aspect', 'durationMs', 'fps', 'shots', 'camera', 'bpm', 'key', 'lyrics', 'voiceId', 'captions']);
+const COMPOSITION_KEYS = Object.freeze(['aspect', 'durationS', 'fps', 'shots', 'camera', 'bpm', 'key', 'lyrics', 'voiceId', 'captions']);
 const RENDER_KEYS = Object.freeze(['quality', 'steps', 'seed', 'variants', 'upscale', 'format']);
 const QUOTA_KEYS = Object.freeze(['maxGpuMs', 'maxVramPeakMiB', 'concurrency', 'dailyReruns']);
 const DELIVERY_KEYS = Object.freeze(['publish', 'naming', 'dir']);
@@ -104,7 +104,7 @@ export function normalizeGenerationSpec(input, opts = {}) {
   };
   pick(input.composition, 'composition', COMPOSITION_KEYS, (c) => {
     const r = [];
-    if (c.durationMs !== undefined && !isNonNegativeNumber(c.durationMs)) r.push('bad_number:composition.durationMs');
+    if (c.durationS !== undefined && !isNonNegativeNumber(c.durationS)) r.push('bad_number:composition.durationS');
     if (c.fps !== undefined && !isPositiveInt(c.fps)) r.push('bad_number:composition.fps');
     if (c.shots !== undefined && !isPositiveInt(c.shots)) r.push('bad_number:composition.shots');
     if (c.bpm !== undefined && !isPositiveInt(c.bpm)) r.push('bad_number:composition.bpm');

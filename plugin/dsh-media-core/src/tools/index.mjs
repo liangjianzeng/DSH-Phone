@@ -539,7 +539,7 @@ export function createToolSurface(deps = {}) {
         await emit({ kind: 'card_shown', ts, actor: meta.caller || 'tool', sessionId: m.lineage?.sessionId ?? null, runId: m.runId ?? null });
       }
       return boundReturn(
-        { tool: 'media_asset', action, ok: true, assetId: id, summary: { mime: m.mime, bytes: m.bytes, width: m.width, height: m.height, durationMs: m.durationMs ?? null, sha256: String(m.id).replace(/^sha256:/, ''), truth: m.truth, compliance: m.compliance ? { aiLabel: m.compliance.aiLabel, watermark: m.compliance.watermark, visibility: m.compliance.visibility } : null } },
+        { tool: 'media_asset', action, ok: true, assetId: id, summary: { mime: m.mime, bytes: m.bytes, width: m.width, height: m.height, durationS: m.durationS ?? null, sha256: String(m.id).replace(/^sha256:/, ''), truth: m.truth, compliance: m.compliance ? { aiLabel: m.compliance.aiLabel, watermark: m.compliance.watermark, visibility: m.compliance.visibility } : null } },
         { limit: RETURN_LIMIT_BYTES, tempDir: deps.tempDir, crypto: deps.crypto, log },
       ).value;
     }
@@ -573,7 +573,7 @@ export function createToolSurface(deps = {}) {
           bytes: Number.isFinite(m.bytes) ? m.bytes : null,
           width: Number.isFinite(m.width) ? m.width : null,
           height: Number.isFinite(m.height) ? m.height : null,
-          durationMs: Number.isFinite(m.durationMs) ? m.durationMs : null,
+          durationS: Number.isFinite(m.durationS) ? m.durationS : null,
           // 批次 G2（2026-12-08，并行会话文件最小改动+披露）：时间戳上线——面板据此
           // 显"产出先后"；老资产无 createdAt ⇒ 上面 mtime 兜底 ⇒ 都没有才 null。
           createdAt: createdAtMs,

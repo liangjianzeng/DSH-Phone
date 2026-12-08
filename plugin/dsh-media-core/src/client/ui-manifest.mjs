@@ -120,7 +120,7 @@ export const PANEL_FIELDS = Object.freeze({
   // media_job{action:"list"} → jobs[] 单项（:252-263）
   queue: Object.freeze(['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt']),
   // media_asset{action:"get"} → summary（:325-339）；list 只回 assetIds+total
-  assetSummary: Object.freeze(['mime', 'bytes', 'width', 'height', 'durationMs', 'sha256', 'truth', 'compliance']),
+  assetSummary: Object.freeze(['mime', 'bytes', 'width', 'height', 'durationS', 'sha256', 'truth', 'compliance']),
   // media_service{action:"list"} → services[] 单项（:389-395）
   services: Object.freeze(['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment']),
   // media_service{action:"models"} → models[] 单项（:404-408）

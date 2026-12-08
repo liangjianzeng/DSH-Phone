@@ -13,7 +13,7 @@
 // 跑法：node dsh-media-core/src/client/selfcheck.mjs（零依赖，纯 Node）。
 // 数据契约（逐字对齐 src/tools/index.mjs，2026-12-05 核对）：
 //   queue    ← media_job{list}       {jobs:[{runId,state,kind,provider,externalId,updatedAt}], truncated}
-//   assets   ← media_asset{list}     {assetIds, total}；get → summary{mime,bytes,width,height,durationMs,sha256,truth,compliance}
+//   assets   ← media_asset{list}     {assetIds, total}；get → summary{mime,bytes,width,height,durationS,sha256,truth,compliance}
 //   services ← media_service{list}   {services:[{id,provider,running,endpoint,lanes,observationOnly,containment,mode}]}
 //   models   ← media_service{models} {models:[{model,sha256,present,bytes,lastSeenAt}], cached, note}
 'use strict';

@@ -177,7 +177,7 @@ export function publishBlockers(m) {
  * @param {object} [p.spec]        归一化后的 GenerationSpec
  * @param {object} [p.bits]        provider.artifacts() 的一项
  * @param {object} [p.run]         RunRecord（供血缘）
- * @param {object} [p.measured]    core 实测覆盖 {width,height,durationMs,fps}；拿不到就留 null
+ * @param {object} [p.measured]    core 实测覆盖 {width,height,durationS,fps}；拿不到就留 null
  * @param {string[]} [p.notes]     探针/依赖说明（如 NO_FFMPEG），未实测时必须给
  * @param {object} [p.usage]       用量（未观测必须显式 null）
  * @param {object} [p.compliance]  合规覆盖（core 盖章项在 publish 时补）
@@ -199,7 +199,7 @@ export function assembleAssetManifest(p = {}) {
     // 实测块：探针不可用 ⇒ null + notes（面板显示"未实测"，不给假数）
     width: measured.width ?? (isImageLike ? null : null),
     height: measured.height ?? (isImageLike ? null : null),
-    durationMs: measured.durationMs ?? null,
+    durationS: measured.durationS ?? null,
     fps: measured.fps ?? null,
     // 自报块：provider 给不出＝null，与实测不符 → core 为准 + truth.mismatch[]
     reported: {

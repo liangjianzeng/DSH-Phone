@@ -436,7 +436,7 @@
         },
         {
           "op": "set",
-          "path": "durationMs",
+          "path": "durationS",
           "value": null
         },
         {

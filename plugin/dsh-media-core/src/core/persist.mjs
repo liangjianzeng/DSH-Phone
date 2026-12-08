@@ -19,7 +19,7 @@ import { validateManifest, consentProblem } from './manifest.mjs';
  * @param {() => number} deps.clock
  * @param {(level:string, text:string)=>void} deps.log
  * @param {(body:any)=>Promise<any>} deps.appendStat
- * @param {(bytes:Buffer, hint?:object)=>Promise<{width?:number|null,height?:number|null,durationMs?:number|null,fps?:number|null,notes?:string[]}>} [deps.probeMedia]
+ * @param {(bytes:Buffer, hint?:object)=>Promise<{width?:number|null,height?:number|null,durationS?:number|null,fps?:number|null,notes?:string[]}>} [deps.probeMedia]
  *        core 自己的探针（node:crypto + 自研/ffprobe）。拿不到就回 null + notes，**不给假数**。
  * @param {{persistSkipStep?:string|null}} [deps.faults] 判据用故障注入（negative control）
  */
@@ -58,18 +58,18 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
 
     // ② 实测块：只有调用方/探针明确给出实测值才覆盖；探针不可用 ⇒ 保留 null + notes
     if (measured) {
-      for (const f of ['width', 'height', 'durationMs', 'fps']) if (measured[f] !== undefined) m[f] = measured[f];
+      for (const f of ['width', 'height', 'durationS', 'fps']) if (measured[f] !== undefined) m[f] = measured[f];
       if (Array.isArray(measured.notes) && measured.notes.length) {
         m.truth = { ...(m.truth || {}), notes: [...new Set([...(m.truth?.notes || []), ...measured.notes])] };
       }
     }
 
-    // ②b 实测是 **core 的义务**（§2.7 生产者矩阵里 width/height/durationMs/fps 的 producer=core）：
+    // ②b 实测是 **core 的义务**（§2.7 生产者矩阵里 width/height/durationS/fps 的 producer=core）：
     //     调用方（工具线、卡片按钮）没有探针、也不该有。没给实测就现场测一次，探针不可用时
     //     显式写 `notes:['NO_PROBE']` —— 闸门据此放行"null + 说明"，但绝不放行"null + 沉默"。
     if (!measured) {
       const self = await measure(bytes, { kind: m.kind, mime: m.mime });
-      for (const f of ['width', 'height', 'durationMs', 'fps']) if (m[f] == null && self[f] != null) m[f] = self[f];
+      for (const f of ['width', 'height', 'durationS', 'fps']) if (m[f] == null && self[f] != null) m[f] = self[f];
       if (self.notes.length) m.truth = { ...(m.truth || {}), notes: [...new Set([...(m.truth?.notes || []), ...self.notes])] };
     }
 
@@ -147,15 +147,15 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
 
   /** 探针（可选注入）：给 core 实测块用；不可用必须回 notes，**不给假数**。 */
   async function measure(bytes, hint = {}) {
-    if (!probeMedia) return { width: null, height: null, durationMs: null, fps: null, notes: ['NO_PROBE'] };
+    if (!probeMedia) return { width: null, height: null, durationS: null, fps: null, notes: ['NO_PROBE'] };
     try {
       const r = await probeMedia(bytes, hint);
       const notes = Array.isArray(r?.notes) ? r.notes : [];
-      const out = { width: r?.width ?? null, height: r?.height ?? null, durationMs: r?.durationMs ?? null, fps: r?.fps ?? null, notes };
+      const out = { width: r?.width ?? null, height: r?.height ?? null, durationS: r?.durationS ?? null, fps: r?.fps ?? null, notes };
       if ((out.width == null || out.height == null) && !out.notes.length) out.notes.push('PROBE_UNAVAILABLE');
       return out;
     } catch (e) {
-      return { width: null, height: null, durationMs: null, fps: null, notes: [`PROBE_FAILED:${e?.code || e?.name || 'ERR'}`] };
+      return { width: null, height: null, durationS: null, fps: null, notes: [`PROBE_FAILED:${e?.code || e?.name || 'ERR'}`] };
     }
   }
 
@@ -169,7 +169,7 @@ export function computeMismatch(m, bytes) {
   if (rep.bytes != null && rep.bytes !== bytes.length) out.push(`reported.bytes=${rep.bytes}!=measured=${bytes.length}`);
   if (rep.dims?.w != null && m.width != null && rep.dims.w !== m.width) out.push(`reported.dims.w=${rep.dims.w}!=measured=${m.width}`);
   if (rep.dims?.h != null && m.height != null && rep.dims.h !== m.height) out.push(`reported.dims.h=${rep.dims.h}!=measured=${m.height}`);
-  if (rep.duration != null && m.durationMs != null && rep.duration !== m.durationMs) out.push(`reported.duration=${rep.duration}!=measured=${m.durationMs}`);
+  if (rep.duration != null && m.durationS != null && rep.duration !== m.durationS) out.push(`reported.duration=${rep.duration}!=measured=${m.durationS}`);
   return out;
 }
 

@@ -48,7 +48,10 @@ export function createPublishGate({ store, home, clock, log = () => {}, appendSt
     const outDir = path.join(home.workspace, dir || naming);
     fs.mkdirSync(outDir, { recursive: true });
     const ext = String(m.mime || 'application/octet-stream').split('/')[1] || 'bin';
-    const out = path.join(outDir, `${assetId.slice(7, 23)}.${ext}`);
+    // 2026-12-08 用户要求：产物名带分辨率，方便识别。实测 dims 在场才加 `-WxH`；
+    // 缺（旧 manifest 未回填/探针不可用）⇒ 不加，不编数。
+    const resTag = m.width != null && m.height != null ? `-${m.width}x${m.height}` : '';
+    const out = path.join(outDir, `${assetId.slice(7, 23)}${resTag}.${ext}`);
     if (beforeWrite) await beforeWrite({ assetId, target: out, manifest: m });
     fs.copyFileSync(src, out);
     counters.workspaceWrites++;

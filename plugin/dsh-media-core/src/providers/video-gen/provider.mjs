@@ -355,17 +355,17 @@ export function createVideoProvider(opts = {}) {
     // ③ 帧数/时长：留空 ⇒ 回落配方 defaultLength（attest 档，2026-12-08 用户裁决修订决策②）；
     //    配方连 attest 档都没有 ⇒ 响亮拒（不编帧数）。
     let lengthGiven = pp.length;
-    let durationMs = spec.composition?.durationMs;
-    if (lengthGiven == null && durationMs != null) {
+    const durationS = spec.composition?.durationS ?? null;
+    if (lengthGiven == null && durationS != null) {
       const fps = numParam(pp.fps, 24, 'fps');
-      const fr = framesForDuration(engine, durationMs, fps);
+      const fr = framesForDuration(engine, durationS * 1000, fps); // grid 内部预算位保持 ms，边界换算
       if (fr) { lengthGiven = fr.snapped; var snapNote = fr; }
     }
     let lengthDefaulted = false;
     if (lengthGiven == null) {
       const dflt = recipe.defaultLength ?? recipe.sampling?.length ?? null;
       if (dflt == null) {
-        throw perrVideo('BAD_SPEC', `配方 ${recipe.id} 没有时长档（defaultLength 与 sampling.length 都缺）⇒ 必须显式给 providerParams.length（帧数）或 composition.durationMs（毫秒）`);
+        throw perrVideo('BAD_SPEC', `配方 ${recipe.id} 没有时长档（defaultLength 与 sampling.length 都缺）⇒ 必须显式给 providerParams.length（帧数）或 composition.durationS（秒）`);
       }
       lengthGiven = dflt;
       lengthDefaulted = true;

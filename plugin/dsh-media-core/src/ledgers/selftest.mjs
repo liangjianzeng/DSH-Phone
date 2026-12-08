@@ -405,7 +405,7 @@ async function main() {
   // ── D. producer + required 矩阵 ─────────────────────────────────────────
   const baseManifest = () => JSON.parse(JSON.stringify({
     id: 'sha256:RECOMPUTED', kind: 'image', mime: 'image/png', bytes: 70,
-    width: 1024, height: 576, durationMs: null, fps: null,
+    width: 1024, height: 576, durationS: null, fps: null,
     reported: { bytes: 70, dims: { w: 1024, h: 576 }, duration: null },
     preview: { poster: null, thumbs: [], waveform: null },
     lineage: {
@@ -447,7 +447,7 @@ async function main() {
   await test('矩阵：不同 producer 的必填集不同（core 自算块在申报面可缺）', async () => {
     const del = (o, p) => { const ks = p.split('.'); let c = o; for (const k of ks.slice(0, -1)) c = c?.[k]; if (c) delete c[ks.at(-1)]; };
     const declared = baseManifest();
-    for (const p of ['bytes', 'id', 'width', 'height', 'durationMs', 'fps', 'preview', 'preview.poster', 'delivery', 'delivery.publishedTo', 'evidence', 'evidence.host', 'lineage.jobId', 'lineage.sessionId', 'lineage.graphHash']) del(declared, p);
+    for (const p of ['bytes', 'id', 'width', 'height', 'durationS', 'fps', 'preview', 'preview.poster', 'delivery', 'delivery.publishedTo', 'evidence', 'evidence.host', 'lineage.jobId', 'lineage.sessionId', 'lineage.graphHash']) del(declared, p);
     const r = validateForProducer(declared, { producer: 'provider' });
     assert.equal(r.ok, true, `申报面不该卡 core 自算的行：${r.reasons.join(', ')}`);
     const coreFace = validateForProducer(declared, { producer: 'core' });

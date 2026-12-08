@@ -40,7 +40,7 @@ export function applyDefect(base, defect) {
  * @param {object} p.bits          provider.artifacts() 的一项（bytes/reported/lineage/evidenceBits）
  * @param {object} p.run           RunRecord（供血缘）
  * @param {string} [p.kind]        覆盖 kind（video/music 用例）
- * @param {object} [p.measured]    实测覆盖 {width,height,durationMs,fps}
+ * @param {object} [p.measured]    实测覆盖 {width,height,durationS,fps}
  * @param {object} [p.usage]       用量（未观测必须传 null）
  * @param {object} [p.compliance]  合规覆盖
  * @param {object} [p.evidence]    取证覆盖
@@ -53,7 +53,7 @@ export function buildManifest({ spec = {}, bits = {}, run = {}, kind, measured =
   m.mime = m.kind === 'video' ? 'video/mp4' : m.kind === 'music' ? 'audio/mpeg' : 'image/png';
   m.width = isImageLike ? (measured.width ?? 1024) : (measured.width ?? null);
   m.height = isImageLike ? (measured.height ?? 576) : (measured.height ?? null);
-  m.durationMs = measured.durationMs ?? null;
+  m.durationS = measured.durationS ?? null;
   m.fps = measured.fps ?? null;
   m.reported = { bytes: bits.reported?.bytes ?? null, dims: bits.reported?.dims ?? null, duration: bits.reported?.duration ?? null };
   Object.assign(m.lineage, {

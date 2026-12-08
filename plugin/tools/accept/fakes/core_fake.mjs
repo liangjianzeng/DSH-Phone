@@ -26,7 +26,7 @@ const APPROVAL_WORDS = ['出网', '第三方费用', '删模型', '起服务'];
 
 const R = (block, fields) => ({ block, fields });
 const REQUIRED = {
-  top: ['id', 'kind', 'mime', 'bytes', 'width', 'height', 'durationMs', 'fps', 'reported', 'preview', 'lineage', 'truth', 'compliance', 'evidence', 'usage', 'delivery'],
+  top: ['id', 'kind', 'mime', 'bytes', 'width', 'height', 'durationS', 'fps', 'reported', 'preview', 'lineage', 'truth', 'compliance', 'evidence', 'usage', 'delivery'],
   nested: [
     R('lineage', ['jobId', 'sessionId', 'turn', 'toolCallId', 'provider', 'service', 'recipe', 'recipeSha16', 'comfyCommit', 'customNodeVersions', 'graphHash', 'promptHash', 'model', 'modelSha', 'seed', 'params', 'parentAssets']),
     R('truth', ['stub', 'placeholder', 'kindStub', 'degradation', 'degradationNotice', 'notes', 'mismatch']),
@@ -206,7 +206,7 @@ export function createMediaCore(opts = {}) {
     const rep = m.reported || {};
     if (rep.bytes != null && rep.bytes !== bytes.length) m.truth.mismatch.push(`reported.bytes=${rep.bytes}!=measured=${bytes.length}`);
     if (rep.dims?.w != null && m.width != null && rep.dims.w !== m.width) m.truth.mismatch.push(`reported.dims.w=${rep.dims.w}!=measured=${m.width}`);
-    if (rep.duration != null && m.durationMs != null && rep.duration !== m.durationMs) m.truth.mismatch.push(`reported.duration=${rep.duration}!=measured=${m.durationMs}`);
+    if (rep.duration != null && m.durationS != null && rep.duration !== m.durationS) m.truth.mismatch.push(`reported.duration=${rep.duration}!=measured=${m.durationS}`);
 
     // 幂等：同内容已入库 → 直接返回既有（不重复写）
     const existing = await manifestsT.get(m.id);

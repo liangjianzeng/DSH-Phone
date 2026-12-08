@@ -154,7 +154,7 @@ window.__ModuleLoader__.load({
         createModel: 'Model', createModelAuto: 'Default (provider registered)',
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
         createParamsTitle: 'Provider parameters', createCompositionTitle: 'Composition (video)',
-        createDuration: 'Duration (ms)', createSeed: 'Seed',
+        createDuration: 'Duration (s)', createSeed: 'Seed',
         createNoCaps: 'No provider registered yet — add one under Settings → Providers. Kinds shown are fallback candidates only.',
         createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
         createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation. Track progress in the Queue tab.',
@@ -235,6 +235,7 @@ window.__ModuleLoader__.load({
         musicChipsTitle: 'Music settings',
         seedRandom: 'Random', defaultPlaceholder: 'default {v}',
         ppMoreToggle: 'more params (no default, rarely used)',
+        resQualityLabel: 'quality', resQualitySd: 'SD', resQualityHd: 'HD',
         framesNote: '~{n} frames @ {fps}fps — server snaps to its frame grid',
         resStep32Hint: 'width/height should be multiples of 32 (server frame-grid snapping)',
         videoResAutoHint: 'h3 default 832×480 · ltx default 512×512',
@@ -262,7 +263,7 @@ window.__ModuleLoader__.load({
         createModel: '模型', createModelAuto: '默认（provider 登记值）',
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
         createParamsTitle: 'Provider 参数', createCompositionTitle: '构图（视频）',
-        createDuration: '时长（毫秒）', createSeed: '种子',
+        createDuration: '时长（秒）', createSeed: '种子',
         createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加；当前类型仅为兜底候选。',
         createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
         createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。生成进度可到队列页签跟踪。',
@@ -341,6 +342,7 @@ window.__ModuleLoader__.load({
         musicChipsTitle: '音乐设置',
         seedRandom: '随机', defaultPlaceholder: '默认 {v}',
         ppMoreToggle: '更多参数（无默认·不常用）',
+        resQualityLabel: '清晰度', resQualitySd: '标清', resQualityHd: '高清',
         framesNote: '约 {n} 帧 @ {fps}fps——服务端按帧数网格吸附',
         resStep32Hint: '宽高建议为 32 的倍数（服务端帧数网格吸附）',
         videoResAutoHint: 'h3 默认 832×480 · ltx 默认 512×512',
@@ -541,7 +543,7 @@ window.__ModuleLoader__.load({
       observationOnly: 'fldObservationOnly', containment: 'fldContainment', mode: 'fldMode',
       model: 'fldModel', sha256: 'fldSha256', present: 'fldPresent', bytes: 'fldBytes',
       lastSeenAt: 'fldLastSeenAt', mime: 'fldMime', width: 'fldWidth', height: 'fldHeight',
-      durationMs: 'fldDurationMs', truth: 'fldTruth', compliance: 'fldCompliance',
+      durationS: 'fldDurationMs', truth: 'fldTruth', compliance: 'fldCompliance',
       aiLabel: 'fldAiLabel', watermark: 'fldWatermark', visibility: 'fldVisibility',
       ref: 'fldRef', failure: 'fldFailure',
       stub: 'fldStub', placeholder: 'fldPlaceholder', kindStub: 'fldKindStub', degradation: 'fldDegradation',
@@ -631,8 +633,8 @@ window.__ModuleLoader__.load({
         const subtype = mime.split('/')[1] || mime;
         parts.push(subtype.toUpperCase());
       }
-      const dur = rec && Number.isFinite(rec.durationMs) && rec.durationMs > 0 ? rec.durationMs : null;
-      if (dur != null) parts.push(humanDuration(dur));
+      const dur = rec && Number.isFinite(rec.durationS) && rec.durationS > 0 ? rec.durationS : null;
+      if (dur != null) parts.push(humanDuration(dur * 1000)); // manifest 单位秒；humanDuration 口径毫秒，边界换算
       return parts.join(' · ');
     }
 
@@ -641,7 +643,7 @@ window.__ModuleLoader__.load({
     function fmtField(f, v, t) {
       if (isMissing(v)) return unknownLabel(t);
       if (f === 'bytes') return humanBytes(v);
-      if (f === 'durationMs') return humanDuration(v);
+      if (f === 'durationS') return humanDuration(v * 1000); // 秒 → 毫秒口径
       if (f === 'lastSeenAt' || f === 'updatedAt') return humanTime(v);
       if (f === 'sha256') return shortHash(v);
       return present(v, t);
@@ -980,7 +982,7 @@ function assetPreview(item, t) {
                       width: Number.isFinite(vr.width) ? vr.width : (summary ? summary.width : undefined),
                       height: Number.isFinite(vr.height) ? vr.height : (summary ? summary.height : undefined),
                       mime: mime || (summary ? summary.mime : ''),
-                      durationMs: Number.isFinite(vr.durationMs) ? vr.durationMs : (summary ? summary.durationMs : undefined),
+                      durationS: Number.isFinite(vr.durationS) ? vr.durationS : (summary ? summary.durationS : undefined),
                     };
                     return h('div', { key: id, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
                       h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
@@ -998,7 +1000,7 @@ function assetPreview(item, t) {
                         url && isPlayable ? h('span', { style: PS.meta }, tk(t, 'playbackNote')) : null,
                         has ? null : h('span', { style: PS.meta }, tk(t, 'summaryPending'))),
                       has
-                        ? recordRow(['mime', 'bytes', 'width', 'height', 'durationMs', 'sha256', 'truth', 'compliance'], summary, t, (f, v) => {
+                        ? recordRow(['mime', 'bytes', 'width', 'height', 'durationS', 'sha256', 'truth', 'compliance'], summary, t, (f, v) => {
                           if (f === 'compliance') return complianceCell(v, t);
                           if (f === 'truth') return truthCell(v, t);
                           return fmtField(f, v, t);
@@ -1296,12 +1298,20 @@ function assetPreview(item, t) {
       { dict: 'chip16to9', width: '1024', height: '576' },
       { dict: 'chip9to16', width: '576', height: '1024' },
     ];
-    const CREATE_DUR_CHIPS_VIDEO = ['2', '4', '6', '8']; // 秒 → durationMs（composition 真消费）
+    const CREATE_DUR_CHIPS_VIDEO = ['2', '4', '6', '8']; // 秒 → composition.durationS（契约 2026-12-08 改秒，直写不换算）
+    // 2026-12-08 用户要求：标清/高清档选择（分辨率设置值右侧），默认标清。档表全取同源真数据：
+    // · comfyui：presets 512-fast / 1024-quality（recipe.mjs:543-546；VRAM 峰值两档实测）；
+    // · h3：标清=配方 defaultResolution 832×480；高清=H3_ADAPT_CANVAS 上限 1344×768（grid.mjs:31，round-32）；
+    // · ltx：标清=512×512；高清=1024×1024（step-32 网格合法；1024² wallMs 未观测 ⇒ 票面仍 512² 实测锚，诚实）。
+    const RES_TIER_TABLE = {
+      comfyui: { sd: [512, 512], hd: [1024, 1024] },
+      video: { h3: { sd: [832, 480], hd: [1344, 768] }, ltx: { sd: [512, 512], hd: [1024, 1024] } },
+    };
     const CREATE_FPS_CHIPS = ['16', '24', '30'];
     const CREATE_MUSIC_DUR_CHIPS = ['30', '60', '120']; // 秒 → pp.duration_s
     const CREATE_VOCAL_CHIPS = ['zh', 'en'];
     const CHIP_STYLE = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 12, background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-secondary)', padding: '2px 10px', fontSize: 11, cursor: 'pointer' };
-    const CHIP_STYLE_ON = { ...CHIP_STYLE, color: 'var(--dsw-alias-state-accent-primary, #4a9eff)', borderColor: 'var(--dsw-alias-state-accent-primary, #4a9eff)' };
+    const CHIP_STYLE_ON = { ...CHIP_STYLE, color: 'var(--dsw-alias-state-business-primary)', borderColor: 'var(--dsw-alias-state-business-primary)' }; // 宿主 theme 无 accent token；business-primary＝brand 蓝（token 纪律：不留字面 hex 兜底）
     /** 默认值表查找：注册名 → 家族（改名/':direct'/':queue' 后缀都认）。 */
     function createDefaultsFor(prov) {
       const fam = createProviderFamily(prov);
@@ -1322,10 +1332,11 @@ function assetPreview(item, t) {
       const [variants, setVariants] = useState(1);
       // 批次 C（2026-12-08）：quality/aspect/shots 状态已删（死控件，见上方注释）。
       // P1-1（2026-12-08）：扩字段——构图（durationMs 有消费方，保留）+ seed + providerParams。
-      const [durationMs, setDurationMs] = useState('');
+      const [durationS, setDurationS] = useState(''); // 构图时长：秒（契约 2026-12-08 改秒）
       const [seed, setSeed] = useState('');
       const [pparams, setPparams] = useState({}); // providerParams 逃生舱（按 declaredParams 动态渲染）
       const [showMorePp, setShowMorePp] = useState(false); // 无默认·不常用参数折叠（2026-12-08 用户要求）
+      const [resQuality, setResQuality] = useState('sd'); // 标清/高清档（默认标清=当前推荐值）
       const [status, setStatus] = useState(null); // null | 'sending' | 'sent' | 'error'
       const [sentCreated, setSentCreated] = useState(false); // sent 是否落入新建的创作会话
       const [error, setError] = useState(null);
@@ -1419,6 +1430,17 @@ function assetPreview(item, t) {
       const PP_ALWAYS_KEYS = new Set(['engine', 'recipeId', 'preset']);
       const ppPrimaryKeys = pparamKeys.filter((k) => PP_ALWAYS_KEYS.has(k) || ppDefault(k) != null);
       const ppMoreKeys = pparamKeys.filter((k) => !ppPrimaryKeys.includes(k));
+      // 清晰度档解析：家族 + 引擎（video 引擎不明回落 h3，与 resolveRecipe 兜底同序）。
+      const resFamily = createProviderFamily(effectiveProvider);
+      const resEngine = resFamily === 'video' ? ((videoEngineDefaults && videoEngineDefaults.engine) || 'h3') : null;
+      const resTiers = resFamily === 'comfyui'
+        ? RES_TIER_TABLE.comfyui
+        : resFamily === 'video' ? (RES_TIER_TABLE.video[resEngine] || RES_TIER_TABLE.video.ltx) : null;
+      const applyResTier = (q) => {
+        setResQuality(q);
+        if (!resTiers || !resTiers[q]) return;
+        setPparams((prev) => ({ ...prev, width: String(resTiers[q][0]), height: String(resTiers[q][1]) }));
+      };
       // 生效档位（comfyui 图像默认 512-fast）：档位在场时宽高显"跟随预设档位"，
       // 不显可能矛盾的默认像素（档位真消费宽高——recipe.mjs presets）。
       const effResPreset = resPresetSupported ? (pparams.preset ?? ppDefault('preset') ?? '') : '';
@@ -1450,8 +1472,8 @@ function assetPreview(item, t) {
       const buildComposition = () => {
         if (kind !== 'video') return null;
         const c = {};
-        const d = parseInt(durationMs, 10);
-        if (Number.isInteger(d) && d >= 0 && d <= 600000) c.durationMs = d;
+        const d = Number(durationS);
+        if (Number.isFinite(d) && d >= 0 && d <= 600) c.durationS = d; // 秒、可小数（与 normalizeSpec 值域对齐）
         return Object.keys(c).length ? c : null;
       };
 
@@ -1561,7 +1583,7 @@ function assetPreview(item, t) {
             style: selectStyle, value: kind, 'data-media-create-kind': true,
             // 换类型 ⇒ 清空 kind 专属构图值与 providerParams（declaredParams 随 kind/provider 变，
             // 旧值对新后端可能是未声明键 ⇒ 会被 BAD_SPEC 拒；清掉比留着撞墙干净）。
-            onChange: (e) => { setKind(e.target.value); setDurationMs(''); setPparams({}); },
+            onChange: (e) => { setKind(e.target.value); setDurationS(''); setPparams({}); setResQuality('sd'); },
           },
             kindOptions.map((k) => h('option', { key: k, value: k }, k)))),
         // Provider（按 kind 过滤；'' = 自动按 kind 选，不写死后端）
@@ -1570,7 +1592,7 @@ function assetPreview(item, t) {
           h('select', {
             style: selectStyle, value: effectiveProvider, 'data-media-create-provider': true,
             // 换后端 ⇒ 清空模型与动态参数（declaredParams 不同后端不同，防未声明键）。
-            onChange: (e) => { setProvider(e.target.value); setModel(''); setPparams({}); },
+            onChange: (e) => { setProvider(e.target.value); setModel(''); setPparams({}); setResQuality('sd'); },
           },
             h('option', { value: '' }, tk(t, 'createAuto')),
             providerOptions.map((p) => h('option', { key: p, value: p }, p)))),
@@ -1627,11 +1649,12 @@ function assetPreview(item, t) {
                   ? h('div', { style: fieldStyle },
                     h('label', { style: labelStyle }, tk(t, 'createWidth')),
                     h('input', {
-                      // 批次 F 修订：value 渲染期直读默认；**档位选中时显"跟随预设档位"**
-                      // ——档位真消费宽高（recipe.mjs presets），显默认 512 会"所显≠所生效"。
+                      // 批次 F 修订：value 渲染期直读默认；**显式宽×高最优先**（2026-12-08
+                      // 标清/高清档写入显式值；其次档位选中时显"跟随预设档位"——显默认 512
+                      // 会"所显≠所生效"）。
                       type: 'number', min: 1, style: inputStyle,
-                      value: effResPreset && resPresetSupported ? '' : (pparams.width ?? ppDefault('width') ?? ''),
-                      placeholder: effResPreset && resPresetSupported ? tk(t, 'resFollowPreset') : (ppDefault('width') != null ? String(ppDefault('width')) : '512'),
+                      value: pparams.width != null && pparams.width !== '' ? String(pparams.width) : (effResPreset && resPresetSupported ? '' : (ppDefault('width') ?? '')),
+                      placeholder: pparams.width != null && pparams.width !== '' ? '' : (effResPreset && resPresetSupported ? tk(t, 'resFollowPreset') : (ppDefault('width') != null ? String(ppDefault('width')) : '512')),
                       onChange: (e) => setPparams((prev) => ({ ...prev, width: e.target.value })),
                       'data-media-create-res-width': true,
                     }))
@@ -1641,11 +1664,19 @@ function assetPreview(item, t) {
                     h('label', { style: labelStyle }, tk(t, 'createHeight')),
                     h('input', {
                       type: 'number', min: 1, style: inputStyle,
-                      value: effResPreset && resPresetSupported ? '' : (pparams.height ?? ppDefault('height') ?? ''),
-                      placeholder: effResPreset && resPresetSupported ? tk(t, 'resFollowPreset') : (ppDefault('height') != null ? String(ppDefault('height')) : '512'),
+                      value: pparams.height != null && pparams.height !== '' ? String(pparams.height) : (effResPreset && resPresetSupported ? '' : (ppDefault('height') ?? '')),
+                      placeholder: pparams.height != null && pparams.height !== '' ? '' : (effResPreset && resPresetSupported ? tk(t, 'resFollowPreset') : (ppDefault('height') != null ? String(ppDefault('height')) : '512')),
                       onChange: (e) => setPparams((prev) => ({ ...prev, height: e.target.value })),
                       'data-media-create-res-height': true,
                     }))
+                  : null,
+                // 2026-12-08 用户要求：标清/高清档选择，放在分辨率设置值右侧；默认标清。
+                resTiers
+                  ? h('div', { style: fieldStyle },
+                    h('label', { style: labelStyle }, tk(t, 'resQualityLabel')),
+                    h('div', { style: { display: 'flex', gap: 6 } },
+                      h('button', { type: 'button', style: resQuality === 'sd' ? CHIP_STYLE_ON : CHIP_STYLE, onClick: () => applyResTier('sd'), 'data-media-create-res-quality': 'sd' }, tk(t, 'resQualitySd')),
+                      h('button', { type: 'button', style: resQuality === 'hd' ? CHIP_STYLE_ON : CHIP_STYLE, onClick: () => applyResTier('hd'), 'data-media-create-res-quality': 'hd' }, tk(t, 'resQualityHd'))))
                   : null,
                 // 批次 F3：常用尺寸 chips——只写 provider 真消费键（pp.width/height；
                 // comfyui/video 声明；与 preset 档位并存，编译序 pp > preset 不冲突）。
@@ -1707,15 +1738,15 @@ function assetPreview(item, t) {
             h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 } },
               h('div', { style: fieldStyle },
                 h('label', { style: labelStyle }, tk(t, 'createDuration')),
-                h('input', { type: 'number', min: 0, max: 600000, style: inputStyle, value: durationMs, placeholder: 'ms', onChange: (e) => setDurationMs(e.target.value), 'data-media-create-duration': true }),
+                h('input', { type: 'number', min: 0, max: 600, step: 'any', style: inputStyle, value: durationS, placeholder: 's', onChange: (e) => setDurationS(e.target.value), 'data-media-create-duration': true }),
                 // 批次 F3：时长快捷 chips（秒 → composition.durationMs 毫秒；video-gen
                 // 真消费：provider.mjs:282-286 帧数换算——**无默认时长，必给其一**）。
                 h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
                   h('span', { style: PS.meta }, tk(t, 'durChipsLabel')),
                   CREATE_DUR_CHIPS_VIDEO.map((s) => h('button', {
-                    key: s, type: 'button', style: durationMs === String(Number(s) * 1000) ? CHIP_STYLE_ON : CHIP_STYLE,
+                    key: s, type: 'button', style: durationS === String(Number(s)) ? CHIP_STYLE_ON : CHIP_STYLE,
                     'data-media-create-dur-chip': s,
-                    onClick: () => setDurationMs(String(Number(s) * 1000)),
+                    onClick: () => setDurationS(String(Number(s))),
                   }, `${s}s`)))),
               // 批次 F3：fps 快捷 chips（写 pp.fps——provider.mjs:284-285 numParam(pp.fps,24)
               // 真消费；缺省 24 已由预填/占位符显式化）。仅引擎声明 fps 时出现。
@@ -1733,10 +1764,10 @@ function assetPreview(item, t) {
             // grid.mjs:24-26，注明不猜精确值）。
             h('div', { style: PS.meta, 'data-media-create-frames': true },
               (() => {
-                const d = parseInt(durationMs, 10);
-                if (!Number.isInteger(d) || d <= 0) return tk(t, 'createDuration');
+                const d = Number(durationS);
+                if (!Number.isFinite(d) || d <= 0) return tk(t, 'createDuration');
                 const fps = Number(pparams.fps) > 0 ? Number(pparams.fps) : 24;
-                const n = Math.round((d / 1000) * fps);
+                const n = Math.round(d * fps); // 秒 × fps = 帧（契约秒化后直接乘）
                 return tk(t, 'framesNote').replace('{n}', String(n)).replace('{fps}', String(fps));
               })()))
           : null,

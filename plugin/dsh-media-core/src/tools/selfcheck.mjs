@@ -108,7 +108,7 @@ function assembleManifest({ spec = {}, bits = {}, run = {}, usage = {} } = {}) {
   const now = Date.now();
   return {
     id: 'sha256:RECOMPUTED', kind: spec.kind || 'image', mime: 'image/png', bytes: bits.bytes?.length ?? null,
-    width: 1, height: 1, durationMs: null, fps: null,
+    width: 1, height: 1, durationS: null, fps: null,
     reported: { bytes: bits.bytes?.length ?? null, dims: { w: 1, h: 1 }, duration: null },
     preview: { poster: null, thumbs: [], waveform: null },
     lineage: { jobId: run.jobId ?? null, sessionId: run.sessionId ?? null, turn: 1, toolCallId: run.toolCallId ?? null, parentAssets: [], provider: 'fixture', service: 'fixture', recipe: 'r-1', recipeSha16: 'ab12cd34ef56ab78', comfyCommit: null, customNodeVersions: null, graphHash: null, promptHash: null, model: 'fixture-image-1', modelSha: MODEL_SHA, seed: null, params: {} },

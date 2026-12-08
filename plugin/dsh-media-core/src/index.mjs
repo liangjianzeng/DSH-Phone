@@ -22,6 +22,7 @@ import path from 'node:path';
 
 import { createMediaKernel } from './core/kernel.mjs';
 import { LICENSE_ENUM } from './core/manifest.mjs';
+import { createFfprobeProbe } from './core/probe-ffprobe.mjs';
 import { createRefDeleteChannel } from './core/ref_delete.mjs';
 import { createWorkerChannel } from './worker/channel.mjs';
 import { EgressGate } from './worker/egress.mjs';
@@ -199,6 +200,9 @@ export async function apply(ctx, config = {}) {
   const kernel = createMediaKernel({
     home, domains, log,
     ledgers: ledgers.asCoreStore(),                      // 契约只吃 `asCoreStore()` 的产物（壳自足才算契约，缺成员由 createStore 直接判红）
+    // 2026-12-08：接上宿主 ffprobe 实测探针（此前缺席 ⇒ 全 manifest NO_PROBE 欠报）。
+    // ffprobe 缺席时探针自回 PROBE_FAILED/NO_PROBE notes，闸门照旧放行"null + 说明"。
+    probeMedia: createFfprobeProbe(home.temp),
     providers: [],                                     // 下面按白名单异步加载（不静态 import 未落地的包）
     complianceResolver,
     approval: ctx.approval ? {

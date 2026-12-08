@@ -11,7 +11,7 @@
 | `vram/` | `nvidia-smi --query-compute-apps` 形状：Windows（`used_memory` 全 `[N/A]`）与 Linux（逐进程可得）对照 | `m0_core.mjs --case vram-attribution` |
 | `canary/` | 脱敏回归用的密钥串 `CANARY-SECRET-*` | 所有涉及日志/spill 的断言（grep 命中必须 0） |
 | `comfy-root-sink/` | **git 穿透陷阱**：目录自身无 `.git`，但父目录在真仓库里 → `git -C` 会返回父仓库 commit | `m0_env_attest.mjs --case git-boundary` |
-| `media-fixtures/` | **最小合法 mp4**（M3 视频侧离线判据件，2026-12-06 Day 1）：64×64×1s h264+aac，5446 B；ftyp 魔数（偏移 4）+ ffprobe 可解码 + 时长校验；x264 跨版本非逐字节确定 ⇒ sha256 仅留档不钉常量（再生命令与验证记录见同目录 `manifest.json`，laydown.json 已申报再生器） | `m3_video.mjs --case frames`（fixture 合法性 + 抽帧等式 `ceil(durationMs/interval)`） |
+| `media-fixtures/` | **最小合法 mp4**（M3 视频侧离线判据件，2026-12-06 Day 1）：64×64×1s h264+aac，5446 B；ftyp 魔数（偏移 4）+ ffprobe 可解码 + 时长校验；x264 跨版本非逐字节确定 ⇒ sha256 仅留档不钉常量（再生命令与验证记录见同目录 `manifest.json`，laydown.json 已申报再生器） | `m3_video.mjs --case frames`（fixture 合法性 + 抽帧等式 `ceil(durationS/interval)`） |
 
 ## 纪律
 

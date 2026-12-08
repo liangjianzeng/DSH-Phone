@@ -31,7 +31,7 @@ import { startFakeCloud, blobBytes, blobSha256, DEFAULT_CANARY } from '../../tes
 import { TEST_ONLY } from './fakes/core_fake.mjs';
 import { V } from './lib/vocab.mjs';   // 枚举只准从唯一词表之家取（取不到即 VOCAB_UNKNOWN）
 
-const CASES = ['tools', 'ipc-ledger', 'persist-gate', 'publish-gate', 'gc', 'vram-attribution', 'impl', 'schemas', 'egress', 'prompt-freeze', 'caps', 'deps', 'ui-slots', 'skill', 'review-persist', 'panel-route'];
+const CASES = ['tools', 'ipc-ledger', 'persist-gate', 'publish-gate', 'gc', 'vram-attribution', 'impl', 'schemas', 'egress', 'prompt-freeze', 'caps', 'deps', 'ui-slots', 'skill', 'review-persist', 'panel-route', 'probe'];
 const NOT_YET = {
   schemas: 'seam（M0-06）在 Lane B/C 名下，落盘即接 --impl',
   egress: 'lib/egress.js（M0-07）未落地',
@@ -59,6 +59,7 @@ async function main() {
     if (c === 'skill') return h.finish(await caseSkill(h));       // M2-05：skill 本体，读盘 + 真跑注册面（替身只扮 ctx.skills/logger），不 boot core
     if (c === 'review-persist') return h.finish(await caseReviewPersist(h)); // P1-5：评审记录持久化（真 review.mjs + 假域盘上重启），不 boot 全核
     if (c === 'panel-route') return h.finish(await casePanelRoute(h));   // P1-3：面板数据 HTTP 后备通道（真 panel-route.mjs 纯逻辑半直测），不 boot 全核
+    if (c === 'probe') return h.finish(await caseProbe(h));              // 2026-12-08：ffprobe 实测探针（fixture 真跑 + 坏字节/缺二进制诚实回判），不 boot 全核
     const ctx = await boot({ home, argv, cloud, h });
     if (c === 'tools') return h.finish(await caseTools(h, ctx));
     if (c === 'ipc-ledger') return h.finish(await caseIpcLedger(h, ctx));
@@ -1852,6 +1853,20 @@ async function casePublishGate(h, ctx) {
     return { detail: '1 文件' };
   });
 
+  // 2026-12-08 用户要求：产物名带分辨率（实测 dims 在场才加 -WxH；缺不编数）。
+  // accept 核 probeMedia=null（NO_PROBE）⇒ dims 由 manifest 决定；reported.dims 同步对齐避免 truth.mismatch。
+  await h.test('publish 命名带分辨率：有 dims ⇒ -WxH；缺 dims ⇒ 不加 tag', async () => {
+    const b = uniqBytes('pub-res-name');
+    const r = await core.persistArtifact({ bytes: b, manifest: manifestFor(b, (m) => { m.width = 64; m.height = 64; m.reported.dims = { w: 64, h: 64 }; }), models });
+    const pub = await core.publish({ assetId: r.assetId });
+    ok(pub.delivery.publishedTo.includes('-64x64.'), `有 dims 应带 64x64 tag，实得 ${pub.delivery.publishedTo}`);
+    const b2 = uniqBytes('pub-res-name-none');
+    const r2 = await core.persistArtifact({ bytes: b2, manifest: manifestFor(b2, (m) => { m.width = null; m.height = null; m.reported.dims = null; }), models });
+    const pub2 = await core.publish({ assetId: r2.assetId });
+    ok(!/-\d+x\d+\./.test(pub2.delivery.publishedTo), `缺 dims 不应加 tag，实得 ${pub2.delivery.publishedTo}`);
+    return { detail: '有 dims 带 tag / 缺不编数' };
+  });
+
   await h.test('truth.mismatch 的产物 publish 必须 fail-closed', async () => {
     const b3 = uniqBytes('pub-mismatch');
     const m = manifestFor(b3);
@@ -1951,6 +1966,50 @@ async function caseVram(h, ctx) {
     eq(g.state, 'serialized', 'unobserved 下不看数，只串行');
     core.compute.release(g);
     return { detail: 'null/null + serialized' };
+  });
+  return {};
+}
+
+// 2026-12-08：ffprobe 实测探针判据（fixture 真跑 + 坏字节/缺二进制诚实回判）。
+async function caseProbe(h) {
+  const fsP = await import('node:fs');
+  const osP = await import('node:os');
+  const pathP = await import('node:path');
+  const { createFfprobeProbe } = await import('../../dsh-media-core/src/core/probe-ffprobe.mjs');
+  const tmp = fsP.mkdtempSync(pathP.join(osP.tmpdir(), 'media-probe-accept-'));
+  const probe = createFfprobeProbe(tmp);
+  // 正例：最小合法 mp4 fixture（64×64、≈1s）必须测出真值。
+  await h.test('probe：fixture 真跑测出 64×64 / ≈1s / fps>0', async () => {
+    const fx = pathP.join(REPO_ROOT, 'test-fixtures/media-fixtures/minimal-1s-64x64.mp4');
+    const buf = fsP.readFileSync(fx);
+    const r = await probe(buf, { kind: 'video', mime: 'video/mp4' });
+    eq(r.width, 64, 'fixture 宽应测出 64');
+    eq(r.height, 64, 'fixture 高应测出 64');
+    ok(r.durationS != null && Math.abs(r.durationS - 1) < 0.2, `fixture 时长应 ≈1s，实得 ${r.durationS}`);
+    ok(r.fps != null && r.fps > 0, `fps 应 >0，实得 ${r.fps}`);
+    return { detail: `实测 ${r.width}×${r.height}/${r.fps}fps/${r.durationS}s` };
+  });
+  // 坏字节：不编数，留 notes。
+  await h.test('probe：坏字节 null + notes（不沉默不编数）', async () => {
+    const g = await probe(Buffer.from('not-a-media-bytes'), {});
+    eq(g.width, null, '坏字节宽度应 null');
+    ok(Array.isArray(g.notes) && g.notes.length, '坏字节必须留 notes（null + 说明，不沉默）');
+    return { detail: 'notes 在场' };
+  });
+  // ffprobe 二进制缺席：PROBE_FAILED 诚实回判。
+  await h.test('probe：ffprobe 缺席 ⇒ PROBE_FAILED 不编数', async () => {
+    const p2 = createFfprobeProbe(tmp, { ffprobeBin: '/nonexistent/ffprobe' });
+    const r2 = await p2(Buffer.from('x'), {});
+    eq(r2.width, null, '缺二进制宽度应 null');
+    ok(r2.notes.some((n) => String(n).includes('PROBE_FAILED')), '缺二进制必须 PROBE_FAILED notes');
+    return { detail: 'PROBE_FAILED 诚实回判' };
+  });
+  // 临时文件纪律：probe 完 temp 目录不留探针残骸。
+  await h.test('probe：temp 文件用完即删（不留残骸）', async () => {
+    await probe(fsP.readFileSync(pathP.join(REPO_ROOT, 'test-fixtures/media-fixtures/minimal-1s-64x64.mp4')), {});
+    const left = fsP.readdirSync(tmp).filter((f) => f.startsWith('probe-'));
+    eq(left.length, 0, `temp 应无 probe-* 残骸，实得 ${JSON.stringify(left)}`);
+    return { detail: '0 残骸' };
   });
   return {};
 }

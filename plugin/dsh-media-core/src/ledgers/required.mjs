@@ -31,7 +31,7 @@ export const REQUIRED_MATRIX = Object.freeze([
   // 实测：core（自研探针 / ffprobe）。探针不可用 → null + truth.notes，不给假数
   { path: 'width', block: '实测', producer: 'core', required: 'R', nullable: true, kinds: MEASURED_KINDS },
   { path: 'height', block: '实测', producer: 'core', required: 'R', nullable: true, kinds: MEASURED_KINDS },
-  { path: 'durationMs', block: '实测', producer: 'core', required: 'R', nullable: true, kinds: MEASURED_KINDS },
+  { path: 'durationS', block: '实测', producer: 'core', required: 'R', nullable: true, kinds: MEASURED_KINDS },
   { path: 'fps', block: '实测', producer: 'core', required: 'R', nullable: true, kinds: MEASURED_KINDS },
   // 自报：provider。给不出＝null；与实测不一致以 core 为准并写 truth.mismatch[]
   { path: 'reported', block: '自报', producer: 'provider', required: 'O' },
