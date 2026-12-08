@@ -26,6 +26,7 @@
 'use strict';
 
 import { recipeSha16 } from '../comfyui/json-canonical.mjs';
+import fs from 'node:fs';
 
 // ── Day 0 attest 的标量摘录（host/commit/权重/墙钟）────────────────────────────
 // 出处：docs/attest/m3-feasibility-2026-12-06.json（2026-12-06 真跑，逐条 source:measured）
@@ -221,6 +222,11 @@ const LTX_MODELS = Object.freeze([
 const H3_SHA16 = '91035c2869a71896';
 const LTX_SHA16 = 'f94eb8460c828975';
 
+/** i2v 图锁字节：从 m4 归档直读（单一事实源，免手抄转录错）。
+ *  归档 = 2026-12-08 真跑那张 canonical 图（ref = 库内图 sha256:6b4a1d97…，attest m4）。 */
+const LTX_I2V_GRAPH_TEXT = fs.readFileSync(new URL('../../../../docs/attest/m4-ltx-i2v-graph.json', import.meta.url), 'utf8');
+const LTX_I2V_SHA16 = recipeSha16(LTX_I2V_GRAPH_TEXT).sha16;
+
 /**
  * 真机 attest 过的视频配方。**只读**：调用方要改档位走 argBindings，不许就地改图。
  * @type {Record<string, Object>}
@@ -295,13 +301,12 @@ export const VIDEO_RECIPES = Object.freeze({
     },
     attest: { file: 'docs/attest/m3-feasibility-2026-12-06.json', attestedAt: '2026-12-06T09:16:00+08:00', graph: 'docs/attest/m3-day0-graphs/h3_graph.py' },
     /**
-     * ⚠ 训练范围旗 + 默认镜头时长**未定档**（lead 决策② 2026-12-06：124 帧训练范围内实证
-     * 等 M0/M1 门禁绿后由 lead 排期 ⇒ 这里**留参数位 + 注释旗，不写死**）：
-     * h3 训练范围 ~124–362 帧（节点 tooltip，source=inferred 自节点文档）；Day 0 的 39 帧
-     * 在「支持但训练范围外」档。`defaultLength` 恒为 null（未定档），调用方必须显式给
-     * composition.durationMs 或 providerParams.length，**不许由本配方替用户定死**。
+     * ⚠ 训练范围旗 + 默认镜头时长定档（2026-12-08 用户裁决修订决策②：留空 ⇒ 回落本配方
+     * attest 档，不再拒跑；票面 wallMs 预算是成本可见的安全阀）。h3 训练范围 ~124–362 帧
+     * （节点 tooltip，source=inferred 自节点文档）；Day 0 的 39 帧在「支持但训练范围外」档
+     * ——**默认档即 attest 档**，frameRangeFlag 如实保留越界旗，不洗白。
      */
-    defaultLength: null, // 未定档（决策②）：等 124 帧训练范围内实证后由 lead 定档
+    defaultLength: 39, // 留空回落档 = Day 0 attest 真跑档（训练范围外旗见 frameRangeFlag）
     frameRangeFlag: Object.freeze({
       trainedRangeFrames: [124, 362],
       trainedRangeSource: 'inferred', // 节点 tooltip（MiniMaxH3ImageToVideo.length），不是实测
@@ -368,7 +373,65 @@ export const VIDEO_RECIPES = Object.freeze({
     audioDeviation: Object.freeze({ note: 'LTX 产物音轨比视频短 ~0.11s（模型行为，Day 0 如实记录）；compose 拼接时按视频轨时长对齐', source: 'measured' }),
     // 未给分辨率时的回落：Day 0 真跑档（attest Q3 实跑就是 512×512，measured）。时长未定档（决策②）⇒ 见 defaultLength 旗。
     defaultResolution: Object.freeze({ width: 512, height: 512 }),
-    defaultLength: null, // 未定档（决策②）：同 h3，调用方必须显式给时长
+    defaultLength: 49, // 留空回落档 = Day 0 attest 真跑档（2026-12-08 用户裁决修订决策②）
+  },
+  /**
+   * LTX i2v（2026-12-08 attest m4 · docs/attest/m4-ltx-i2v-2026-12-08.json）：首帧条件化图生视频。
+   * 图锁字节从归档直读（单一事实源）：当天真跑那张 canonical 图（ref = 库内图 sha256:6b4a1d97…）。
+   * `IMG.image` 是占位名：compile 按 ctx 覆成确定性上传名；submit 先 /upload/image 把 ref 字节
+   * 用同名传上去再提交图。ref 身份经 assetId（内容寻址）进 lineage，不拿文件名冒充。
+   */
+  'ltx25.distilled.nvfp4.i2v': {
+    id: 'ltx25.distilled.nvfp4.i2v',
+    provider: 'video',
+    revision: 1,
+    kind: 'video',
+    engine: 'ltx',
+    mode: 'i2v',
+    quantLock: 'nvfp4',
+    graphText: LTX_I2V_GRAPH_TEXT,
+    sha16: LTX_I2V_SHA16,
+    argBindings: Object.freeze({ ...LTX_ARG_BINDINGS, refImage: 'IMG.image' }),
+    floatBindings: LTX_FLOAT_BINDINGS,
+    presets: {},
+    unattestedPresets: Object.freeze([]),
+    requires: {
+      nodes: { core: [...LTX_CORE_NODES, 'LoadImage'], custom: [] }, // LoadImage 是核心节点；LTXV* 仍全在 comfy_extras
+      comfyCommit: ATTEST_LTX.comfyCommit,
+      customNodeVersions: {},
+      models: LTX_MODELS,
+    },
+    sampling: Object.freeze({
+      steps: 9,
+      sampler: 'euler_ancestral',
+      sigmas: '1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875, 0.0',
+      videoCfg: 1.0,
+      audioCfg: 1.0,
+      fps: 24,
+      length: 121, // m4 attest 真跑档（121 帧@24fps ≈ 5.04s）；**默认时长仍未定档** ⇒ 调用方显式给
+    }),
+    vramProfile: null,
+    vramCaliber: Object.freeze({
+      source: 'measured',
+      caliber: 'pool_staged_weights',
+      stagedWeightMB: ATTEST_LTX.stagedWeightMB,
+      poolPeakGiB: ATTEST_LTX.poolPeakGiB,
+      perModelIncrement: 'unobserved',
+      why: '同 m3 Day-0 口径：单模型增量不可剥离；i2v 复用同一权重池',
+    }),
+    wallMs: Object.freeze({ value: 109342, source: 'measured', note: 'm4 attest 真跑：客户端轮询墙钟（submit→history completed），2026-12-08' }),
+    evidence: {
+      promptId: 'f8c15c88-1769-402e-ac25-6c87da25054b',
+      host: ATTEST_LTX.host,
+      wallMs: 109342,
+      seed: 294716358,
+      out: 'sha256:07a946b1276a073664103df182961c5cf986cf1cc1007d28da4f298895cadd0c',
+      refAssetSha256: 'sha256:6b4a1d9740c2b6fcbb09bc6ed3ad565d4a295a6b7ae9849f6c01e73e055db940',
+    },
+    attest: { file: 'docs/attest/m4-ltx-i2v-2026-12-08.json', attestedAt: '2026-12-08T15:20:00+08:00', graph: 'docs/attest/m4-ltx-i2v-graph.json' },
+    audioDeviation: Object.freeze({ note: 'LTX 产物音轨比视频短 ~0.11s（模型行为，同 m3 Day-0）；compose 拼接时按视频轨对齐', source: 'measured' }),
+    defaultResolution: Object.freeze({ width: 512, height: 512 }),
+    defaultLength: 121, // 留空回落档 = m4 attest 真跑档（121 帧@24fps ≈ 5.04s；2026-12-08 用户裁决修订决策②）
   },
 });
 

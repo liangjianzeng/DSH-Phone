@@ -42,11 +42,37 @@
       "graphNote": "官方模板 video_minimax_h3_t2v 子图的忠实最小复刻：UNETLoader→LoraLoaderModelOnly→MiniMaxH3ImageToVideo→BasicGuider/BasicScheduler/KSamplerSelect/RandomNoise→SamplerCustomAdvanced→VAEDecode+VAEDecodeAudio→CreateVideo→SaveVideo"
     },
     "weights": {
-      "unet": { "file": "minimax_h3_fl2va_pruned_int8_convrot.safetensors", "bytes": 20970379616, "quant": "int8_convrot", "stagedMB": 19995, "nvfp4OnDisk": false },
-      "te": { "file": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "bytes": 15687142551, "quant": "NVFP4-AWQ", "stagedMB": 14956 },
-      "videoVae": { "file": "minimax_h3_video_vae_fp16.safetensors", "bytes": 5207808496, "quant": "fp16", "stagedMB": 4965, "deviation": "官方模板用 minimax_h3_video_vae_int8_convrot，盘上无此文件（2026-12-06 find 核实），用 fp16 顶替——fp16 纪律偏差项，见 quantizationAudit" },
-      "audioVae": { "file": "minimax_h3_audio_vae_fp32.safetensors", "bytes": 605254808, "quant": "fp32", "stagedMB": 576, "note": "0.6G 小模型，fp32 在纪律允许范围" },
-      "lora": { "file": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", "bytes": 1956193000 }
+      "unet": {
+        "file": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "bytes": 20970379616,
+        "quant": "int8_convrot",
+        "stagedMB": 19995,
+        "nvfp4OnDisk": false
+      },
+      "te": {
+        "file": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "bytes": 15687142551,
+        "quant": "NVFP4-AWQ",
+        "stagedMB": 14956
+      },
+      "videoVae": {
+        "file": "minimax_h3_video_vae_fp16.safetensors",
+        "bytes": 5207808496,
+        "quant": "fp16",
+        "stagedMB": 4965,
+        "deviation": "官方模板用 minimax_h3_video_vae_int8_convrot，盘上无此文件（2026-12-06 find 核实），用 fp16 顶替——fp16 纪律偏差项，见 quantizationAudit"
+      },
+      "audioVae": {
+        "file": "minimax_h3_audio_vae_fp32.safetensors",
+        "bytes": 605254808,
+        "quant": "fp32",
+        "stagedMB": 576,
+        "note": "0.6G 小模型，fp32 在纪律允许范围"
+      },
+      "lora": {
+        "file": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+        "bytes": 1956193000
+      }
     },
     "memory": {
       "poolPeakGiB": 114.7,
@@ -67,7 +93,10 @@
   "Q2_comparison": {
     "source": "measured",
     "sameMachineAnchor": "qwen-image GGUF 默认图 512² 单图 ~45s（gen-dgx-2026-12-05.json elapsed≈45 + 同一日志文件 'Prompt executed in 45.62 seconds'，早于今日两跑）",
-    "todayRuns": { "h3_video_0.4MP_1.6s_4steps": 167.41, "ltx_video_0.26MP_2.0s_8steps": 136.15 },
+    "todayRuns": {
+      "h3_video_0.4MP_1.6s_4steps": 167.41,
+      "ltx_video_0.26MP_2.0s_8steps": 136.15
+    },
     "caveat": "任务型不同（图像 vs 视频、帧数/步数/分辨率各异），本对照只作『同机能力锚』，不得据此下速度优劣结论（§6.1：没有对照的数字对机器选型没用——对照已给，结论不越界）"
   },
   "Q3_ltx25_nvfp4": {
@@ -88,10 +117,31 @@
       "stages": "单阶段（官方模板的第二阶段 latent upscale 未纳入——Day 0 只验可行性，超分留 M3 presets）"
     },
     "weights": {
-      "unet": { "file": "ltx-2.5-22b-distilled-transformer-nvfp4.safetensors", "bytes": 18721548408, "quant": "NVFP4", "stagedMB": 17831, "note": "按用户量化纪律从模板默认 int8 切到盘上 NVFP4 版——NVFP4 优先实证成立" },
-      "te": { "file": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors", "bytes": 15372969374, "quant": "int8_convrot", "stagedMB": 14612, "nvfp4OnDisk": false },
-      "videoVae": { "file": "ltx-2.5-video-vae-bf16.safetensors", "bytes": 1472223346, "quant": "bf16", "note": "1.4G 小模型，bf16 在纪律允许范围" },
-      "audioVae": { "file": "ltx-2.5-audio-vae-bf16.safetensors", "bytes": 364866540, "quant": "bf16" }
+      "unet": {
+        "file": "ltx-2.5-22b-distilled-transformer-nvfp4.safetensors",
+        "bytes": 18721548408,
+        "quant": "NVFP4",
+        "stagedMB": 17831,
+        "note": "按用户量化纪律从模板默认 int8 切到盘上 NVFP4 版——NVFP4 优先实证成立"
+      },
+      "te": {
+        "file": "gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors",
+        "bytes": 15372969374,
+        "quant": "int8_convrot",
+        "stagedMB": 14612,
+        "nvfp4OnDisk": false
+      },
+      "videoVae": {
+        "file": "ltx-2.5-video-vae-bf16.safetensors",
+        "bytes": 1472223346,
+        "quant": "bf16",
+        "note": "1.4G 小模型，bf16 在纪律允许范围"
+      },
+      "audioVae": {
+        "file": "ltx-2.5-audio-vae-bf16.safetensors",
+        "bytes": 364866540,
+        "quant": "bf16"
+      }
     },
     "memory": {
       "poolPeakGiB": 116.1,
@@ -157,8 +207,8 @@
   ],
   "openQuestions": [
     "h3/LTX 各自显存增量不可剥离（NVML 掉线）→ M1-08 准入按 unobserved 四级降级是唯一口径；激活峰值 unobserved，不得拿池峰值冒充单模型峰值",
-    "h3 video VAE int8 版盘上缺失——是否补下载（省 ~2.6G）留用户裁决，非阻塞",
-    "LTX nvfp4 vs int8 同配置对照未跑（2026-12-05 的 int8 实测是 17 帧图像验证路径，非镜级，不可直接比）——M3-01a 构图定稿前如需对照，补跑 int8 镜像配置（半天内）",
-    "h3 训练范围 ~124–362 帧（节点 tooltip，source=inferred 自节点文档），本次 39 帧在『支持但训练范围外』档——镜级默认时长定档（M3-01a）前建议补一次 124 帧跑验证训练范围内表现"
+    "h3 video VAE int8 版盘上缺失——【已裁决已执行 2026-12-06】用户批准补下载；经 hf-mirror（官方源 Comfy-Org/MiniMax-H3）下载 2,811,065,184 B，sha256=52a2c8c73583c86e4f41cdcce3a6ad0ea562987bc0bf3d60a0cef5f5c8e60c0e 与官方 LFS 指纹一致，落位 ~/ComfyUI/models/vae/minimax_h3_video_vae_int8_convrot.safetensors，ComfyUI VAELoader 枚举已确认收录（source=measured）",
+    "LTX nvfp4 vs int8 同配置对照未跑——【已裁决 2026-12-06】用户定 nvfp4 案，不做对照；int8 对比留作 M4 设备调优素材（2026-12-05 的 int8 实测是 17 帧图像验证路径，非镜级，本就不可直接比）",
+    "h3 训练范围 ~124–362 帧（节点 tooltip，source=inferred），39 帧在『支持但训练范围外』档——【已裁决 2026-12-06】用户批准补跑 124 帧实证，但排期等 M0/M1 门禁绿（活体线纪律）；定档前镜级默认时长留未定参数位，不写死"
   ]
 }

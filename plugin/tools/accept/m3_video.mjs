@@ -38,6 +38,7 @@ import { ATTEST_DIR } from './lib/attest.mjs';
 //     provider 真用锁时的行为一致（漂移 ⇒ RECIPE_DRIFT + nextAction 区分），不造第二套锁权威。
 //   · video-gen/recipe.mjs —— 视频配方注册表（Day 0 attest 的忠实转录，lane-b2 的地基）
 import { normalizeSpec } from '../../dsh-media-core/src/tools/schema.mjs';
+import { selectProvider } from '../../dsh-media-core/src/tools/guard.mjs';
 import { assertRecipeLock as lockGate } from '../../dsh-media-core/src/providers/comfyui/recipe.mjs';
 import { videoRecipeFor, videoRecipeBits, listVideoRecipes, H3_ARG_BINDINGS, H3_FLOAT_LITERALS } from '../../dsh-media-core/src/providers/video-gen/recipe.mjs';
 // Day 5–6 分镜父子链的编排 helper（runs_ledger 模块级纯函数，星形拓扑：shot i>0 的 parentRunId=chainRoot=首镜；
@@ -735,7 +736,7 @@ async function caseContract(h, ctx, argv) {
     return { detail: '三重锁的归因码在词表里（23 码版），不另立新码' };
   });
   await h.test('配方注册表事实：videoRecipeFor 解析 h3/ltx 两配方，锁位 sha16 两次取值确定', () => {
-    eq(listVideoRecipes().length, 2, 'Day 0 attest 过的视频配方应恰为 h3/ltx 两条');
+    eq(listVideoRecipes().length, 3, '视频配方应恰为三条：h3 t2v / ltx t2v / ltx i2v（m4 2026-12-08 attest）');
     const h3 = videoRecipeFor({ engine: 'h3' });
     const ltx = videoRecipeFor({ engine: 'ltx' });
     eq(h3.id, 'minimax.h3.fl2va.t2v', 'h3 配方 id');
@@ -745,6 +746,45 @@ async function caseContract(h, ctx, argv) {
     eq(b2.sha16, b1.sha16, '同配方两次取锁位 sha16 必须一致（漂移检测的前提）');
     ok(/^[0-9a-f]{16}$/.test(b1.sha16), `sha16 形状应是 16 hex，实得 ${b1.sha16}`);
     return { detail: `h3=${b1.sha16} ltx=${videoRecipeBits(ltx).sha16}（均确定）` };
+  });
+  await h.test('i2v（m4）：refs↔配方两头显式判 + refImage 落 IMG.image + 权重身份对账', () => {
+    const refId = 'sha256:6b4a1d9740c2b6fcbb09bc6ed3ad565d4a295a6b7ae9849f6c01e73e055db940';
+    const fake = { runId: 'mr-acc-i2v', sessionId: 'ses-acc' };
+    const icspec = { kind: 'video', prompt: 'i2v probe', providerParams: { recipeId: 'ltx25.distilled.nvfp4.i2v', length: 121 }, refAssets: [{ assetId: refId, role: 'img2img' }] };
+    const t = ctx.provider.compile(icspec, fake);
+    eq(t.mode, 'i2v', 'mode 应是 i2v');
+    eq(t.body.prompt.IMG.inputs.image, t.refImageName, 'refImage 绑定应落 IMG.image（与上传同名）');
+    ok(/^dsh_i2v_/.test(t.refImageName), `上传名应有确定性前缀，实得 ${t.refImageName}`);
+    let g1 = null; try { ctx.provider.compile({ kind: 'video', prompt: 'x', providerParams: { engine: 'ltx', length: 121 }, refAssets: [{ assetId: refId }] }, fake); } catch (e) { g1 = e.code; }
+    eq(g1, 'BAD_SPEC', 't2v 配方 + refs 应拒（不静默换图）');
+    let g2 = null; try { ctx.provider.compile({ kind: 'video', prompt: 'x', providerParams: { recipeId: 'ltx25.distilled.nvfp4.i2v', length: 121 } }, fake); } catch (e) { g2 = e.code; }
+    eq(g2, 'BAD_SPEC', 'i2v 配方无 refs 应拒（不静默降档）');
+    const tSel = ctx.provider.compile({ ...icspec, providerParams: { recipeId: 'ltx25.distilled.nvfp4.i2v', length: 121, model: 'ltx-2.5-22b-distilled-nvfp4' } }, { ...fake, modelSelection: { model: 'ltx-2.5-22b-distilled-nvfp4', modelSha: 'sha256:4b94231e734c1950f8f6826cb8bd8715d94be5b3e04f8256ee060c5bc3886c30' } });
+    eq(tSel.modelSha, 'sha256:4b94231e734c1950f8f6826cb8bd8715d94be5b3e04f8256ee060c5bc3886c30', '工具线选定模型 sha 应进血缘');
+    return { detail: `i2v sha16=${videoRecipeBits(videoRecipeFor({ id: 'ltx25.distilled.nvfp4.i2v' })).sha16}` };
+  });
+  await h.test('selectProvider 多能力选能力：recipeId/engine 点名 ⇒ 取对应能力，不默认抓第一个（票面锚点对）', () => {
+    const deps = { providers: new Map([['video-gen', ctx.provider]]) };
+    const byRecipe = selectProvider(deps, { kind: 'video', providerParams: { recipeId: 'ltx25.distilled.nvfp4.i2v', length: 121 } });
+    eq(byRecipe.capability.model, 'ltx-2.5-22b-distilled-nvfp4', 'i2v recipeId 应选到 ltx 能力');
+    const byEngine = selectProvider(deps, { kind: 'video', providerParams: { engine: 'h3', length: 39 } });
+    eq(byEngine.capability.engine, 'h3', 'engine=h3 点名应选 h3 能力');
+    eq(byEngine.capability.defaults.length, 39, 'h3 capability defaults 同源（defaultLength 39）');
+    eq(byRecipe.capability.recipeDefaults['ltx25.distilled.nvfp4.i2v'].length, 121, 'ltx capability recipeDefaults i2v 同源 121');
+    eq(byRecipe.capability.recipeDefaults['ltx25.distilled.nvfp4.i2v'].seed, 294716358, 'i2v seed 与模板图同源（m4 实证 294716358）');
+    ok('seed' in byEngine.capability.defaults, 'defaults 含 seed 位（图读同源；未观测报 null 不报缺键）');
+    const noHint = selectProvider(deps, { kind: 'video', providerParams: { length: 39 } });
+    ok(noHint.capability && noHint.capability.kind === 'video', '无点名 ⇒ 回落到第一能力（兼容旧行为）');
+    throwsCode(() => selectProvider(deps, { kind: 'video', providerParams: { recipeId: 'no.such.recipe', length: 39 } }), 'BAD_SPEC');
+    return { detail: 'h3/ltx 双链按 recipes/engine 显式选；未覆盖 recipeId 响亮拒' };
+  });
+  await h.test('length 留空 ⇒ 回落配方 defaultLength（attest 档，2026-12-08 裁决），grid 记回落旗', () => {
+    const ref = { assetId: 'sha256:6b4a1d9740c2b6fcbb09bc6ed3ad565d4a295a6b7ae9849f6c01e73e055db940' };
+    const t = ctx.provider.compile({ kind: 'video', prompt: 'x', providerParams: { recipeId: 'ltx25.distilled.nvfp4.i2v' }, refAssets: [ref] }, { runId: 'mr-dflt', sessionId: 'ses-dflt' });
+    eq(t.grid.lengthDefaulted?.frames, 121, '留空应回落 i2v attest 档 121 帧');
+    const t2 = ctx.provider.compile({ kind: 'video', prompt: 'fox', providerParams: { engine: 'ltx', length: 49 } }, { runId: 'mr-dflt2', sessionId: 's' });
+    eq(t2.grid.lengthDefaulted, null, '显式给 length 不应带回落旗');
+    return { detail: '留空=attest 档默认；显式=不带旗；票面预算仍是安全阀' };
   });
   await h.test('溯源纪律：两配方锁位 comfyCommit 与 Day 0 attest（comfy.commit）一致', () => {
     ok(att.comfy && att.comfy.commit, 'attest 应有 comfy.commit（配方锁的锚点）');

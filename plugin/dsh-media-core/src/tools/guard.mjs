@@ -159,7 +159,21 @@ export function selectProvider(deps, spec) {
 function capabilityOf(provider, spec) {
   const caps = typeof provider?.capabilities === 'function' ? provider.capabilities() : [];
   const list = Array.isArray(caps) ? caps : [];
-  return list.find((c) => c && (c.kind === spec.kind || (Array.isArray(c.kind) && c.kind.includes(spec.kind)))) || null;
+  const byKind = list.filter((c) => c && (c.kind === spec.kind || (Array.isArray(c.kind) && c.kind.includes(spec.kind))));
+  if (byKind.length <= 1) return byKind[0] || null;
+  // 同 kind 多能力（video h3/ltx 双链）：spec 显式点名 recipeId/engine 就按它选；
+  // 点名的配方没有任何能力覆盖 ⇒ 响亮拒，**不默认抓第一个**（票面/summary 会报错锚）。
+  const pp = spec?.providerParams || {};
+  if (typeof pp.recipeId === 'string' && pp.recipeId.trim()) {
+    const hit = byKind.find((c) => Array.isArray(c.recipes) && c.recipes.includes(pp.recipeId.trim()));
+    if (!hit) throw fail('BAD_SPEC', `recipeId=${pp.recipeId} 不在任何能力的 recipes 覆盖内（${byKind.map((c) => (c.recipes || []).join(',')).join(' | ') || '无声明'}）→ 拒不猜能力`, { candidates: byKind.map((c) => c.recipes || []) });
+    return hit;
+  }
+  if (typeof pp.engine === 'string' && pp.engine.trim()) {
+    const hit = byKind.find((c) => c.engine === pp.engine.trim());
+    if (hit) return hit;
+  }
+  return byKind[0];
 }
 
 function capabilityCovers(provider, spec) {

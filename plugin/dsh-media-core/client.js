@@ -145,7 +145,7 @@ window.__ModuleLoader__.load({
         cancelJob: 'Cancel', cancelBusy: '…', cancelFailed: 'Cancel failed', cancelDone: 'Cancel sent',
         // P0（2026-12-06）：创作页签
         createTitle: 'Create', createKind: 'Kind', createPrompt: 'Prompt', createNegative: 'Negative',
-        createVariants: 'Variants', createQuality: 'Quality', createSubmit: 'Generate',
+        createVariants: 'Variants', createSubmit: 'Generate',
         createSubmitting: 'Sending to session…', createSent: 'Request sent to this conversation — confirm the approval card to run, then track progress in the Queue tab.',
         createSentCreated: 'Recent conversations are busy — request sent to a new media session. Confirm the approval card there to run, then track progress in its Queue tab.',
         createSendFailed: 'Send failed', createNoSession: 'No active session — open a conversation first.',
@@ -154,11 +154,11 @@ window.__ModuleLoader__.load({
         createModel: 'Model', createModelAuto: 'Default (provider registered)',
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
         createParamsTitle: 'Provider parameters', createCompositionTitle: 'Composition (video)',
-        createAspect: 'Aspect', createAspectAuto: 'Default', createDuration: 'Duration (ms)', createShots: 'Shots', createSeed: 'Seed',
+        createDuration: 'Duration (ms)', createSeed: 'Seed',
         createNoCaps: 'No provider registered yet — add one under Settings → Providers. Kinds shown are fallback candidates only.',
         createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
         createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation. Track progress in the Queue tab.',
-        settingsTitle: 'Media', providersSection: 'Providers', fleetSection: 'Fleet', quotaSection: 'Quota',
+        providersSection: 'Providers', fleetSection: 'Fleet', quotaSection: 'Quota',
         fleetSource: 'data source: {s}',
         refresh: 'Refresh', noData: 'No data yet (data source not connected)', emptyList: 'Empty list',
         summaryPending: 'summary not fetched', truncated: 'list truncated',
@@ -177,8 +177,67 @@ window.__ModuleLoader__.load({
         // dock 紧凑化（2026-12-06 用户裁决：手机端挤压，只留图标+计数）：
         // dockQueue 不再作可见文本，改作无障碍标签（aria-label）；可见文案＝图标+数字
         dockQueue: 'media queue',
-        panelTitle: 'Media', backToChat: 'Back to chat', mediaLabel: 'media',
+        panelTitle: 'Media', backToChat: 'Back to chat',
+        // 批次 A（2026-12-08 UX 全面优化）：列表人性化——字段标签/友好标题/列表工具
         fieldMissing: 'unknown',
+        fldRunId: 'Run', fldState: 'State', fldKind: 'Kind', fldProvider: 'Provider',
+        fldExternalId: 'External ID', fldUpdatedAt: 'Updated', fldId: 'ID',
+        fldRunning: 'Running', fldEndpoint: 'Endpoint', fldLanes: 'Lanes',
+        fldObservationOnly: 'Obs. only', fldContainment: 'Containment', fldMode: 'Mode',
+        fldModel: 'Model', fldSha256: 'Fingerprint', fldPresent: 'Present',
+        fldBytes: 'Size', fldLastSeenAt: 'Last seen', fldMime: 'Format',
+        fldWidth: 'Width', fldHeight: 'Height', fldDurationMs: 'Duration',
+        fldTruth: 'Truth', fldCompliance: 'Compliance', fldAiLabel: 'AI label',
+        fldWatermark: 'Watermark', fldVisibility: 'Visibility', fldRef: 'Key name',
+        fldFailure: 'Failure', fldStub: 'Stub', fldPlaceholder: 'Placeholder',
+        fldKindStub: 'Kind stub', fldDegradation: 'Degradation',
+        yesLabel: 'yes', noLabel: 'no',
+        copyLabel: 'copy', copiedLabel: 'copied',
+        sortLabel: 'Sort', sortTimeDesc: 'Newest first', sortTimeAsc: 'Oldest first', sortName: 'By name',
+        filterLabel: 'Filter', filterAll: 'All',
+        searchPlaceholder: 'search…',
+        pageLabel: 'page {a}/{b}', prevPage: '‹ prev', nextPage: 'next ›',
+        noSearchHit: 'no matches',
+        loadFailedLabel: 'Load failed', loadingLabel: 'loading…',
+        titleImage: 'image', titleVideo: 'video', titleMusic: 'music', titleVoice: 'voice', titleTrain: 'training', titleAsset: 'asset',
+        // 批次 B/D（2026-12-08）：分辨率档位 + 提交前预估
+        createResTitle: 'Resolution', createResPreset: 'Preset', createResCustom: 'Custom (W×H)',
+        createResUnsupported: 'This provider does not expose resolution controls',
+        createWidth: 'Width', createHeight: 'Height',
+        estLabel: 'Estimate', estWall: 'time ~{v}', estVram: 'VRAM ~{v}', estUnobserved: 'unobserved',
+        seedHint: 'empty = provider default (ComfyUI derives from idempotency key; cloud-direct ignores it)',
+        promptCount: '{n} chars',
+        removeConfirm: 'Remove this item?',
+        openMediaLabel: 'open media panel',
+        createPromptEmpty: 'prompt is required',
+        createNegativeHint: 'excludes unwanted elements from the image',
+        createPathHint: 'path required',
+        createResPresetHint: 'preset tiers of the registered recipe; explicit W×H overrides the preset',
+        // 批次 F（2026-12-08）：创作页默认值/快捷档位/参数标签人性化（"裸奔"根治）
+        ppSteps: 'Steps', ppCfg: 'CFG', ppSampler: 'Sampler', ppScheduler: 'Scheduler',
+        ppDenoise: 'Denoise', ppSeed: 'Seed', ppBatch: 'Batch', ppFilenamePrefix: 'Filename prefix',
+        ppRecipeId: 'Recipe ID', ppPreset: 'Preset', ppEngine: 'Engine',
+        ppLength: 'Frames', ppFps: 'FPS (frames/s)',
+        ppFrameRate: 'Frame rate', ppNegative: 'Negative', ppAudioFrames: 'Audio frames',
+        ppAudioFrameRate: 'Audio frame rate', ppLoraStrength: 'LoRA strength', ppVaeVideo: 'Video VAE',
+        ppVideoCfg: 'Video CFG', ppAudioCfg: 'Audio CFG', ppSigmas: 'Sigmas',
+        ppLyrics: 'Lyrics', ppDurationS: 'Duration (s)', ppBpm: 'BPM',
+        ppInferenceSteps: 'Inference steps', ppThinking: 'Thinking', ppGuidanceScale: 'Guidance scale',
+        ppKeyScale: 'Key scale', ppTimeSignature: 'Time signature', ppVocalLanguage: 'Vocal language',
+        ppBatchSize: 'Batch size', ppAudioFormat: 'Audio format',
+        ppReferenceAudioPath: 'Reference audio path', ppSrcAudioPath: 'Source audio path',
+        ppQuality: 'Quality', ppSize: 'Size', ppStyle: 'Style',
+        ppVoice: 'Voice', ppSpeed: 'Speed', ppRawPrompt: 'Raw prompt', ppPrompt: 'Prompt',
+        resChipsLabel: 'Common sizes', durChipsLabel: 'Quick duration',
+        chip1to1: 'square 1:1', chip4to3: 'landscape 4:3', chip3to4: 'portrait 3:4', chip16to9: 'wide 16:9', chip9to16: 'tall 9:16',
+        resFollowPreset: 'follows the preset tier', timeUnobserved: 'no time record',
+        fpsChipsLabel: 'Frame rate', vocalChipsLabel: 'Vocal language',
+        musicChipsTitle: 'Music settings',
+        seedRandom: 'Random', defaultPlaceholder: 'default {v}',
+        ppMoreToggle: 'more params (no default, rarely used)',
+        framesNote: '~{n} frames @ {fps}fps — server snaps to its frame grid',
+        resStep32Hint: 'width/height should be multiples of 32 (server frame-grid snapping)',
+        videoResAutoHint: 'h3 default 832×480 · ltx default 512×512',
       },
       zh: {
         thumbnail: '图像产物', audio: '音频产物', video: '视频首帧',
@@ -194,7 +253,7 @@ window.__ModuleLoader__.load({
         cancelJob: '取消', cancelBusy: '…', cancelFailed: '取消失败', cancelDone: '取消已发出',
         // P0（2026-12-06）：创作页签
         createTitle: '创作', createKind: '类型', createPrompt: '提示词', createNegative: '负面提示',
-        createVariants: '变体数', createQuality: '质量', createSubmit: '生成',
+        createVariants: '变体数', createSubmit: '生成',
         createSubmitting: '正在发送到会话…', createSent: '请求已送入本会话——在确认卡上点确认即开始生成；进度可到队列页签跟踪。',
         createSentCreated: '近期会话都被占用——请求已送入新建的创作会话，去该会话点确认卡即开始生成；进度可到该会话的队列页签跟踪。',
         createSendFailed: '发送失败', createNoSession: '没有活跃会话——请先打开一个对话。',
@@ -203,11 +262,11 @@ window.__ModuleLoader__.load({
         createModel: '模型', createModelAuto: '默认（provider 登记值）',
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
         createParamsTitle: 'Provider 参数', createCompositionTitle: '构图（视频）',
-        createAspect: '宽高比', createAspectAuto: '默认', createDuration: '时长（毫秒）', createShots: '分镜数', createSeed: '种子',
+        createDuration: '时长（毫秒）', createSeed: '种子',
         createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加；当前类型仅为兜底候选。',
         createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
         createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。生成进度可到队列页签跟踪。',
-        settingsTitle: '多媒体', providersSection: 'Provider 凭据', fleetSection: 'Fleet', quotaSection: '配额',
+        providersSection: 'Provider 凭据', fleetSection: 'Fleet', quotaSection: '配额',
         fleetSource: '数据源：{s}',
         refresh: '刷新', noData: '暂无数据（数据源未接入）', emptyList: '空列表',
         summaryPending: '摘要未取回', truncated: '列表已截断',
@@ -224,8 +283,67 @@ window.__ModuleLoader__.load({
         cfgRegistered: '已注册', cfgNotRegistered: '未注册',
         cfgSaveFailed: '保存失败', cfgSecretNote: '密钥只进凭据库，这里只存键名（永不回显）。',
         dockQueue: '媒体队列',
-        panelTitle: '媒体', backToChat: '返回会话', mediaLabel: '媒体',
+        panelTitle: '媒体', backToChat: '返回会话',
+        // 批次 A（2026-12-08 UX 全面优化）：列表人性化——字段标签/友好标题/列表工具
         fieldMissing: '未知',
+        fldRunId: '作业', fldState: '状态', fldKind: '类型', fldProvider: '后端',
+        fldExternalId: '外部 ID', fldUpdatedAt: '更新于', fldId: '标识',
+        fldRunning: '运行中', fldEndpoint: '端点', fldLanes: '并发道',
+        fldObservationOnly: '仅观测', fldContainment: '收容', fldMode: '模式',
+        fldModel: '模型', fldSha256: '指纹', fldPresent: '在库',
+        fldBytes: '大小', fldLastSeenAt: '最近可见', fldMime: '格式',
+        fldWidth: '宽', fldHeight: '高', fldDurationMs: '时长',
+        fldTruth: '真实性', fldCompliance: '合规', fldAiLabel: 'AI 标识',
+        fldWatermark: '水印', fldVisibility: '可见性', fldRef: '键名',
+        fldFailure: '失败原因', fldStub: '桩', fldPlaceholder: '占位',
+        fldKindStub: '类型桩', fldDegradation: '降级',
+        yesLabel: '是', noLabel: '否',
+        copyLabel: '复制', copiedLabel: '已复制',
+        sortLabel: '排序', sortTimeDesc: '最新优先', sortTimeAsc: '最旧优先', sortName: '按名称',
+        filterLabel: '筛选', filterAll: '全部',
+        searchPlaceholder: '搜索…',
+        pageLabel: '第 {a}/{b} 页', prevPage: '‹ 上一页', nextPage: '下一页 ›',
+        noSearchHit: '无匹配项',
+        loadFailedLabel: '数据获取失败', loadingLabel: '加载中…',
+        titleImage: '图像', titleVideo: '视频', titleMusic: '音乐', titleVoice: '语音', titleTrain: '训练', titleAsset: '产物',
+        // 批次 B/D（2026-12-08）：分辨率档位 + 提交前预估
+        createResTitle: '分辨率', createResPreset: '预设档位', createResCustom: '自定义（宽×高）',
+        createResUnsupported: '该后端未开放分辨率控件',
+        createWidth: '宽', createHeight: '高',
+        estLabel: '预估', estWall: '耗时约 {v}', estVram: '显存约 {v}', estUnobserved: '未观测',
+        seedHint: '留空＝后端默认（ComfyUI 由幂等键派生；cloud-direct 忽略）',
+        promptCount: '{n} 字',
+        removeConfirm: '确认删除这一项？',
+        openMediaLabel: '打开媒体面板',
+        createPromptEmpty: '提示词不能为空',
+        createNegativeHint: '用于排除不想要的画面元素',
+        createPathHint: '需填路径',
+        createResPresetHint: '预设档位来自已注册配方；显式宽×高优先于档位',
+        // 批次 F（2026-12-08）：创作页默认值/快捷档位/参数标签人性化（"裸奔"根治）
+        ppSteps: '步数', ppCfg: 'CFG', ppSampler: '采样器', ppScheduler: '调度器',
+        ppDenoise: '去噪强度', ppSeed: '种子', ppBatch: '批次', ppFilenamePrefix: '文件名前缀',
+        ppRecipeId: '配方 ID', ppPreset: '预设档位', ppEngine: '引擎',
+        ppLength: '帧数', ppFps: '帧率（帧/秒）',
+        ppFrameRate: '帧率', ppNegative: '负面提示', ppAudioFrames: '音频帧数',
+        ppAudioFrameRate: '音频帧率', ppLoraStrength: 'LoRA 强度', ppVaeVideo: '视频 VAE',
+        ppVideoCfg: '视频 CFG', ppAudioCfg: '音频 CFG', ppSigmas: 'Sigmas',
+        ppLyrics: '歌词', ppDurationS: '时长（秒）', ppBpm: 'BPM',
+        ppInferenceSteps: '推理步数', ppThinking: '思考模式', ppGuidanceScale: '引导强度',
+        ppKeyScale: 'Key scale', ppTimeSignature: '拍号', ppVocalLanguage: '人声语言',
+        ppBatchSize: '批大小', ppAudioFormat: '音频格式',
+        ppReferenceAudioPath: '参考音频路径', ppSrcAudioPath: '源音频路径',
+        ppQuality: '质量', ppSize: '尺寸', ppStyle: '风格',
+        ppVoice: '音色', ppSpeed: '语速', ppRawPrompt: '原始提示词', ppPrompt: '提示词',
+        resChipsLabel: '常用尺寸', durChipsLabel: '时长快捷',
+        chip1to1: '方图 1:1', chip4to3: '横图 4:3', chip3to4: '竖图 3:4', chip16to9: '宽幅 16:9', chip9to16: '竖屏 9:16',
+        resFollowPreset: '跟随预设档位', timeUnobserved: '无时间记录',
+        fpsChipsLabel: '帧率', vocalChipsLabel: '人声语言',
+        musicChipsTitle: '音乐设置',
+        seedRandom: '随机', defaultPlaceholder: '默认 {v}',
+        ppMoreToggle: '更多参数（无默认·不常用）',
+        framesNote: '约 {n} 帧 @ {fps}fps——服务端按帧数网格吸附',
+        resStep32Hint: '宽高建议为 32 的倍数（服务端帧数网格吸附）',
+        videoResAutoHint: 'h3 默认 832×480 · ltx 默认 512×512',
       },
     };
 
@@ -404,10 +522,129 @@ window.__ModuleLoader__.load({
       return isMissing(v) ? unknownLabel(t) : String(v);
     }
 
-    /** 布尔呈现：true/false 原样（yes/no），缺失才"未知"。 */
+    /** 布尔呈现：true/false 走 DICT 词表（批次 A：不再硬编码 yes/no 字面量），缺失才"未知"。 */
     function presentBool(v, t) {
       if (isMissing(v)) return unknownLabel(t);
-      return v ? 'yes' : 'no';
+      return v ? tk(t, 'yesLabel') : tk(t, 'noLabel');
+    }
+
+    // ── 批次 A（2026-12-08 UX 全面优化）：列表人性化纯函数 ──────────────────
+    // 纪律：全部纯函数（判据可直测）；缺失一律走 unknownLabel（未知≠0）；
+    // 枚举值（state/containment 等）不翻译不映射——词表之家在 src/ledgers/vocab.mjs，
+    // UI 只呈现 Host 下发原值；这里只翻译**字段标签**与**物理量呈现**（bytes/时长/时间）。
+
+    /** 字段标签词表：recordRow 的字段名 → DICT 键（未在册字段回落原字段名，不造词）。 */
+    const FIELD_LABEL_KEYS = {
+      runId: 'fldRunId', state: 'fldState', kind: 'fldKind', provider: 'fldProvider',
+      externalId: 'fldExternalId', updatedAt: 'fldUpdatedAt', id: 'fldId',
+      running: 'fldRunning', endpoint: 'fldEndpoint', lanes: 'fldLanes',
+      observationOnly: 'fldObservationOnly', containment: 'fldContainment', mode: 'fldMode',
+      model: 'fldModel', sha256: 'fldSha256', present: 'fldPresent', bytes: 'fldBytes',
+      lastSeenAt: 'fldLastSeenAt', mime: 'fldMime', width: 'fldWidth', height: 'fldHeight',
+      durationMs: 'fldDurationMs', truth: 'fldTruth', compliance: 'fldCompliance',
+      aiLabel: 'fldAiLabel', watermark: 'fldWatermark', visibility: 'fldVisibility',
+      ref: 'fldRef', failure: 'fldFailure',
+      stub: 'fldStub', placeholder: 'fldPlaceholder', kindStub: 'fldKindStub', degradation: 'fldDegradation',
+    };
+
+    /** 字段标签呈现：在册字段走 DICT，未在册回落原字段名（翻译器缺席退 zh 词表）。 */
+    function fieldLabel(f, t) {
+      const key = FIELD_LABEL_KEYS[f];
+      if (!key) return String(f);
+      return typeof t === 'function' ? String(t(key)) : DICT.zh[key];
+    }
+
+    /** bytes 人性化：0 是合法值显 "0 B"；缺失由调用方先走未知占位，不进这里。 */
+    function humanBytes(n) {
+      if (!Number.isFinite(n) || n < 0) return String(n);
+      if (n < 1024) return `${n} B`;
+      const units = ['KB', 'MB', 'GB', 'TB'];
+      let v = n / 1024;
+      let u = 0;
+      while (v >= 1024 && u < units.length - 1) { v /= 1024; u += 1; }
+      return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[u]}`;
+    }
+
+    /** 毫秒时长人性化：0 合法显 "0 ms"；<1s 显 ms，<60s 显 s，其余显 m+s。 */
+    function humanDuration(ms) {
+      if (!Number.isFinite(ms) || ms < 0) return String(ms);
+      if (ms < 1000) return `${Math.round(ms)} ms`;
+      if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
+      const m = Math.floor(ms / 60_000);
+      const s = Math.round((ms % 60_000) / 1000);
+      return s ? `${m} m ${s} s` : `${m} m`;
+    }
+
+    /** epoch 毫秒 → 本地可读时间（无效值原样字符串化，不猜）。 */
+    function humanTime(ms) {
+      if (!Number.isFinite(ms) || ms <= 0) return String(ms);
+      try {
+        const d = new Date(ms);
+        const p = (x) => String(x).padStart(2, '0');
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+      } catch { return String(ms); }
+    }
+    /** 批次 G2（2026-12-08 用户需求"看出样本产出先后"）：资产时间文案——
+     *  createdAt 优先、updatedAt 兜底；两者都无 ⇒ "时间未观测"（老资产落盘时无
+     *  此字段），不编时间。 */
+    function assetTimeText(rec, t) {
+      const ms = Number.isFinite(rec && rec.createdAt) ? rec.createdAt
+        : (Number.isFinite(rec && rec.updatedAt) ? rec.updatedAt : null);
+      return ms == null ? tk(t, 'timeUnobserved') : humanTime(ms);
+    }
+
+    /** sha256/assetId 短哈希：保留前 8 位可辨识段 + 省略号（完整值经复制按钮取）。 */
+    function shortHash(s) {
+      const str = String(s ?? '');
+      return str.length > 12 ? `${str.slice(0, 12)}…` : str;
+    }
+
+    /** 复制到剪贴板：navigator.clipboard 缺席（Node 判据/老浏览器）静默不抛。 */
+    function copyText(text) {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          return navigator.clipboard.writeText(String(text));
+        }
+      } catch { /* 静默：复制是增强面，缺席不影响渲染 */ }
+      return null;
+    }
+
+    /** kind → 标题词 DICT 键（未在册 kind 回落原值，不造词）。 */
+    const KIND_TITLE_KEYS = { image: 'titleImage', video: 'titleVideo', music: 'titleMusic', voice: 'titleVoice', train: 'titleTrain' };
+
+    /**
+     * 友好标题（批次 A）：kind + 尺寸 + 格式 派生（如「图像 · 512×512 · PNG」）。
+     * 纪律：不含 prompt（manifest 只存 lineage.promptHash，无 prompt 文本——用户裁决
+     * 不存 prompt）；缺失维度直接省略（不显"未知"噪声）；kind 缺失回落 titleAsset。
+     */
+    function friendlyTitle(rec, t) {
+      const dict = typeof t === 'function' ? ((k) => String(t(k))) : ((k) => DICT.zh[k]);
+      const kindKey = rec && rec.kind && KIND_TITLE_KEYS[rec.kind] ? KIND_TITLE_KEYS[rec.kind] : 'titleAsset';
+      const parts = [dict(kindKey)];
+      const w = rec && Number.isFinite(rec.width) ? rec.width : null;
+      const hgt = rec && Number.isFinite(rec.height) ? rec.height : null;
+      if (w != null && hgt != null) parts.push(`${w}×${hgt}`);
+      else if (w != null) parts.push(`${w}`);
+      else if (hgt != null) parts.push(`${hgt}`);
+      const mime = rec && rec.mime ? String(rec.mime) : '';
+      if (mime) {
+        const subtype = mime.split('/')[1] || mime;
+        parts.push(subtype.toUpperCase());
+      }
+      const dur = rec && Number.isFinite(rec.durationMs) && rec.durationMs > 0 ? rec.durationMs : null;
+      if (dur != null) parts.push(humanDuration(dur));
+      return parts.join(' · ');
+    }
+
+    /** 字段值人性化呈现：bytes→humanBytes、durationMs→humanDuration、时间戳→humanTime、
+     *  sha256→短哈希；其余走 present（缺失→未知，0/false 不吞）。枚举不翻译。 */
+    function fmtField(f, v, t) {
+      if (isMissing(v)) return unknownLabel(t);
+      if (f === 'bytes') return humanBytes(v);
+      if (f === 'durationMs') return humanDuration(v);
+      if (f === 'lastSeenAt' || f === 'updatedAt') return humanTime(v);
+      if (f === 'sha256') return shortHash(v);
+      return present(v, t);
     }
 
     /** 共享样式（全部 --dsw-alias-* 宿主主题 token，无字面颜色）。 */
@@ -426,18 +663,133 @@ window.__ModuleLoader__.load({
       sectionTitle: { fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-secondary)' },
     };
 
-    /** 一条记录行：fields 与 list 返回字段逐字对应；render 可选（逐字段定制呈现）。 */
+    // 批次 E（2026-12-08）：表单输入样式去重——CreatePanel 与 Settings CRUD 表单
+    // 原本各持一份逐字相同的 inputStyle/cfgInputStyle（3+ 处复制），收敛到这一份。
+    const FORM_INPUT_STYLE = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', padding: '4px 8px', fontSize: 12, width: '100%', boxSizing: 'border-box' };
+
+    /**
+ * 一条记录行：fields 与 list 返回字段逐字对应；render 可选（逐字段定制呈现）。
+ * 批次 A（2026-12-08）：① 字段标签走 DICT 翻译（fieldLabel，未在册回落原名）；
+ * ② 每个字段格带 data-media-record-field=原字段名（判据属性锚点，替代旧的
+ *    "provider:" 文本正则——标签翻译后文本正则会漂）；③ 默认呈现走 fmtField
+ *    （bytes/durationMs/时间戳/sha256 人性化；缺失仍显未知，0/false 不吞）。
+ */
     function recordRow(fields, row, t, render) {
       return h('div', { style: PS.row, 'data-media-record': true },
-        fields.map((f) => h('span', { key: f, style: PS.cell },
-          h('span', { style: PS.key }, `${f}:`),
-          h('span', { style: PS.val }, render ? render(f, (row || {})[f]) : present((row || {})[f], t)))));
+        fields.map((f) => h('span', { key: f, style: PS.cell, 'data-media-record-field': f },
+          h('span', { style: PS.key }, `${fieldLabel(f, t)}:`),
+          h('span', { style: PS.val }, render ? render(f, (row || {})[f]) : fmtField(f, (row || {})[f], t)))));
     }
 
     /** 消息位（truncated/total/cached/note 这类非记录字段）：只在有值时呈现。 */
     function messageLine(v, t, render) {
       if (isMissing(v)) return null;
       return h('div', { style: PS.meta }, render ? render(v, t) : String(v));
+    }
+
+    // ── 批次 A（2026-12-08）：列表工具（客户端排序/筛选/搜索/分页）──────────
+    // 纪律：纯客户端对已取回的 rows 做视图变换，**不新增数据通道**（取数仍走
+    // fetchList/callHost 同一条路）；分页只隐藏不丢弃（total 对账不变）；
+    // 搜索/筛选不碰 Host 侧概念（行内字段就是 Host 下发的全部字段）。
+    const LIST_PAGE_SIZE = 50;
+
+    /** 行的可搜索文本：所有自身字符串/数值字段拼合（小写）。 */
+    function rowHaystack(row) {
+      if (!row || typeof row !== 'object') return '';
+      const parts = [];
+      for (const [k, v] of Object.entries(row)) {
+        if (v == null) continue;
+        if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') parts.push(`${k}:${v}`);
+      }
+      return parts.join(' ').toLowerCase();
+    }
+
+    /** 行的时间键：updatedAt/lastSeenAt 取第一个有限值，否则 0（缺时间排最后）。 */
+    function rowTime(row) {
+      if (!row || typeof row !== 'object') return 0;
+      for (const k of ['updatedAt', 'lastSeenAt']) {
+        if (Number.isFinite(row[k])) return row[k];
+      }
+      return 0;
+    }
+
+    /** 行的名称键：第一个在案的名称字段（model/runId/id/assetId/kind），否则 ''。 */
+    function rowName(row) {
+      if (!row || typeof row !== 'object') return '';
+      for (const k of ['model', 'runId', 'id', 'assetId', 'kind']) {
+        if (typeof row[k] === 'string' && row[k]) return row[k];
+      }
+      return '';
+    }
+
+    /**
+     * 列表工具纯函数：筛选（单值/全部）→ 搜索（大小写不敏感子串）→ 排序
+     * （timeDesc/timeAsc/name）→ 分页（页码夹到合法区间）。返回 visible/pageCount/total。
+     */
+    function applyListTools(rows, tools) {
+      let out = Array.isArray(rows) ? rows.slice() : [];
+      const total = out.length;
+      const f = tools && tools.filter;
+      if (f && f.field && f.value) out = out.filter((r) => r && r[f.field] === f.value);
+      const q = tools && tools.query ? String(tools.query).trim().toLowerCase() : '';
+      if (q) out = out.filter((r) => rowHaystack(r).includes(q));
+      const sort = tools && tools.sort;
+      if (sort === 'timeDesc') out.sort((a, b) => rowTime(b) - rowTime(a));
+      else if (sort === 'timeAsc') out.sort((a, b) => rowTime(a) - rowTime(b));
+      else if (sort === 'name') out.sort((a, b) => rowName(a).localeCompare(rowName(b)));
+      const pageCount = Math.max(1, Math.ceil(out.length / LIST_PAGE_SIZE));
+      const page = Math.min(Math.max(1, (tools && tools.page) || 1), pageCount);
+      const visible = out.slice((page - 1) * LIST_PAGE_SIZE, page * LIST_PAGE_SIZE);
+      return { visible, pageCount, page, total };
+    }
+
+    /**
+     * 列表工具条 UI：搜索框 + 排序 + 筛选 + 分页（pageCount>1 才出分页）。
+     * 全部控件带 data-media-list-* 锚点（只增不改）；受控组件，状态在面板侧。
+     */
+    function ListToolbar(props) {
+      const t = props && props.t;
+      const parts = [];
+      if (props.onQuery) {
+        parts.push(h('input', {
+          type: 'search', style: { ...PS.btn, flex: 1, minWidth: 90, cursor: 'text', textAlign: 'left' },
+          value: props.query || '', placeholder: tk(t, 'searchPlaceholder'),
+          onChange: (e) => props.onQuery(e.target.value), 'data-media-list-search': true,
+        }));
+      }
+      if (props.onSort) {
+        parts.push(h('select', {
+          style: { ...PS.btn, cursor: 'pointer' }, value: props.sort || '',
+          onChange: (e) => props.onSort(e.target.value), 'data-media-list-sort': true,
+        },
+          h('option', { value: '' }, tk(t, 'sortLabel')),
+          h('option', { value: 'timeDesc' }, tk(t, 'sortTimeDesc')),
+          h('option', { value: 'timeAsc' }, tk(t, 'sortTimeAsc')),
+          h('option', { value: 'name' }, tk(t, 'sortName'))));
+      }
+      if (props.onFilter && Array.isArray(props.filterOptions) && props.filterOptions.length) {
+        parts.push(h('select', {
+          style: { ...PS.btn, cursor: 'pointer' }, value: (props.filter && props.filter.value) || '',
+          onChange: (e) => props.onFilter(e.target.value), 'data-media-list-filter': true,
+        },
+          h('option', { value: '' }, tk(t, 'filterAll')),
+          props.filterOptions.map((v) => h('option', { key: v, value: v }, String(v)))));
+      }
+      if (parts.length) {
+        return h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }, 'data-media-list-toolbar': true }, parts);
+      }
+      return null;
+    }
+
+    /** 分页条 UI：pageCount>1 才渲染；prev/next 夹边界，pageLabel 带 {a}/{b}。 */
+    function ListPager(props) {
+      const t = props && props.t;
+      if (!props || !props.pageCount || props.pageCount <= 1) return null;
+      const go = (p) => { if (typeof props.onPage === 'function') props.onPage(p); };
+      return h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'center' }, 'data-media-list-pager': true },
+        h('button', { type: 'button', style: { ...PS.btn, opacity: props.page <= 1 ? 0.5 : 1 }, disabled: props.page <= 1, onClick: () => go(props.page - 1), 'data-media-list-prev': true }, tk(t, 'prevPage')),
+        h('span', { style: PS.meta }, tk(t, 'pageLabel').replace('{a}', String(props.page)).replace('{b}', String(props.pageCount))),
+        h('button', { type: 'button', style: { ...PS.btn, opacity: props.page >= props.pageCount ? 0.5 : 1 }, disabled: props.page >= props.pageCount, onClick: () => go(props.page + 1), 'data-media-list-next': true }, tk(t, 'nextPage')));
     }
 
     /** 刷新按钮：只调注入的 refresh 回调（apply 世界收口），不自拼 RPC。 */
@@ -463,6 +815,13 @@ window.__ModuleLoader__.load({
       const jobs = payload && Array.isArray(payload.jobs) ? payload.jobs : null;
       const cancelJob = props && typeof props.cancelJob === 'function' ? props.cancelJob : null;
       const [cancelState, setCancelState] = useState({});
+      // 批次 A（2026-12-08）：列表工具状态（搜索/排序/筛选/分页——纯客户端视图变换）。
+      const [query, setQuery] = useState('');
+      const [sort, setSort] = useState('');
+      const [filterVal, setFilterVal] = useState('');
+      const [page, setPage] = useState(1);
+      const filterOptions = jobs ? [...new Set(jobs.map((j) => j && j.kind).filter(Boolean))] : [];
+      const tool = applyListTools(jobs, { query, sort, filter: filterVal ? { field: 'kind', value: filterVal } : null, page });
       const doCancel = (runId) => {
         if (!cancelJob) return;
         setCancelState((s) => ({ ...s, [runId]: { busy: true } }));
@@ -474,6 +833,25 @@ window.__ModuleLoader__.load({
           })
           .catch((e) => setCancelState((s) => ({ ...s, [runId]: { busy: false, ok: false, text: `${tk(t, 'cancelFailed')}: ${e && e.message ? e.message : String(e)}` } })));
       };
+      // 批次 D（2026-12-08）：state 视觉区分——成功绿/失败红/取消黄（宿主主题 token，
+      // 无字面颜色）；运行中/排队中保持主色。枚举值本身不翻译（词表之家纪律）。
+      const STATE_COLORS = {
+        succeeded: 'var(--dsw-alias-state-success-primary)',
+        failed: 'var(--dsw-alias-state-error-primary)',
+        cancelled: 'var(--dsw-alias-state-warn-primary)',
+      };
+      // 批次 D（2026-12-08）：run.failure 上屏（code/stage/message 如实呈现，
+      // 不造词不猜测；缺席不渲染——失败原因只在 Host 落了 failure 时才有）。
+      const failureText = (job) => {
+        const f = job && job.failure;
+        if (!f || typeof f !== 'object') return null;
+        const parts = [];
+        if (f.code) parts.push(String(f.code));
+        if (f.stage) parts.push(String(f.stage));
+        const msg = f.message ?? f.detailRedacted ?? null;
+        if (msg) parts.push(String(msg));
+        return parts.length ? parts.join(' · ') : null;
+      };
       return h('div', { style: PS.root, 'data-media-panel': 'queue' },
         h('div', { style: PS.head },
           h('span', { style: PS.title }, tk(t, 'queueTitle')),
@@ -482,21 +860,38 @@ window.__ModuleLoader__.load({
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : jobs.length === 0
             ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
-            : jobs.map((job, i) => {
-              const cs = job && job.runId ? cancelState[job.runId] : null;
-              const cancellable = !!(cancelJob && job && !TERMINAL_STATES.has(job.state));
-              return h('div', { key: (job && job.runId) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-                recordRow(['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt'], job, t),
-                cancellable
-                  ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
-                    h('button', {
-                      type: 'button', style: { ...PS.btn, opacity: cs && cs.busy ? 0.6 : 1 },
-                      disabled: !!(cs && cs.busy),
-                      onClick: () => doCancel(job.runId), 'data-media-cancel': job.runId,
-                    }, cs && cs.busy ? tk(t, 'cancelBusy') : tk(t, 'cancelJob')),
-                    cs && cs.text ? h('span', { style: PS.meta }, cs.text) : null)
-                  : null);
-            }),
+            : h('div', { style: PS.section },
+              h(ListToolbar, {
+                t, query, onQuery: setQuery, sort, onSort: setSort,
+                filter: filterVal ? { field: 'kind', value: filterVal } : null,
+                onFilter: setFilterVal, filterOptions, page, onPage: setPage,
+              }),
+              tool.visible.length === 0
+                ? h('div', { style: PS.empty, 'data-media-list-empty': true }, tk(t, 'noSearchHit'))
+                : tool.visible.map((job, i) => {
+                  const cs = job && job.runId ? cancelState[job.runId] : null;
+                  const cancellable = !!(cancelJob && job && !TERMINAL_STATES.has(job.state));
+                  const ft = failureText(job);
+                  return h('div', { key: (job && job.runId) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                    recordRow(['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt'], job, t, (f, v) => {
+                      if (f === 'state') {
+                        const color = STATE_COLORS[v];
+                        return color ? h('span', { style: { color }, 'data-media-job-state': v }) : present(v, t);
+                      }
+                      return fmtField(f, v, t);
+                    }),
+                    ft ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-state-error-primary)' }, 'data-media-job-failure': (job && job.runId) || '' }, `${tk(t, 'fldFailure')}: ${ft}`) : null,
+                    cancellable
+                      ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                        h('button', {
+                          type: 'button', style: { ...PS.btn, opacity: cs && cs.busy ? 0.6 : 1 },
+                          disabled: !!(cs && cs.busy),
+                          onClick: () => doCancel(job.runId), 'data-media-cancel': job.runId,
+                        }, cs && cs.busy ? tk(t, 'cancelBusy') : tk(t, 'cancelJob')),
+                        cs && cs.text ? h('span', { style: PS.meta }, cs.text) : null)
+                      : null);
+                }),
+              h(ListPager, { t, page: tool.page, pageCount: tool.pageCount, onPage: setPage })),
         messageLine(payload && payload.truncated, t, (v) => tk(t, 'truncated')));
     }
 
@@ -509,13 +904,19 @@ function assetPreview(item, t) {
       if (!url) return null;
       const mediaStyle = { maxWidth: '100%', maxHeight: 220, borderRadius: 6, border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-layer-1)' };
       if (mime.indexOf('image/') === 0) {
-        return h('img', { src: url, alt: tk(t, 'previewLabel'), loading: 'lazy', style: mediaStyle, 'data-media-asset-preview': 'image' });
+        // 批次 G1：objectFit contain——maxWidth/maxHeight 夹取后盒比例与内容不符时
+        // 默认 fill 会拉伸变形（用户截图实证 video 拉伸；img 同险同防）。
+        return h('img', { src: url, alt: tk(t, 'previewLabel'), loading: 'lazy', style: { ...mediaStyle, objectFit: 'contain' }, 'data-media-asset-preview': 'image' });
       }
       if (mime.indexOf('audio/') === 0) {
         return h('audio', { src: url, controls: true, preload: 'metadata', style: { width: '100%' }, 'data-media-asset-preview': 'audio' });
       }
       if (mime.indexOf('video/') === 0) {
-        return h('video', { src: url, controls: true, preload: 'metadata', style: mediaStyle, 'data-media-asset-preview': 'video' });
+        // 批次 G1（用户截图实证拉伸变形）：根因＝<video> 默认 object-fit:fill，
+        // mediaStyle 只有 max 约束——盒比例与内容比例不符时内容被拉伸。
+        // 修：width 100% + height auto（比例由内在尺寸驱动）+ objectFit contain
+        // 兜底（极端夹取时 letterbox 黑边，不变形）。
+        return h('video', { src: url, controls: true, preload: 'metadata', style: { ...mediaStyle, width: '100%', height: 'auto', objectFit: 'contain' }, 'data-media-asset-preview': 'video' });
       }
       return h('span', { style: PS.meta }, tk(t, 'noPreview'));
     }
@@ -529,6 +930,11 @@ function assetPreview(item, t) {
       const payload = props && props.data;
       const summaries = (props && props.summaries) || null;
       const ids = payload && Array.isArray(payload.assetIds) ? payload.assetIds : null;
+      // 批次 A（2026-12-08）：列表工具状态（搜索/排序/筛选/分页——纯客户端视图变换）。
+      const [query, setQuery] = useState('');
+      const [sort, setSort] = useState('');
+      const [filterVal, setFilterVal] = useState('');
+      const [page, setPage] = useState(1);
       return h('div', { style: PS.root, 'data-media-panel': 'assets' },
         h('div', { style: PS.head },
           h('span', { style: PS.title }, tk(t, 'assetsTitle')),
@@ -539,44 +945,89 @@ function assetPreview(item, t) {
             ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
             : (function () {
               // 功能 A（2026-12-07）：优先用 list 附带的 items（含 mime/kind/objectUrl），
-              // 无 items（旧契约/判据环境）退回 assetIds + summaries。每条渲染：
-              // assetId 文本 + 按 mime 选 <img>/<audio>/<video> 预览/播放 + 下载链接。
+              // 无 items（旧契约/判据环境）退回 assetIds + summaries。
+              // 批次 A（2026-12-08）：标题改 friendlyTitle（kind·尺寸·格式·时长），
+              // assetId 降级为短哈希芯片 + 复制按钮（完整值在 title 提示与复制里）。
               const items = payload && Array.isArray(payload.items) ? payload.items : null;
               const entries = items
                 ? items.map((it) => ({ id: it.assetId, item: it }))
                 : ids.map((id) => ({ id, item: null }));
-              return entries.map(({ id, item }) => {
-                const has = summaries && Object.prototype.hasOwnProperty.call(summaries, id);
-                const summary = has ? summaries[id] : undefined;
-                const url = item && item.objectUrl ? item.objectUrl : null;
-                const mime = (item && item.mime) || '';
-                const isPlayable = mime.indexOf('audio/') === 0 || mime.indexOf('video/') === 0;
-                return h('div', { key: id, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-                  h('div', { style: PS.cell },
-                    h('span', { style: PS.val, 'data-media-asset': id }, String(id))),
-                  url ? assetPreview(item, t) : null,
-                  h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
-                    url ? h('a', { href: url, download: id, style: PS.btn, 'data-media-asset-download': id }, tk(t, 'downloadLabel')) : null,
-                    url && isPlayable ? h('span', { style: PS.meta }, tk(t, 'playbackNote')) : null,
-                    has ? null : h('span', { style: PS.meta }, tk(t, 'summaryPending'))),
-                  has
-                    ? recordRow(['mime', 'bytes', 'width', 'height', 'durationMs', 'sha256', 'truth', 'compliance'], summary, t, (f, v) => {
-                      if (f === 'compliance') return complianceCell(v, t);
-                      return present(v, t);
-                    })
-                    : null);
-              });
+              // 扁平视图行（列表工具在扁平字段上搜索/排序/筛选；item 字段摊平）。
+              const viewRows = entries.map(({ id, item }) => ({ assetId: id, ...(item || {}) }));
+              const filterOptions = [...new Set(viewRows.map((r) => r.kind).filter(Boolean))];
+              const tool = applyListTools(viewRows, { query, sort, filter: filterVal ? { field: 'kind', value: filterVal } : null, page });
+              const entryOf = new Map(entries.map((e) => [e.id, e]));
+              return h('div', { style: PS.section },
+                h(ListToolbar, {
+                  t, query, onQuery: setQuery, sort, onSort: setSort,
+                  filter: filterVal ? { field: 'kind', value: filterVal } : null,
+                  onFilter: setFilterVal, filterOptions, page, onPage: setPage,
+                }),
+                tool.visible.length === 0
+                  ? h('div', { style: PS.empty, 'data-media-list-empty': true }, tk(t, 'noSearchHit'))
+                  : tool.visible.map((vr) => {
+                    const id = vr.assetId;
+                    const entry = entryOf.get(id) || { id, item: null };
+                    const item = entry.item;
+                    const has = summaries && Object.prototype.hasOwnProperty.call(summaries, id);
+                    const summary = has ? summaries[id] : undefined;
+                    const url = item && item.objectUrl ? item.objectUrl : null;
+                    const mime = (item && item.mime) || '';
+                    const isPlayable = mime.indexOf('audio/') === 0 || mime.indexOf('video/') === 0;
+                    // 友好标题的数据源：items 字段优先，summary 兜底（都不猜）。
+                    const titleRec = {
+                      kind: (item && item.kind) || null,
+                      width: Number.isFinite(vr.width) ? vr.width : (summary ? summary.width : undefined),
+                      height: Number.isFinite(vr.height) ? vr.height : (summary ? summary.height : undefined),
+                      mime: mime || (summary ? summary.mime : ''),
+                      durationMs: Number.isFinite(vr.durationMs) ? vr.durationMs : (summary ? summary.durationMs : undefined),
+                    };
+                    return h('div', { key: id, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                      h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                        h('span', { style: { fontSize: 13, fontWeight: 600 }, 'data-media-asset-title': id }, friendlyTitle(titleRec, t)),
+                        h('span', {
+                          style: { ...PS.meta, border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 4, padding: '0 4px', cursor: 'copy' },
+                          title: String(id), 'data-media-asset': id, 'data-media-asset-copy': id,
+                          onClick: () => { copyText(id); },
+                        }, shortHash(id)),
+                        // 批次 G2：产出时间（createdAt 优先/updatedAt 兜底/都无显"时间未观测"）
+                        h('span', { style: PS.meta, 'data-media-asset-time': id }, assetTimeText(vr, t))),
+                      url ? assetPreview(item, t) : null,
+                      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                        url ? h('a', { href: url, download: id, style: PS.btn, 'data-media-asset-download': id }, tk(t, 'downloadLabel')) : null,
+                        url && isPlayable ? h('span', { style: PS.meta }, tk(t, 'playbackNote')) : null,
+                        has ? null : h('span', { style: PS.meta }, tk(t, 'summaryPending'))),
+                      has
+                        ? recordRow(['mime', 'bytes', 'width', 'height', 'durationMs', 'sha256', 'truth', 'compliance'], summary, t, (f, v) => {
+                          if (f === 'compliance') return complianceCell(v, t);
+                          if (f === 'truth') return truthCell(v, t);
+                          return fmtField(f, v, t);
+                        })
+                        : null);
+                  }),
+                h(ListPager, { t, page: tool.page, pageCount: tool.pageCount, onPage: setPage }));
             })(),
         messageLine(payload && payload.total, t, (v) => tk(t, 'totalLabel').replace('{n}', String(v))));
+    }
+
+    /** truth 呈现（批次 A）：布尔走 yes/no 词表，degradation 原值，缺失走未知。 */
+    function truthCell(v, t) {
+      if (isMissing(v)) return unknownLabel(t);
+      if (typeof v !== 'object') return present(v, t);
+      return h('span', null,
+        h('span', { style: PS.cell, 'data-media-record-field': 'stub' }, h('span', { style: PS.key }, `${fieldLabel('stub', t)}:`), h('span', { style: PS.val }, presentBool(v.stub, t))),
+        h('span', { style: PS.cell, 'data-media-record-field': 'placeholder' }, h('span', { style: PS.key }, `${fieldLabel('placeholder', t)}:`), h('span', { style: PS.val }, presentBool(v.placeholder, t))),
+        h('span', { style: PS.cell, 'data-media-record-field': 'kindStub' }, h('span', { style: PS.key }, `${fieldLabel('kindStub', t)}:`), h('span', { style: PS.val }, presentBool(v.kindStub, t))),
+        h('span', { style: PS.cell, 'data-media-record-field': 'degradation' }, h('span', { style: PS.key }, `${fieldLabel('degradation', t)}:`), h('span', { style: PS.val }, present(v.degradation, t))));
     }
 
     function complianceCell(v, t) {
       if (isMissing(v)) return unknownLabel(t);
       if (typeof v !== 'object') return present(v, t);
       return h('span', null,
-        h('span', { style: PS.cell }, h('span', { style: PS.key }, 'aiLabel:'), h('span', { style: PS.val }, present(v.aiLabel, t))),
-        h('span', { style: PS.cell }, h('span', { style: PS.key }, 'watermark:'), h('span', { style: PS.val }, present(v.watermark, t))),
-        h('span', { style: PS.cell }, h('span', { style: PS.key }, 'visibility:'), h('span', { style: PS.val }, present(v.visibility, t))));
+        h('span', { style: PS.cell, 'data-media-record-field': 'aiLabel' }, h('span', { style: PS.key }, `${fieldLabel('aiLabel', t)}:`), h('span', { style: PS.val }, presentBool(v.aiLabel, t))),
+        h('span', { style: PS.cell, 'data-media-record-field': 'watermark' }, h('span', { style: PS.key }, `${fieldLabel('watermark', t)}:`), h('span', { style: PS.val }, presentBool(v.watermark, t))),
+        h('span', { style: PS.cell, 'data-media-record-field': 'visibility' }, h('span', { style: PS.key }, `${fieldLabel('visibility', t)}:`), h('span', { style: PS.val }, present(v.visibility, t))));
     }
 
     // ── Services 页签（media_service{action:"list"}，:389-395）──────────────
@@ -623,6 +1074,12 @@ function assetPreview(item, t) {
           })
           .catch((e) => setLifecycleState((s) => ({ ...s, [id]: { busy: false, ok: false, text: `${tk(t, 'svcActionFailed')}: ${e && e.message ? e.message : String(e)}` } })));
       };
+      // 批次 A（2026-12-08）：列表工具状态（搜索/筛选 provider/分页）。
+      const [query, setQuery] = useState('');
+      const [filterVal, setFilterVal] = useState('');
+      const [page, setPage] = useState(1);
+      const svcFilterOptions = services ? [...new Set(services.map((s) => s && s.provider).filter(Boolean))] : [];
+      const svcTool = applyListTools(services, { query, filter: filterVal ? { field: 'provider', value: filterVal } : null, page });
       return h('div', { style: PS.root, 'data-media-panel': 'services' },
         h('div', { style: PS.head },
           h('span', { style: PS.title }, tk(t, 'servicesTitle')),
@@ -631,7 +1088,15 @@ function assetPreview(item, t) {
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : services.length === 0
             ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
-            : services.map((svc, i) => {
+            : h('div', { style: PS.section },
+              h(ListToolbar, {
+                t, query, onQuery: setQuery,
+                filter: filterVal ? { field: 'provider', value: filterVal } : null,
+                onFilter: setFilterVal, filterOptions: svcFilterOptions, page, onPage: setPage,
+              }),
+              svcTool.visible.length === 0
+                ? h('div', { style: PS.empty, 'data-media-list-empty': true }, tk(t, 'noSearchHit'))
+                : svcTool.visible.map((svc, i) => {
               const id = (svc && svc.id) || null;
               const ps = id ? probeState[id] : null;
               const ls = id ? lifecycleState[id] : null;
@@ -670,7 +1135,8 @@ function assetPreview(item, t) {
                       ? h('span', { style: { fontSize: 11, color: ls.ok ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-status-error, #e55)' }, 'data-media-svc-lifecycle-result': id }, ls.text)
                       : null)
                   : null);
-            }));
+                }),
+              h(ListPager, { t, page: svcTool.page, pageCount: svcTool.pageCount, onPage: setPage })));
     }
 
     // ── Models 页签（media_service{action:"models"}，:404-408）──────────────
@@ -680,6 +1146,11 @@ function assetPreview(item, t) {
       const t = props && props.t;
       const payload = props && props.data;
       const models = payload && Array.isArray(payload.models) ? payload.models : null;
+      // 批次 A（2026-12-08）：列表工具状态（搜索/按名称排序/分页）。
+      const [query, setQuery] = useState('');
+      const [sort, setSort] = useState('');
+      const [page, setPage] = useState(1);
+      const modelTool = applyListTools(models, { query, sort, page });
       return h('div', { style: PS.root, 'data-media-panel': 'models' },
         h('div', { style: PS.head },
           h('span', { style: PS.title }, tk(t, 'modelsTitle')),
@@ -688,11 +1159,16 @@ function assetPreview(item, t) {
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : models.length === 0
             ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
-            : models.map((m, i) => h('div', { key: (m && m.model) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-              recordRow(['model', 'sha256', 'present', 'bytes', 'lastSeenAt'], m, t, (f, v) => {
-                if (f === 'present') return presentBool(v, t);
-                return present(v, t);
-              }))),
+            : h('div', { style: PS.section },
+              h(ListToolbar, { t, query, onQuery: setQuery, sort, onSort: setSort, page, onPage: setPage }),
+              modelTool.visible.length === 0
+                ? h('div', { style: PS.empty, 'data-media-list-empty': true }, tk(t, 'noSearchHit'))
+                : modelTool.visible.map((m, i) => h('div', { key: (m && m.model) || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                  recordRow(['model', 'sha256', 'present', 'bytes', 'lastSeenAt'], m, t, (f, v) => {
+                    if (f === 'present') return presentBool(v, t);
+                    return fmtField(f, v, t);
+                  }))),
+              h(ListPager, { t, page: modelTool.page, pageCount: modelTool.pageCount, onPage: setPage })),
         messageLine(payload && payload.cached, t, (v) => tk(t, 'cachedLabel').replace('{v}', String(v))),
         messageLine(payload && payload.note, t));
     }
@@ -707,15 +1183,130 @@ function assetPreview(item, t) {
     // 只在能力查询句柄缺席/失败时作兜底候选（MediaKind 契约词表），且面板会
     // 如实标注"能力未接通"——注册表可达时它是唯一真值源，GUI 保存 provider 即时生效。
     const CREATE_KINDS_FALLBACK = ['image', 'music', 'video', 'voice', 'train'];
-    const CREATE_QUALITIES = ['draft', 'standard', 'high'];
-    // 构图宽高比 8 档（镜像 src/tools/schema.mjs ASPECTS，逐字对齐；客户端零依赖
-    // 不能 import 宿主 ESM，故此处持一份并注释钉死同源——schema 改这里必须跟改）。
-    const CREATE_ASPECTS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
+    // 批次 C（2026-12-08）：CREATE_QUALITIES/CREATE_ASPECTS 已删——quality/aspect
+    // 是无消费方的死控件（无任何 provider 读 render.quality / composition.aspect；
+    // 判据实证 2026-12-08），诚实移除优于留着装样子。shots 同理（compileShots
+    // 在 video-gen 存在但从未被调用）。真正接线（provider 消费 aspect/shots/quality）
+    // 是触及并行会话文件的更大工程，另立专项批次（台账已记）。
+    // 批次 B（2026-12-08）：ComfyUI 分辨率档位镜像（recipe.mjs 的 presets 键；
+    // 客户端零依赖不能 import 宿主 ESM，持一份并注释钉死同源——配方改这里必须跟改。
+    // 配方没有的档位会被 provider 响亮拒 BAD_SPEC"配方没有档位"，不静默）。
+    const CREATE_COMFY_PRESETS = ['512-fast', '1024-quality'];
+    // 分辨率参数键：这些键从通用 providerParams 网格**摘出**，进专用分辨率区块
+    // （用户点名的"最基础选择"不再埋没在通用网格里）。provider 未声明 ⇒ 不渲染。
+    const CREATE_RES_KEYS = new Set(['width', 'height', 'preset']);
+    // 批次 D（2026-12-08）：提交前预估的 kind 缺省节拍（镜像 tools/index.mjs
+    // estimateOf 的 kindDefault——同源注释钉死；cap.vramProfile.wallMs 在场优先）。
+    const ESTIMATE_KIND_DEFAULT_MS = { music: 60_000, video: 120_000, train: 600_000 };
+    const ESTIMATE_DEFAULT_WALL_MS = 15_000;
     // providerParams 数值白名单：declaredParams 只下发键名（无类型），UI 无法凭空知道
     // 某键是数值还是字符串。只对**确定是整数**的键渲染 number 输入并转 int（错配会被
     // normalizeSpec 的 num() 响亮拒，不静默）；其余键一律按字符串下发。'model' 不走这里
     // （已有专用模型下拉，避免重复入口）。
-    const CREATE_NUMERIC_PARAMS = new Set(['steps', 'seed', 'batch', 'batch_size', 'inference_steps', 'width', 'height', 'duration_s', 'frameRate', 'audioFrames', 'audioFrameRate']);
+    // 批次 F（2026-12-08）：fps/length 是确定整数键（video-gen provider.mjs 帧数换算
+    // numParam(pp.fps, 24)；length 直接进帧网格 n%17==5 / step 8）——补进 int 白名单。
+    const CREATE_NUMERIC_PARAMS = new Set(['steps', 'seed', 'batch', 'batch_size', 'inference_steps', 'width', 'height', 'duration_s', 'audioFrames', 'fps', 'length']);
+    // 批次 F：浮点参数表（**实锤 bug 修复**——原 parseInt 把 cfg 1.5 截成 1，或以
+    // 字符串下发被 provider finite() 判否静默回落默认）。这些键服务端按浮点消费：
+    // comfyui cfg/denoise（provider.mjs:327-344 pyfloat）、music guidance_scale/key_scale
+    // （music/provider.mjs:259/262）、video videoCfg/audioCfg/frameRate/audioFrameRate/
+    // loraStrength（video-gen recipe.mjs:162-163 浮点回填）、voice speed（>0 才进）。
+    // 走 Number() 保小数；非有限数不下发（不猜纪律不变）。与 int 表无交集（判据钉死）。
+    const CREATE_FLOAT_PARAMS = new Set(['cfg', 'denoise', 'guidance_scale', 'key_scale', 'videoCfg', 'audioCfg', 'frameRate', 'audioFrameRate', 'loraStrength', 'speed']);
+    // 批次 F1：providerParams 网格标签人性化（原标签＝裸英文键名，用户看不懂）。
+    // 覆盖全部 provider declaredParams 并集（判据 import 真服务端模块交叉核对 ⊇）；
+    // 查不到回落原键名（诚实，不装懂）。
+    const PPARAM_LABEL_KEYS = {
+      steps: 'ppSteps', cfg: 'ppCfg', sampler: 'ppSampler', scheduler: 'ppScheduler',
+      denoise: 'ppDenoise', seed: 'ppSeed', batch: 'ppBatch', filenamePrefix: 'ppFilenamePrefix',
+      recipeId: 'ppRecipeId', preset: 'ppPreset', engine: 'ppEngine',
+      length: 'ppLength', fps: 'ppFps', frameRate: 'ppFrameRate', negative: 'ppNegative',
+      audioFrames: 'ppAudioFrames', audioFrameRate: 'ppAudioFrameRate', loraStrength: 'ppLoraStrength',
+      vaeVideo: 'ppVaeVideo', videoCfg: 'ppVideoCfg', audioCfg: 'ppAudioCfg', sigmas: 'ppSigmas',
+      lyrics: 'ppLyrics', duration_s: 'ppDurationS', bpm: 'ppBpm',
+      inference_steps: 'ppInferenceSteps', thinking: 'ppThinking', guidance_scale: 'ppGuidanceScale',
+      key_scale: 'ppKeyScale', time_signature: 'ppTimeSignature', vocal_language: 'ppVocalLanguage',
+      batch_size: 'ppBatchSize', audio_format: 'ppAudioFormat',
+      reference_audio_path: 'ppReferenceAudioPath', src_audio_path: 'ppSrcAudioPath',
+      quality: 'ppQuality', size: 'ppSize', style: 'ppStyle',
+      voice: 'ppVoice', speed: 'ppSpeed', rawPrompt: 'ppRawPrompt', prompt: 'ppPrompt',
+      // 'model' 不进网格（已有专用模型下拉），但在册保标签表 ⊇ declaredParams 并集的机判完整。
+      model: 'fldModel',
+    };
+    /** 参数标签呈现：在册走 DICT，未在册回落原键名（同 fieldLabel 纪律）。 */
+    function ppLabel(k, t) {
+      const key = PPARAM_LABEL_KEYS[k];
+      if (!key) return String(k);
+      return typeof t === 'function' ? String(t(key)) : DICT.zh[key];
+    }
+    // 批次 F2：默认值表——**同源钉死**（镜像服务端真值，配方/默认改这里必须跟改；
+    // 判据 import 真 recipe 交叉核对 presets 键与默认分辨率）：
+    // · comfyui：recipe.mjs:543-546 presets + provider.mjs:321-323 缺省（512×512/steps 8/cfg 1.0）；
+    // · video：recipe.mjs:155/261/370 DEFAULT_RESOLUTION（h3 832×480 / ltx 512×512）、
+    //   recipe.mjs:274/340 采样缺省（h3 steps 4 / ltx steps 9）、fps 缺省 24（provider.mjs:284-285）；
+    // · music：music/provider.mjs:258-265 缺省（inference_steps 8 / guidance_scale 7.0 /
+    //   vocal_language 'en' / batch_size 1）；
+    // · cloud：cloud-provider.mjs:169-170 缺省（size '1024x576' / quality 'high'）。
+    // 预填值＝服务端默认值（显式化，不改变实际生效结果）；空着＝后端缺省语义不变。
+    // 批次 F 修订：键＝**模块家族名**非注册名——注册名用户可改（index.mjs:1034
+    // entry.name），改名后精确匹配失效 ⇒ 默认值/档位全部消失（用户截图实证）。
+    const CREATE_DEFAULTS = {
+      comfyui: { width: '512', height: '512', steps: '8', cfg: '1.0' },
+      video: { fps: '24' }, // 分辨率/步数随引擎（见 CREATE_VIDEO_ENGINE_DEFAULTS）
+      music: { inference_steps: '8', guidance_scale: '7.0', vocal_language: 'en', batch_size: '1' },
+      cloud: { size: '1024x576', quality: 'high' },
+    };
+    /** 注册名 → 模块家族（comfyui/video/music/cloud；认不出 ⇒ ''，诚实回落不装懂）。
+     *  家族匹配口径：comfyui/video 前缀（PROVIDER_NAME 即 'comfyui'/'video'，改名常带
+     *  后缀如 'comfyui-dgx'）；music/cloud 含子串（注册名 'dsh-media-provider-*'）。 */
+    function createProviderFamily(prov) {
+      if (!prov) return '';
+      const p = String(prov).toLowerCase();
+      if (p.startsWith('comfyui')) return 'comfyui';
+      if (p.startsWith('video')) return 'video';
+      if (p.includes('music')) return 'music';
+      if (p.includes('cloud')) return 'cloud';
+      return '';
+    }
+    // video 引擎默认（model 前缀映射；provider.mjs:44-45 模型名）。引擎不明（auto 多
+    // 候选）⇒ 不预填，占位符如实写两引擎缺省（videoResAutoHint）。
+    const CREATE_VIDEO_ENGINE_DEFAULTS = [
+      { prefix: 'minimax-h3', engine: 'h3', width: '832', height: '480', steps: '4', length: '39' },   // recipe.mjs:155/274 + defaultLength（2026-12-08 裁决修订）
+      { prefix: 'ltx', engine: 'ltx', width: '512', height: '512', steps: '9', length: '49' },          // recipe.mjs:261/340 + defaultLength（t2v 档）
+    ];
+    // 配方级时长默认（同源镜像 recipe.mjs defaultLength，2026-12-08 修订决策②）：
+    // i2v 档 121 ≠ 引擎档 49 ⇒ 配方优先于引擎前缀。配方 id 改这里必须跟改。
+    const CREATE_VIDEO_RECIPE_LENGTH = {
+      'minimax.h3.fl2va.t2v': '39',
+      'ltx25.distilled.nvfp4.t2v': '49',
+      'ltx25.distilled.nvfp4.i2v': '121',
+    };
+    // 批次 F3：快捷档位词表——**只写 provider 真消费键**（未声明键 BAD_SPEC 硬拒，
+    // schema.mjs:173-183；死路径纪律：video preset 服务端形状错配 ⇒ 不提供档位）。
+    // 批次 F 修订（2026-12-08 用户批评"分辨率样本没经过大脑"）：旧词表是模型网格
+    // 产物（VRAM 校准尺寸），不对应任何用户意图。改为**比例语义档**——用户想的是
+    // "方图/横图/竖图/宽幅/竖屏"，不是像素猜谜。像素值＝1024 长边按比例缩放
+    // （t2i 常用比例带；全为 32 的倍数 ⇒ video 网格 grid.mjs:28 也合法）；
+    // comfyui 无分辨率网格约束，VRAM 峰值参考 recipe.mjs VRAM_CALIBER（1024² ≈7.9GiB
+    // shared 口径），更小档位只会更省。preset 档（512-fast/1024-quality）仍由下拉承载。
+    const CREATE_RES_CHIPS = [
+      { dict: 'chip1to1', width: '1024', height: '1024' },
+      { dict: 'chip4to3', width: '1024', height: '768' },
+      { dict: 'chip3to4', width: '768', height: '1024' },
+      { dict: 'chip16to9', width: '1024', height: '576' },
+      { dict: 'chip9to16', width: '576', height: '1024' },
+    ];
+    const CREATE_DUR_CHIPS_VIDEO = ['2', '4', '6', '8']; // 秒 → durationMs（composition 真消费）
+    const CREATE_FPS_CHIPS = ['16', '24', '30'];
+    const CREATE_MUSIC_DUR_CHIPS = ['30', '60', '120']; // 秒 → pp.duration_s
+    const CREATE_VOCAL_CHIPS = ['zh', 'en'];
+    const CHIP_STYLE = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 12, background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-secondary)', padding: '2px 10px', fontSize: 11, cursor: 'pointer' };
+    const CHIP_STYLE_ON = { ...CHIP_STYLE, color: 'var(--dsw-alias-state-accent-primary, #4a9eff)', borderColor: 'var(--dsw-alias-state-accent-primary, #4a9eff)' };
+    /** 默认值表查找：注册名 → 家族（改名/':direct'/':queue' 后缀都认）。 */
+    function createDefaultsFor(prov) {
+      const fam = createProviderFamily(prov);
+      return fam ? CREATE_DEFAULTS[fam] : null;
+    }
 
     function CreatePanel(props) {
       const t = props && props.t;
@@ -729,13 +1320,12 @@ function assetPreview(item, t) {
       const [prompt, setPrompt] = useState('');
       const [negative, setNegative] = useState('');
       const [variants, setVariants] = useState(1);
-      const [quality, setQuality] = useState('standard');
-      // P1-1（2026-12-08）：扩字段——构图（按 kind 条件显示）+ seed + providerParams 动态参数。
-      const [aspect, setAspect] = useState('');
+      // 批次 C（2026-12-08）：quality/aspect/shots 状态已删（死控件，见上方注释）。
+      // P1-1（2026-12-08）：扩字段——构图（durationMs 有消费方，保留）+ seed + providerParams。
       const [durationMs, setDurationMs] = useState('');
-      const [shots, setShots] = useState('');
       const [seed, setSeed] = useState('');
       const [pparams, setPparams] = useState({}); // providerParams 逃生舱（按 declaredParams 动态渲染）
+      const [showMorePp, setShowMorePp] = useState(false); // 无默认·不常用参数折叠（2026-12-08 用户要求）
       const [status, setStatus] = useState(null); // null | 'sending' | 'sent' | 'error'
       const [sentCreated, setSentCreated] = useState(false); // sent 是否落入新建的创作会话
       const [error, setError] = useState(null);
@@ -767,42 +1357,121 @@ function assetPreview(item, t) {
       const modelFeed = caps && Array.isArray(caps.models) ? caps.models : [];
       const modelOptions = [...new Set(modelFeed.map((m) => m && m.model).filter(Boolean))];
       // P1-1：providerParams 动态参数键（剔除 'model'——已有专用模型下拉，避免重复入口）。
-      const pparamKeys = effCap && Array.isArray(effCap.declaredParams)
+      // 批次 B（2026-12-08）：分辨率键（width/height/preset）也摘出通用网格——
+      // 进专用分辨率区块（用户点名的"最基础选择"不再埋没）。
+      const allParamKeys = effCap && Array.isArray(effCap.declaredParams)
         ? effCap.declaredParams.filter((k) => k !== 'model')
         : [];
+      // 2026-12-08 用户实证：prompt/negative 已有专用控件（主提示词框/负面提示框），
+      // 网格再暴露＝"两个提示词"重复入口 ⇒ 剔除。
+      const pparamKeys = allParamKeys.filter((k) => !CREATE_RES_KEYS.has(k) && k !== 'prompt' && k !== 'negative');
+      const resKeys = allParamKeys.filter((k) => CREATE_RES_KEYS.has(k));
+      // 批次 B：预设档位下拉只在 provider 声明 'preset' 且是 comfyui（镜像档位
+      // CREATE_COMFY_PRESETS 的唯一合法来源）时出现；其他 provider 声明 preset
+      // 也不猜档位词表（只出 width/height 显式输入）。
+      const resPresetSupported = resKeys.includes('preset') && effectiveProvider === 'comfyui';
+      // 批次 F2：video 引擎默认（model 前缀映射 minimax-h3→h3 / ltx→ltx；provider.mjs:44-45
+      // 模型名）。引擎不明（auto 多候选/未选 model）⇒ 不预填，占位符如实显两引擎缺省。
+      const videoEngineDefaults = kind === 'video'
+        ? (CREATE_VIDEO_ENGINE_DEFAULTS.find((e) => model && String(model).toLowerCase().startsWith(e.prefix)) || null)
+        : null;
+      // video 默认值直读服务端 capability（配方同源，含 seed 从图读；2026-12-08 用户要求：
+      // 不要留空，默认是多少就呈现多少）。解析序：recipeId > 引擎前缀 > 服务端回落引擎（h3，
+      // resolveRecipe 兜底）。服务端缺席（旧版本）⇒ undefined，回落下方镜像。
+      const vidCaps = capList.filter((c) => c && (c.kind === 'video' || (Array.isArray(c.kind) && c.kind.includes('video'))));
+      const videoDefaultsFor = (k) => {
+        const rid = typeof pparams.recipeId === 'string' ? pparams.recipeId.trim() : '';
+        if (rid) {
+          const hit = vidCaps.find((c) => c.recipeDefaults && c.recipeDefaults[rid] && c.recipeDefaults[rid][k] != null);
+          if (hit) return String(hit.recipeDefaults[rid][k]);
+        }
+        const eng = videoEngineDefaults && videoEngineDefaults.engine;
+        const cap = vidCaps.find((c) => c.engine === (eng || 'h3')) || vidCaps.find((c) => c.engine === 'h3') || vidCaps[0];
+        if (!cap || !cap.defaults || cap.defaults[k] == null) return undefined;
+        return String(cap.defaults[k]);
+      };
+      // 批次 F 修订（2026-12-08 用户截图实证）：默认值改**渲染期直读**，不用 useEffect
+      // 预填——浏览器 React 的 effect 在 paint 之后才跑，首屏渲染看到的是空框（Node
+      // 判据环境 setPparams 是 no-op 降级 client.js:52，把这个时序差完全掩盖了——
+      // 判据绿≠浏览器首屏对，如实承认）。渲染期直读无时序问题：
+      // pparams[k] 空 ⇒ 显示默认值；用户改动优先；用户清空（''）⇒ 显空＝后端缺省
+      // （提交侧 buildProviderParams 空值不下发 ⇒ 服务端缺省＝所显默认，所见即所得）。
+      const ppDefault = (k) => {
+        if (effectiveProvider === 'comfyui' && kind === 'image' && k === 'preset') return CREATE_COMFY_PRESETS[0];
+        // video 默认值直读服务端 capability（配方同源，含 seed 从图读）：解析序
+        // recipeId > 引擎前缀 > 服务端回落引擎（h3，resolveRecipe 的兜底）。服务端缺席（旧）才回落镜像。
+        if (createProviderFamily(effectiveProvider) === 'video') {
+          const v = videoDefaultsFor(k);
+          if (v != null) return v;
+        }
+        if (k === 'length') {
+          const rid = typeof pparams.recipeId === 'string' ? pparams.recipeId.trim() : '';
+          if (rid && CREATE_VIDEO_RECIPE_LENGTH[rid] != null) return CREATE_VIDEO_RECIPE_LENGTH[rid];
+          if (videoEngineDefaults && videoEngineDefaults.length != null) return videoEngineDefaults.length;
+          return undefined; // 引擎/配方都不明 ⇒ 不预填（与 steps/宽高同纪律）
+        }
+        if (videoEngineDefaults && (k === 'width' || k === 'height' || k === 'steps')) return videoEngineDefaults[k];
+        const d = createDefaultsFor(effectiveProvider);
+        return d && d[k] != null ? String(d[k]) : undefined;
+      };
+      // 2026-12-08 用户要求：空着没默认又不常用的折叠进"更多参数"；选择项（引擎/配方 ID/
+      // preset）虽无默认值但是必需入口 ⇒ 常显。
+      const PP_ALWAYS_KEYS = new Set(['engine', 'recipeId', 'preset']);
+      const ppPrimaryKeys = pparamKeys.filter((k) => PP_ALWAYS_KEYS.has(k) || ppDefault(k) != null);
+      const ppMoreKeys = pparamKeys.filter((k) => !ppPrimaryKeys.includes(k));
+      // 生效档位（comfyui 图像默认 512-fast）：档位在场时宽高显"跟随预设档位"，
+      // 不显可能矛盾的默认像素（档位真消费宽高——recipe.mjs presets）。
+      const effResPreset = resPresetSupported ? (pparams.preset ?? ppDefault('preset') ?? '') : '';
 
       const fieldStyle = { display: 'flex', flexDirection: 'column', gap: 4 };
       const labelStyle = { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' };
-      const inputStyle = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', padding: '4px 8px', fontSize: 12, width: '100%', boxSizing: 'border-box' };
+      const inputStyle = FORM_INPUT_STYLE;   // 批次 E：去重
       const selectStyle = { ...inputStyle, cursor: 'pointer' };
       const textareaStyle = { ...inputStyle, minHeight: 60, resize: 'vertical', fontFamily: 'inherit' };
+      // pp 旋钮单字段渲染（常显/折叠两组共用；2026-12-08 折叠改造从内联 map 抽出）。
+      const ppField = (k) => h('div', { key: k, style: fieldStyle },
+        h('label', { style: labelStyle }, ppLabel(k, t)),
+        h('input', {
+          type: CREATE_NUMERIC_PARAMS.has(k) || CREATE_FLOAT_PARAMS.has(k) ? 'number' : 'text',
+          // 批次 F 修订：value 渲染期直读默认（ppDefault），不再依赖 effect 预填
+          style: inputStyle, value: pparams[k] ?? ppDefault(k) ?? '',
+          // 占位符＝用户清空后的回落语义（"默认 8"比裸空框诚实）
+          placeholder: ppDefault(k) != null ? tk(t, 'defaultPlaceholder').replace('{v}', String(ppDefault(k))) : '',
+          onChange: (e) => setPparams((prev) => ({ ...prev, [k]: e.target.value })),
+          'data-media-create-pparam': k,
+        }),
+        // 批次 E：路径类参数注明"需填路径"
+        String(k).includes('path') ? h('span', { style: PS.meta }, tk(t, 'createPathHint')) : null);
 
-      // P1-1（2026-12-08）：构图块——只放当前 kind 真正有意义的键（video 才出
-      // aspect/durationMs/shots；其余 kind 的构图键无消费方，塞了也是空跑）。
-      // 值域与 normalizeSpec 对齐（durationMs 0..600000 整数、shots 1..64 整数、aspect 8 档枚举）。
+      // P1-1（2026-12-08）：构图块——只放当前 kind 真正有意义的键。
+      // 批次 C（2026-12-08）：aspect/shots 已移除（无消费方的死控件）；durationMs
+      // 保留（video-gen 真消费：provider.mjs 缺省时长未定档 ⇒ 必须显式给）。
+      // 值域与 normalizeSpec 对齐（durationMs 0..600000 整数）。
       const buildComposition = () => {
         if (kind !== 'video') return null;
         const c = {};
-        if (CREATE_ASPECTS.includes(aspect)) c.aspect = aspect;
         const d = parseInt(durationMs, 10);
         if (Number.isInteger(d) && d >= 0 && d <= 600000) c.durationMs = d;
-        const s = parseInt(shots, 10);
-        if (Number.isInteger(s) && s >= 1 && s <= 64) c.shots = s;
         return Object.keys(c).length ? c : null;
       };
 
-      // providerParams：模型下拉的 model + 动态参数（数值白名单转 int，其余按字符串；
-      // 空值一律不下发）。未声明的键到不了这里（UI 只渲染 declaredParams），但即便误填
-      // 也会被 normalizeSpec 响亮拒——不静默。
+      // providerParams：模型下拉的 model + 动态参数 + 分辨率键（数值白名单转 int，
+      // 其余按字符串；空值一律不下发）。未声明的键到不了这里（UI 只渲染 declaredParams），
+      // 但即便误填也会被 normalizeSpec 响亮拒——不静默。
       const buildProviderParams = () => {
         const pp = {};
         if (modelSupported && model) pp.model = model;
-        for (const k of pparamKeys) {
+        for (const k of allParamKeys) {
           const raw = pparams[k];
           if (raw === undefined || raw === null || String(raw).trim() === '') continue;
           if (CREATE_NUMERIC_PARAMS.has(k)) {
             const n = parseInt(raw, 10);
             if (Number.isInteger(n)) pp[k] = n; // 非整数输入 ⇒ 不下发（不猜）
+          } else if (CREATE_FLOAT_PARAMS.has(k)) {
+            // 批次 F：浮点参数走 Number() 保小数（原 parseInt 截断 bug 修复；
+            // 非有限数不下发——不猜纪律不变）。
+            const f = Number(raw);
+            if (Number.isFinite(f)) pp[k] = f;
           } else {
             pp[k] = String(raw);
           }
@@ -821,7 +1490,7 @@ function assetPreview(item, t) {
         const render = {};
         const v = parseInt(variants, 10);
         if (v >= 1 && v <= 8) render.variants = v;
-        if (quality && quality !== 'standard') render.quality = quality;
+        // 批次 C（2026-12-08）：render.quality 不再下发（死控件：无 provider 消费）。
         // seed：重试保真的锁定字段（0 是合法值，空串才跳过）。
         const sd = parseInt(seed, 10);
         if (seed !== '' && Number.isInteger(sd) && sd >= 0) render.seed = sd;
@@ -830,6 +1499,19 @@ function assetPreview(item, t) {
         // 留空即可——工具线缺省时按内容哈希兜底（idemKeyOf）。
         return spec;
       };
+
+      // 批次 D（2026-12-08）：提交前预估（镜像 tools/index.mjs estimateOf 语义）——
+      // wallMs：cap.vramProfile.wallMs 在场优先，否则 kind 缺省节拍 × 变体数；
+      // peakMiB：cap.vramProfile.peakMiB，缺席 ⇒ null（面板显"未观测"，不猜数）。
+      const estimateInfo = (() => {
+        const prof = effCap && effCap.vramProfile && typeof effCap.vramProfile === 'object' ? effCap.vramProfile : null;
+        const wallBase = prof && Number.isFinite(prof.wallMs) && prof.wallMs > 0
+          ? prof.wallMs
+          : (Object.prototype.hasOwnProperty.call(ESTIMATE_KIND_DEFAULT_MS, kind) ? ESTIMATE_KIND_DEFAULT_MS[kind] : ESTIMATE_DEFAULT_WALL_MS);
+        const vn = Math.max(1, Math.min(8, parseInt(variants, 10) || 1));
+        const peak = prof && Number.isFinite(prof.peakMiB) && prof.peakMiB > 0 ? prof.peakMiB : null;
+        return { wallMs: wallBase * vn, peakMiB: peak };
+      })();
 
       // P1-1：provider 是 media_generate 的**顶层**参数（definitions.mjs:219），不是 spec 的键
       // （SPEC_KEYS 不含 provider，塞进 spec 会被 normalizeSpec 判 BAD_SPEC"未知字段"——
@@ -850,7 +1532,8 @@ function assetPreview(item, t) {
 
       const handleSubmit = () => {
         const trimmed = prompt.trim();
-        if (!trimmed) { setError('prompt 不能为空'); setStatus('error'); return; }
+        // 批次 E（2026-12-08）：i18n 泄漏修复——硬编码中文进 DICT（en/zh 对称）。
+        if (!trimmed) { setError(tk(t, 'createPromptEmpty')); setStatus('error'); return; }
         if (!send) { setError(tk(t, 'createNoSession')); setStatus('error'); return; }
         setStatus('sending');
         setError(null);
@@ -878,7 +1561,7 @@ function assetPreview(item, t) {
             style: selectStyle, value: kind, 'data-media-create-kind': true,
             // 换类型 ⇒ 清空 kind 专属构图值与 providerParams（declaredParams 随 kind/provider 变，
             // 旧值对新后端可能是未声明键 ⇒ 会被 BAD_SPEC 拒；清掉比留着撞墙干净）。
-            onChange: (e) => { setKind(e.target.value); setAspect(''); setDurationMs(''); setShots(''); setPparams({}); },
+            onChange: (e) => { setKind(e.target.value); setDurationMs(''); setPparams({}); },
           },
             kindOptions.map((k) => h('option', { key: k, value: k }, k)))),
         // Provider（按 kind 过滤；'' = 自动按 kind 选，不写死后端）
@@ -905,14 +1588,98 @@ function assetPreview(item, t) {
           ? h('div', { style: PS.section },
             h('div', { style: PS.sectionTitle }, tk(t, 'createParamsTitle')),
             h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 } },
-              pparamKeys.map((k) => h('div', { key: k, style: fieldStyle },
-                h('label', { style: labelStyle }, k),
-                h('input', {
-                  type: CREATE_NUMERIC_PARAMS.has(k) ? 'number' : 'text',
-                  style: inputStyle, value: pparams[k] ?? '',
-                  onChange: (e) => setPparams((prev) => ({ ...prev, [k]: e.target.value })),
-                  'data-media-create-pparam': k,
-                })))))
+              ppPrimaryKeys.map((k) => ppField(k)),
+              showMorePp ? ppMoreKeys.map((k) => ppField(k)) : null),
+            ppMoreKeys.length
+              ? h('div', { style: { marginTop: 6 } },
+                h('button', {
+                  type: 'button',
+                  style: { ...CHIP_STYLE, background: 'transparent' },
+                  onClick: () => setShowMorePp((v) => !v),
+                  'data-media-create-pparam-more': true,
+                }, (showMorePp ? '▾ 收起' : `▸ ${tk(t, 'ppMoreToggle')}（${ppMoreKeys.length}）`)))
+              : null)
+          : null,
+        // 批次 B（2026-12-08）：分辨率专用区块（用户点名的"最基础选择"）。
+        // 数据源＝生效 provider 的 declaredParams 里的 width/height/preset（不猜）：
+        // · preset 下拉只在 comfyui 声明 'preset' 时出现（档位词表镜像 recipe.mjs）；
+        // · width/height 显式输入优先于档位（provider 编译序 pp > render > preset）；
+        // · 生效后端一个分辨率键都没声明 ⇒ 如实说"未开放"，不装样子。
+        // 值仍走 providerParams 逃生舱（buildProviderParams 对账 allParamKeys）。
+        resKeys.length || (effectiveProvider && (kind === 'image' || kind === 'video'))
+          ? h('div', { style: PS.section, 'data-media-create-resolution': effectiveProvider || 'auto' },
+            h('div', { style: PS.sectionTitle }, tk(t, 'createResTitle')),
+            resKeys.length
+              ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 } },
+                resPresetSupported
+                  ? h('div', { style: fieldStyle },
+                    h('label', { style: labelStyle }, tk(t, 'createResPreset')),
+                    h('select', {
+                      // 批次 F 修订：comfyui 图像默认预选 512-fast（渲染期直读）
+                      style: selectStyle, value: pparams.preset ?? ppDefault('preset') ?? '',
+                      onChange: (e) => setPparams((prev) => ({ ...prev, preset: e.target.value })),
+                      'data-media-create-res-preset': true,
+                    },
+                      h('option', { value: '' }, tk(t, 'createResCustom')),
+                      CREATE_COMFY_PRESETS.map((p) => h('option', { key: p, value: p }, p))))
+                  : null,
+                resKeys.includes('width')
+                  ? h('div', { style: fieldStyle },
+                    h('label', { style: labelStyle }, tk(t, 'createWidth')),
+                    h('input', {
+                      // 批次 F 修订：value 渲染期直读默认；**档位选中时显"跟随预设档位"**
+                      // ——档位真消费宽高（recipe.mjs presets），显默认 512 会"所显≠所生效"。
+                      type: 'number', min: 1, style: inputStyle,
+                      value: effResPreset && resPresetSupported ? '' : (pparams.width ?? ppDefault('width') ?? ''),
+                      placeholder: effResPreset && resPresetSupported ? tk(t, 'resFollowPreset') : (ppDefault('width') != null ? String(ppDefault('width')) : '512'),
+                      onChange: (e) => setPparams((prev) => ({ ...prev, width: e.target.value })),
+                      'data-media-create-res-width': true,
+                    }))
+                  : null,
+                resKeys.includes('height')
+                  ? h('div', { style: fieldStyle },
+                    h('label', { style: labelStyle }, tk(t, 'createHeight')),
+                    h('input', {
+                      type: 'number', min: 1, style: inputStyle,
+                      value: effResPreset && resPresetSupported ? '' : (pparams.height ?? ppDefault('height') ?? ''),
+                      placeholder: effResPreset && resPresetSupported ? tk(t, 'resFollowPreset') : (ppDefault('height') != null ? String(ppDefault('height')) : '512'),
+                      onChange: (e) => setPparams((prev) => ({ ...prev, height: e.target.value })),
+                      'data-media-create-res-height': true,
+                    }))
+                  : null,
+                // 批次 F3：常用尺寸 chips——只写 provider 真消费键（pp.width/height；
+                // comfyui/video 声明；与 preset 档位并存，编译序 pp > preset 不冲突）。
+                // **video 不给 preset 档位**（服务端形状错配 provider.mjs:323-328，如实）。
+                // 批次 F 修订：chips 改比例语义档（dict 键），渲染读 c.dict 不读 c.label。
+                (kind === 'image' || kind === 'video') && resKeys.includes('width') && resKeys.includes('height')
+                  ? h('div', { style: { gridColumn: '1 / -1', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                    h('span', { style: PS.meta }, tk(t, 'resChipsLabel')),
+                    CREATE_RES_CHIPS.map((c) => h('button', {
+                      key: c.dict, type: 'button',
+                      style: String(pparams.width ?? '') === c.width && String(pparams.height ?? '') === c.height ? CHIP_STYLE_ON : CHIP_STYLE,
+                      'data-media-create-res-chip': c.dict,
+                      onClick: () => setPparams((prev) => ({ ...prev, width: c.width, height: c.height })),
+                    }, tk(t, c.dict))))
+                  : null,
+                // 批次 F5：video 宽高 step-32 提示（grid.mjs:28 分辨率网格）；
+                // 引擎不明的 video 如实显两引擎默认（不猜）。
+                kind === 'video' ? h('div', { style: { ...PS.meta, gridColumn: '1 / -1' } }, tk(t, 'resStep32Hint')) : null,
+                kind === 'video' && !videoEngineDefaults
+                  ? h('div', { style: { ...PS.meta, gridColumn: '1 / -1' }, 'data-media-create-res-auto-hint': true }, tk(t, 'videoResAutoHint'))
+                  : null,
+                h('div', { style: { ...PS.meta, gridColumn: '1 / -1' } }, tk(t, 'createResPresetHint')))
+              : h('div', { style: PS.meta },
+                // 批次 F3：cloud 家族分辨率走 pp.size（'1024x576' 服务端默认，
+                // cloud-provider.mjs:169）——给常用档 chip；width/height 键确实没有。
+                allParamKeys.includes('size')
+                  ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                    h('span', { style: PS.meta }, tk(t, 'resChipsLabel')),
+                    h('button', {
+                      type: 'button', style: String(pparams.size ?? '') === '1024x576' ? CHIP_STYLE_ON : CHIP_STYLE,
+                      'data-media-create-res-chip': '1024x576',
+                      onClick: () => setPparams((prev) => ({ ...prev, size: '1024x576' })),
+                    }, '1024×576'))
+                  : h('span', { 'data-media-create-res-unsupported': true }, tk(t, 'createResUnsupported'))))
           : null,
         // 能力接通状态：未接通/空注册表如实说，不装样子。
         capsError
@@ -922,54 +1689,109 @@ function assetPreview(item, t) {
             : !loadCaps
               ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' }, 'data-media-create-caps-offline': true }, tk(t, 'createCapsOffline'))
               : null,
-        // Prompt
+        // Prompt（批次 E：字数计数——长提示词用户需要 feedback；空时不显计数噪声）
         h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createPrompt')),
-          h('textarea', { style: textareaStyle, value: prompt, placeholder: '…', onChange: (e) => setPrompt(e.target.value), 'data-media-create-prompt': true })),
-        // 负面提示
+          h('textarea', { style: textareaStyle, value: prompt, placeholder: '…', onChange: (e) => setPrompt(e.target.value), 'data-media-create-prompt': true }),
+          prompt.length ? h('span', { style: PS.meta, 'data-media-create-prompt-count': true }, tk(t, 'promptCount').replace('{n}', String(prompt.length))) : null),
+        // 负面提示（批次 E：注明用途——单行输入用户不知道它是干什么的）
         h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createNegative')),
-          h('input', { type: 'text', style: inputStyle, value: negative, onChange: (e) => setNegative(e.target.value), 'data-media-create-negative': true })),
-        // P1-1：构图（仅 video 出形——aspect/durationMs/shots 是唯一有消费方的构图键；
-        // 其余 kind 的构图键无 provider 消费，塞了是空跑，故不渲染）。
+          h('input', { type: 'text', style: inputStyle, value: negative, onChange: (e) => setNegative(e.target.value), 'data-media-create-negative': true }),
+          h('span', { style: PS.meta }, tk(t, 'createNegativeHint'))),
+        // P1-1：构图（仅 video 出形）。批次 C：aspect/shots 死控件已移除——
+        // durationMs 是唯一有 provider 消费的构图键（video-gen 缺省时长未定档 ⇒ 必需）。
         kind === 'video'
           ? h('div', { style: PS.section },
             h('div', { style: PS.sectionTitle }, tk(t, 'createCompositionTitle')),
             h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 } },
               h('div', { style: fieldStyle },
-                h('label', { style: labelStyle }, tk(t, 'createAspect')),
-                h('select', { style: selectStyle, value: aspect, onChange: (e) => setAspect(e.target.value), 'data-media-create-aspect': true },
-                  h('option', { value: '' }, tk(t, 'createAspectAuto')),
-                  CREATE_ASPECTS.map((a) => h('option', { key: a, value: a }, a)))),
-              h('div', { style: fieldStyle },
                 h('label', { style: labelStyle }, tk(t, 'createDuration')),
-                h('input', { type: 'number', min: 0, max: 600000, style: inputStyle, value: durationMs, placeholder: 'ms', onChange: (e) => setDurationMs(e.target.value), 'data-media-create-duration': true })),
-              h('div', { style: fieldStyle },
-                h('label', { style: labelStyle }, tk(t, 'createShots')),
-                h('input', { type: 'number', min: 1, max: 64, style: inputStyle, value: shots, onChange: (e) => setShots(e.target.value), 'data-media-create-shots': true }))))
+                h('input', { type: 'number', min: 0, max: 600000, style: inputStyle, value: durationMs, placeholder: 'ms', onChange: (e) => setDurationMs(e.target.value), 'data-media-create-duration': true }),
+                // 批次 F3：时长快捷 chips（秒 → composition.durationMs 毫秒；video-gen
+                // 真消费：provider.mjs:282-286 帧数换算——**无默认时长，必给其一**）。
+                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                  h('span', { style: PS.meta }, tk(t, 'durChipsLabel')),
+                  CREATE_DUR_CHIPS_VIDEO.map((s) => h('button', {
+                    key: s, type: 'button', style: durationMs === String(Number(s) * 1000) ? CHIP_STYLE_ON : CHIP_STYLE,
+                    'data-media-create-dur-chip': s,
+                    onClick: () => setDurationMs(String(Number(s) * 1000)),
+                  }, `${s}s`)))),
+              // 批次 F3：fps 快捷 chips（写 pp.fps——provider.mjs:284-285 numParam(pp.fps,24)
+              // 真消费；缺省 24 已由预填/占位符显式化）。仅引擎声明 fps 时出现。
+              allParamKeys.includes('fps')
+                ? h('div', { style: fieldStyle },
+                  h('label', { style: labelStyle }, tk(t, 'fpsChipsLabel')),
+                  h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                    CREATE_FPS_CHIPS.map((f) => h('button', {
+                      key: f, type: 'button', style: String(pparams.fps ?? '24') === f ? CHIP_STYLE_ON : CHIP_STYLE,
+                      'data-media-create-fps-chip': f,
+                      onClick: () => setPparams((prev) => ({ ...prev, fps: f })),
+                    }, f))))
+                : null),
+            // 批次 F3：帧数当量实时显示（纯展示——服务端按帧网格吸附 h3 n%17+5 / ltx step8，
+            // grid.mjs:24-26，注明不猜精确值）。
+            h('div', { style: PS.meta, 'data-media-create-frames': true },
+              (() => {
+                const d = parseInt(durationMs, 10);
+                if (!Number.isInteger(d) || d <= 0) return tk(t, 'createDuration');
+                const fps = Number(pparams.fps) > 0 ? Number(pparams.fps) : 24;
+                const n = Math.round((d / 1000) * fps);
+                return tk(t, 'framesNote').replace('{n}', String(n)).replace('{fps}', String(fps));
+              })()))
           : null,
-        // 变体数 + 质量
-        h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
-          h('div', { style: fieldStyle },
-            h('label', { style: labelStyle }, tk(t, 'createVariants')),
-            h('input', { type: 'number', min: 1, max: 8, style: inputStyle, value: variants, onChange: (e) => setVariants(e.target.value), 'data-media-create-variants': true })),
-          h('div', { style: fieldStyle },
-            h('label', { style: labelStyle }, tk(t, 'createQuality')),
-            h('select', { style: selectStyle, value: quality, onChange: (e) => setQuality(e.target.value), 'data-media-create-quality': true },
-              CREATE_QUALITIES.map((q) => h('option', { key: q, value: q }, q))))),
+        // 批次 F3：music 快捷档位——时长（pp.duration_s 真消费，music/provider.mjs:260）
+        // 与人声语言（:264 缺省 'en'）。仅引擎声明该键时出现（不猜）。
+        kind === 'music' && (allParamKeys.includes('duration_s') || allParamKeys.includes('vocal_language'))
+          ? h('div', { style: PS.section },
+            h('div', { style: PS.sectionTitle }, tk(t, 'musicChipsTitle')),
+            h('div', { style: { display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' } },
+              allParamKeys.includes('duration_s')
+                ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                  h('span', { style: PS.meta }, tk(t, 'durChipsLabel')),
+                  CREATE_MUSIC_DUR_CHIPS.map((s) => h('button', {
+                    key: s, type: 'button', style: String(pparams.duration_s ?? '') === s ? CHIP_STYLE_ON : CHIP_STYLE,
+                    'data-media-create-dur-chip': s,
+                    onClick: () => setPparams((prev) => ({ ...prev, duration_s: s })),
+                  }, `${s}s`)))
+                : null,
+              allParamKeys.includes('vocal_language')
+                ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                  h('span', { style: PS.meta }, tk(t, 'vocalChipsLabel')),
+                  CREATE_VOCAL_CHIPS.map((v) => h('button', {
+                    key: v, type: 'button', style: String(pparams.vocal_language ?? 'en') === v ? CHIP_STYLE_ON : CHIP_STYLE,
+                    'data-media-create-vocal-chip': v,
+                    onClick: () => setPparams((prev) => ({ ...prev, vocal_language: v })),
+                  }, v)))
+                : null))
+          : null,
+        // 变体数（批次 C：质量下拉已移除——render.quality 无 provider 消费）
+        h('div', { style: fieldStyle },
+          h('label', { style: labelStyle }, tk(t, 'createVariants')),
+          h('input', { type: 'number', min: 1, max: 8, style: inputStyle, value: variants, onChange: (e) => setVariants(e.target.value), 'data-media-create-variants': true })),
         // P1-1：seed（重试保真的锁定字段——同 seed 重跑可复现；0 是合法值，空串才跳过）。
+        // 批次 E：注明各后端语义差异（用户不知道 seed 留空会发生什么）。
         h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createSeed')),
-          h('input', { type: 'number', min: 0, style: inputStyle, value: seed, placeholder: '—', onChange: (e) => setSeed(e.target.value), 'data-media-create-seed': true })),
-        // 提交按钮 + 状态
-        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          // 批次 F3：随机 dice——一键生成随机种子（留空＝内容哈希派生语义不变，seedHint 已注明）。
+          h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+            h('input', { type: 'number', min: 0, style: inputStyle, value: seed, placeholder: '—', onChange: (e) => setSeed(e.target.value), 'data-media-create-seed': true }),
+            h('button', {
+              type: 'button', style: CHIP_STYLE, 'data-media-create-seed-random': true,
+              onClick: () => setSeed(String(Math.floor(Math.random() * 2 ** 31))),
+            }, tk(t, 'seedRandom'))),
+          h('span', { style: PS.meta }, tk(t, 'seedHint'))),
+        // 提交按钮 + 批次 D 预估 + 状态（成功绿/失败红视觉区分）
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
           h('button', {
             type: 'button', style: { ...PS.btn, opacity: status === 'sending' ? 0.6 : 1 },
             disabled: status === 'sending',
             onClick: handleSubmit, 'data-media-create-submit': true,
           }, status === 'sending' ? tk(t, 'createSubmitting') : tk(t, 'createSubmit')),
-          status === 'sent' ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' } }, tk(t, sentCreated ? 'createSentCreated' : 'createSent')) : null,
-          status === 'error' && error ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, `${tk(t, 'createSendFailed')}: ${error}`) : null));
+          h('span', { style: PS.meta, 'data-media-create-estimate': true },
+            `${tk(t, 'estLabel')}: ${tk(t, 'estWall').replace('{v}', humanDuration(estimateInfo.wallMs))} · ${tk(t, 'estVram').replace('{v}', estimateInfo.peakMiB != null ? `${estimateInfo.peakMiB} MiB` : tk(t, 'estUnobserved'))}`),
+          status === 'sent' ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-success-primary)' } }, tk(t, sentCreated ? 'createSentCreated' : 'createSent')) : null,
+          status === 'error' && error ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-error-primary)' } }, `${tk(t, 'createSendFailed')}: ${error}`) : null));
     }
 
     // ── 页签 body 总入口（sidebar.right.pane.tab 的 Component）──────────────
@@ -1021,10 +1843,21 @@ function assetPreview(item, t) {
       }, [pollable, pollMs]);
       // 失败可见（2026-12-06）：取数抛错且无数据 ⇒ 面板直接渲染原因文本，
       // 用户看一眼面板即可转述，无需 F12。成功路径与判据路径不受影响。
+      // 批次 E（2026-12-08）：i18n 泄漏修复——硬编码中文进 DICT（en/zh 对称）。
+      const panelTitleKey = panel === TAB_QUEUE ? 'queueTitle' : panel === TAB_ASSETS ? 'assetsTitle' : panel === TAB_SERVICES ? 'servicesTitle' : 'modelsTitle';
       if (data == null && error) {
         return h('div', { style: PS.root, 'data-media-error': panel || '' },
-          h('div', { style: PS.title }, tk(t, panel === TAB_QUEUE ? 'queueTitle' : panel === TAB_ASSETS ? 'assetsTitle' : panel === TAB_SERVICES ? 'servicesTitle' : 'modelsTitle')),
-          h('div', { style: PS.empty }, `数据获取失败：${error}`));
+          h('div', { style: PS.title }, tk(t, panelTitleKey)),
+          h('div', { style: PS.empty }, `${tk(t, 'loadFailedLabel')}: ${error}`));
+      }
+      // 批次 E（2026-12-08）：加载态与空态分离——有 load 句柄且数据未到 ⇒ "加载中…"
+      // （旧版 noData 兼作加载+空两义，用户分不清"还没到"还是"真没有"）。
+      // 判据路径不受影响：直接喂 data 的渲染初值即数据，不进这分支。
+      // create 页签除外：它是表单不是数据面板（inject 的 load 只是能力预热）。
+      if (panel !== TAB_CREATE && data == null && !error && typeof (props && props.load) === 'function') {
+        return h('div', { style: PS.root, 'data-media-loading': panel || '' },
+          h('div', { style: PS.title }, tk(t, panelTitleKey)),
+          h('div', { style: PS.empty }, tk(t, 'loadingLabel')));
       }
       const refreshFn = props && typeof props.refresh === 'function' ? props.refresh : doLoad;
       const merged = { ...props, data, refresh: refreshFn };
@@ -1058,7 +1891,7 @@ function assetPreview(item, t) {
     // quota：配额快照（src/core/quota.mjs 的 projection 字段；只用物理量词表
     // gpuMs/vramMs/vramPeakMiB/queueWaitMs 及 quota 快照原字段，无计费语言）。
     // 数据缺失逐字段"未知"，不编数。
-    const cfgInputStyle = { border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6, background: 'var(--dsw-alias-bg-layer-1)', color: 'var(--dsw-alias-label-primary)', padding: '4px 8px', fontSize: 12, width: '100%', boxSizing: 'border-box' };
+    const cfgInputStyle = FORM_INPUT_STYLE;   // 批次 E：去重（原逐字复制收敛到 FORM_INPUT_STYLE）
     const cfgFieldStyle = { display: 'flex', flexDirection: 'column', gap: 3 };
     const cfgLabelStyle = { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' };
 
@@ -1162,20 +1995,32 @@ function assetPreview(item, t) {
     function CredentialRow({ t, cred, onSet, onUnset, refresh }) {
       const [value, setValue] = useState('');
       const [busy, setBusy] = useState(false);
+      // 批次 E（2026-12-08）：设置/清除失败如实上屏（旧版 .catch 静默吞错——
+      // 用户看不出"没保存上"还是"保存了"）。
+      const [error, setError] = useState(null);
       const set = () => {
         if (!value) return;
         setBusy(true);
+        setError(null);
         Promise.resolve(onSet(cred.ref, value)).then(() => { setValue(''); setBusy(false); refresh(); })
-          .catch(() => setBusy(false));
+          .catch((e) => { setBusy(false); setError(e && e.message ? String(e.message) : String(e)); });
+      };
+      const unset = () => {
+        // 批次 E：删除类动作加确认（防误删；宿主 window.confirm 缺席 ⇒ 直接执行不挡路）。
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(tk(t, 'removeConfirm'))) return;
+        setError(null);
+        Promise.resolve(onUnset(cred.ref)).then(refresh)
+          .catch((e) => setError(e && e.message ? String(e.message) : String(e)));
       };
       return h('div', { key: cred.ref, style: PS.row, 'data-media-cfg-credential': cred.ref },
-        h('span', { style: PS.cell }, h('span', { style: PS.key }, 'ref:'), h('span', { style: PS.val }, cred.ref)),
-        h('span', { style: PS.cell }, h('span', { style: PS.key }, 'state:'),
+        h('span', { style: PS.cell, 'data-media-record-field': 'ref' }, h('span', { style: PS.key }, `${fieldLabel('ref', t)}:`), h('span', { style: PS.val }, cred.ref)),
+        h('span', { style: PS.cell, 'data-media-record-field': 'state' }, h('span', { style: PS.key }, `${fieldLabel('state', t)}:`),
           h('span', { style: PS.val }, cred.configured ? tk(t, 'credentialSet') : tk(t, 'credentialUnset'))),
-        h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+        h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
           h('input', { type: 'password', style: { ...cfgInputStyle, flex: 1 }, value, onChange: (e) => setValue(e.target.value), placeholder: 'secret…', autoComplete: 'off', 'data-media-cfg-secret': cred.ref }),
           cfgActionBtn(t, tk(t, 'cfgSave'), set, { busy: busy || !value }),
-          cred.configured ? cfgActionBtn(t, tk(t, 'cfgRemove'), () => Promise.resolve(onUnset(cred.ref)).then(refresh), { danger: true }) : null));
+          cred.configured ? cfgActionBtn(t, tk(t, 'cfgRemove'), unset, { danger: true }) : null,
+          error ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-error-primary)' }, 'data-media-cfg-credential-error': cred.ref }, `${tk(t, 'svcActionFailed')}: ${error}`) : null));
     }
 
     /** 凭据新增表单：键名 + 密钥值（值只进 ctx.credentials 宿主密钥库，域里只记键名，永不回显）。 */
@@ -1193,7 +2038,7 @@ function assetPreview(item, t) {
       };
       return h('div', { style: PS.row, 'data-media-cfg-credential-form': true },
         h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
-          h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, 'ref'),
+          h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgRef')),
             h('input', { type: 'text', style: cfgInputStyle, value: ref, onChange: (e) => setRef(e.target.value), placeholder: 'media:API_KEY', 'data-media-cfg-cred-ref': true })),
           h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, 'value'),
             h('input', { type: 'password', style: cfgInputStyle, value, onChange: (e) => setValue(e.target.value), placeholder: 'secret…', autoComplete: 'off', 'data-media-cfg-cred-value': true }))),
@@ -1461,11 +2306,16 @@ function assetPreview(item, t) {
       const payload = props && props.data;
       const jobs = payload && Array.isArray(payload.jobs) ? payload.jobs : null;
       const active = jobs === null ? null : jobs.filter((j) => j && !TERMINAL_STATES.has(j.state)).length;
+      // 批次 E（2026-12-08）：药丸可点——open 句柄在场（inject 给 layout.selectPanel）
+      // ⇒ 点击打开主区域媒体页；缺席（Node 判据/宿主未注入）⇒ 纯展示，不抛错。
+      const open = props && typeof props.open === 'function' ? props.open : null;
+      const label = `${tk(t, 'dockQueue')}${active === null ? ` ${unknownLabel(t)}` : ` ${active}`}`;
       return h('span', {
-        style: { ...PS.meta, display: 'inline-flex', gap: 3, alignItems: 'center', lineHeight: 1 },
+        style: { ...PS.meta, display: 'inline-flex', gap: 3, alignItems: 'center', lineHeight: 1, cursor: open ? 'pointer' : 'default' },
         'data-media-dock': 'queue',
-        'aria-label': `${tk(t, 'dockQueue')}${active === null ? ` ${unknownLabel(t)}` : ` ${active}`}`,
-        title: `${tk(t, 'dockQueue')}${active === null ? ` ${unknownLabel(t)}` : ` ${active}`}`,
+        'aria-label': open ? `${label}（${tk(t, 'openMediaLabel')}）` : label,
+        title: label,
+        onClick: open || undefined,
       },
         mediaGlyph(13),
         h('span', { style: { fontWeight: 600 } }, active === null ? unknownLabel(t) : String(active)));
@@ -1561,7 +2411,9 @@ function assetPreview(item, t) {
         for (const name of TOOL_NAMES) {
           ctx.effect(() => ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
             name: 'tool.call.toolview', key: name, id: `${PLUGIN_ID}:${name}`, locale: LOCALE_NS,
-          }, (props) => h(MediaInline, { ...props, kind: mediaKindOf(name), lang: 'zh' }))), `media-client:toolview(${name})`);
+          // 批次 E（2026-12-08）：lang 不再硬编码 zh——宿主下发字符串 lang（zh/en）则跟随，
+          // 缺席/非词表值兜底 zh（DICT 只有这两组，喂对象会取到 undefined 词表炸渲染）。
+          }, (props) => h(MediaInline, { ...props, kind: mediaKindOf(name), lang: (props && typeof props.lang === 'string' && (props.lang === 'zh' || props.lang === 'en')) ? props.lang : 'zh' }))), `media-client:toolview(${name})`);
         }
 
         // ③ media.review 评审卡 Body（挂进 actionCards 框架；框架在 conversation.chat.turnTail）。
@@ -1906,7 +2758,16 @@ function assetPreview(item, t) {
         // MediaDockPill 保持纯函数（判据直喂 data 的钉死语义不动），外壳只喂 data。
         ctx.effect(() => ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
           name: 'conversation.composer.dock', id: DOCK_ID, order: 10, locale: LOCALE_NS,
-          inject: () => ({ data: null, load: () => fetchList('job', { action: 'list' }) }),
+          // 批次 E（2026-12-08）：open 句柄——layout 在场 ⇒ 点药丸打开主区域媒体页
+          // （与"返回会话"同款 layout.selectPanel 机制）；缺席 ⇒ null，药丸纯展示。
+          inject: () => {
+            const layoutNow = safeGet(ctx, 'layout');
+            return {
+              data: null,
+              load: () => fetchList('job', { action: 'list' }),
+              open: layoutNow && typeof layoutNow.selectPanel === 'function' ? () => layoutNow.selectPanel(LEFT_PANEL_ID) : null,
+            };
+          },
         }, (props) => h(MediaDockShell, props))), 'media-client:dock');
 
         // ⑧ 左侧栏入口 + 主区域媒体页（2026-12-06 用户需求；机制经

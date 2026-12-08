@@ -216,6 +216,19 @@ const T_DICT = {
   summaryPending: '摘要未取回', truncated: '列表已截断',
   totalLabel: '总数：{n}', cachedLabel: '缓存：{v}',
   credentialSet: '已配置（不回显内容）', credentialUnset: '未配置', dockQueue: '媒体队列：',
+  // 批次 A（2026-12-08）：字段标签词表（recordRow 翻译面）——自检词表跟 client DICT 同步。
+  fldRunId: '作业', fldState: '状态', fldKind: '类型', fldProvider: '后端',
+  fldExternalId: '外部 ID', fldUpdatedAt: '更新于', fldId: '标识',
+  fldRunning: '运行中', fldEndpoint: '端点', fldLanes: '并发道',
+  fldObservationOnly: '仅观测', fldContainment: '收容', fldMode: '模式',
+  fldModel: '模型', fldSha256: '指纹', fldPresent: '在库',
+  fldBytes: '大小', fldLastSeenAt: '最近可见', fldMime: '格式',
+  fldWidth: '宽', fldHeight: '高', fldDurationMs: '时长',
+  fldTruth: '真实性', fldCompliance: '合规', fldAiLabel: 'AI 标识',
+  fldWatermark: '水印', fldVisibility: '可见性', fldRef: '键名',
+  yesLabel: '是', noLabel: '否',
+  // 批次 D（2026-12-08）：预估词表（自检断言用真文案，不拿键名糊弄）。
+  estLabel: '预估', estWall: '耗时约 {v}', estVram: '显存约 {v}', estUnobserved: '未观测',
 };
 const t = (k) => T_DICT[k] || k;
 
@@ -227,7 +240,7 @@ const t = (k) => T_DICT[k] || k;
   ok(find(el, (e) => e.props && e.props['data-media-panel'] === 'queue'), 'queue 面板出形');
   const rows = walk(el).filter((e) => e.props && e.props['data-media-record']);
   eq(rows.length, 2, 'queue：两条作业各一行');
-  const fieldsOfRow = (row) => walk(row).filter((e) => e.props && e.props.style && e.props.style.flex === '0 0 auto').map((e) => text(e).replace(':', ''));
+  const fieldsOfRow = (row) => walk(row).filter((e) => e.props && e.props['data-media-record-field']).map((e) => e.props['data-media-record-field']);
   eq(fieldsOfRow(rows[0]), ['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt'], 'queue 行字段集合逐字一致');
   const rowText = text(rows[1]);
   ok(rowText.includes('未知'), 'queue：null 字段（kind/provider/externalId/updatedAt）显"未知"');
@@ -241,7 +254,7 @@ const t = (k) => T_DICT[k] || k;
   const el = renderEntry(entry, { t, ...inject, data: SAMPLE_SERVICES });
   const rows = walk(el).filter((e) => e.props && e.props['data-media-record']);
   eq(rows.length, 2, 'services：两条服务各一行');
-  const fieldsOfRow = (row) => walk(row).filter((e) => e.props && e.props.style && e.props.style.flex === '0 0 auto').map((e) => text(e).replace(':', ''));
+  const fieldsOfRow = (row) => walk(row).filter((e) => e.props && e.props['data-media-record-field']).map((e) => e.props['data-media-record-field']);
   eq(fieldsOfRow(rows[0]), ['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment', 'mode'], 'services 行字段集合逐字一致');
   const rowText = text(rows[1]);
   ok(rowText.includes('未知'), 'services：null 的 endpoint/lanes/provider 显"未知"');
@@ -255,13 +268,15 @@ const t = (k) => T_DICT[k] || k;
   const el = renderEntry(entry, { t, ...inject, data: SAMPLE_MODELS });
   const rows = walk(el).filter((e) => e.props && e.props['data-media-record']);
   eq(rows.length, 2, 'models：两条模型各一行');
-  const fieldsOfRow = (row) => walk(row).filter((e) => e.props && e.props.style && e.props.style.flex === '0 0 auto').map((e) => text(e).replace(':', ''));
+  const fieldsOfRow = (row) => walk(row).filter((e) => e.props && e.props['data-media-record-field']).map((e) => e.props['data-media-record-field']);
   eq(fieldsOfRow(rows[0]), ['model', 'sha256', 'present', 'bytes', 'lastSeenAt'], 'models 行字段集合逐字一致');
   const row0 = text(rows[0]);
-  ok(/bytes:0(\s|$|B)/.test(row0) || row0.includes('bytes:0'), 'models：bytes:0 原样渲染（显式 0 是合法值，不显"未知"）');
+  // 批次 A（2026-12-08）：bytes 走 humanBytes 人性化——显式 0 渲染 "0 B"
+  // （仍是合法值原样语义，不显"未知"；判据从裸 "bytes:0" 改钉 "0 B"）。
+  ok(row0.includes('0 B'), 'models：bytes:0 原样渲染（显式 0 是合法值，不显"未知"）');
   ok(row0.includes('未知'), 'models：lastSeenAt=null 显"未知"');
   const row1 = text(rows[1]);
-  ok(row1.includes('no') && !row1.includes('bytes:未知0'), 'models：present=false 渲染 no；bytes=null 显"未知"');
+  ok(row1.includes('否') && !/未知0/.test(row1), 'models：present=false 渲染"否"；bytes=null 显"未知"');
 }
 
 // Assets：list 只有 assetIds+total；summary 未取回 → summaryPending，不编摘要
@@ -275,9 +290,11 @@ const t = (k) => T_DICT[k] || k;
   ok(all.includes('摘要未取回') || all.includes('summary'), 'assets：summary 未取回不编内容');
 }
 
-// Create（P0，2026-12-06）：创作表单出形——类型/提示词/负面/变体/质量 + 生成按钮。
+// Create（P0，2026-12-06）：创作表单出形——类型/提示词/负面/变体 + 生成按钮。
 // 无会话（inject 无参 ⇒ sessionId=undefined ⇒ send=null）时渲染不抛错；提交才提示。
 // 表单字段用 data-media-create-* 锚点，与 SPEC_SCHEMA（kind/prompt/negative/render）对齐。
+// 批次 C（2026-12-08）：质量下拉已移除（render.quality 无 provider 消费——死控件
+// 诚实清理），判据从"质量在场"翻转为"死控件不在场"（aspect/shots/quality 三锚点）。
 {
   const entry = bodyOf('create');
   ok(!!entry, 'create：页签 body 已注册');
@@ -289,14 +306,105 @@ const t = (k) => T_DICT[k] || k;
   ok(find(el, (e) => e.props && e.props['data-media-create-prompt'] === true), 'create：提示词输入在场');
   ok(find(el, (e) => e.props && e.props['data-media-create-negative'] === true), 'create：负面提示输入在场');
   ok(find(el, (e) => e.props && e.props['data-media-create-variants'] === true), 'create：变体数输入在场');
-  ok(find(el, (e) => e.props && e.props['data-media-create-quality'] === true), 'create：质量选择在场');
   ok(find(el, (e) => e.props && e.props['data-media-create-submit'] === true), 'create：生成按钮在场');
   // P1-1（2026-12-08）：seed 字段无条件在场（重试保真锁定字段；不依赖能力清单）。
   ok(find(el, (e) => e.props && e.props['data-media-create-seed'] === true), 'create：seed 输入在场');
+  // 批次 F（2026-12-08）：随机 dice 在场（一键随机种子；留空＝内容哈希派生语义不变）。
+  ok(find(el, (e) => e.props && e.props['data-media-create-seed-random'] === true), 'create：seed 随机 dice 在场');
+  // 批次 C：死控件不在场（无消费方的控件诚实移除，不留着装样子）。
+  ok(!find(el, (e) => e.props && e.props['data-media-create-quality'] === true), 'create：质量死控件已移除（render.quality 无消费方）');
+  ok(!find(el, (e) => e.props && e.props['data-media-create-aspect'] === true), 'create：aspect 死控件已移除（无 provider 消费）');
+  ok(!find(el, (e) => e.props && e.props['data-media-create-shots'] === true), 'create：shots 死控件已移除（compileShots 从未被调用）');
+  // 批次 D（2026-12-08）：提交前预估在场（未观测显"未观测"，不猜数）。
+  const est = find(el, (e) => e.props && e.props['data-media-create-estimate'] === true);
+  ok(!!est, 'create：提交前预估在场');
+  ok(text(est).includes('未观测') || /\d/.test(text(est)), 'create：预估带真实数值或未观测占位');
   // 五种类型词表齐全（M0_REGISTERED_KINDS）
   const kindSel = find(el, (e) => e.props && e.props['data-media-create-kind'] === true);
   const kindOpts = kindSel ? walk(kindSel).filter((e) => e.type === 'option').map((e) => e.props.value) : [];
   eq(kindOpts, ['image', 'music', 'video', 'voice', 'train'], 'create：类型词表=M0_REGISTERED_KINDS 五种');
+}
+
+// ── 批次 F（2026-12-08）：创作页默认值/档位/标签表 反漂移交叉核对 ──────────
+// 纪律：客户端"同源钉死"常量必须与服务端真值逐字一致——判据 import **真服务端
+// 模块**现算对账（不抄第二份期望值；配方/默认/declaredParams 一改，这里立刻红）。
+// 反空判：每条断言都对着真值集合比对，集合为空/提取失败都判红。
+{
+  const SRC = fs.readFileSync(CLIENT_JS, 'utf8');
+  /** 从 client.js 源码提取字面量（对象/数组/Set 构造），new Function 求值——
+   *  与 simulate 同一"读盘现算"范式；提取不到（正则漂）⇒ 响亮红，不静默跳过。 */
+  const extractLiteral = (re, label) => {
+    const m = SRC.match(re);
+    ok(!!m, `批次F：${label} 常量提取成功（正则漂＝判据红，不静默）`);
+    if (!m) throw new Error(`批次F：${label} 提取失败`);
+    return new Function(`return (${m[1]})`)();
+  };
+  const labelMap = extractLiteral(/const PPARAM_LABEL_KEYS = (\{[\s\S]*?\n    \});/, 'PPARAM_LABEL_KEYS');
+  const comfyPresets = extractLiteral(/const CREATE_COMFY_PRESETS = (\[[^\]]*\]);/, 'CREATE_COMFY_PRESETS');
+  const intWhitelist = extractLiteral(/const CREATE_NUMERIC_PARAMS = new Set\((\[[^\]]*\])\);/, 'CREATE_NUMERIC_PARAMS');
+  const floatWhitelist = extractLiteral(/const CREATE_FLOAT_PARAMS = new Set\((\[[^\]]*\])\);/, 'CREATE_FLOAT_PARAMS');
+  const engineDefaults = extractLiteral(/const CREATE_VIDEO_ENGINE_DEFAULTS = (\[[\s\S]*?\n    \]);/, 'CREATE_VIDEO_ENGINE_DEFAULTS');
+
+  // ① 标签表 ⊇ 全部 provider declaredParams 并集（真注册表现算；dummy baseUrl 只
+  //    构造对象不发网络请求）。未声明键会被工具线 BAD_SPEC 硬拒（schema.mjs:173-183）
+  //    ⇒ 网格能画出的键必须有中文标签，否则用户看到的是裸英文键名。
+  const dummy = { baseUrl: 'http://127.0.0.1:9' };
+  const capsOf = (p) => { const c = typeof p.capabilities === 'function' ? p.capabilities() : p.capabilities; return Array.isArray(c) ? c : [c]; };
+  const declaredUnion = new Set();
+  const comfyMod = await import('../providers/comfyui/provider.mjs');
+  for (const c of capsOf(comfyMod.createComfyuiProvider(dummy))) (c.declaredParams || []).forEach((k) => declaredUnion.add(k));
+  const videoMod = await import('../providers/video-gen/provider.mjs');
+  for (const c of capsOf(videoMod.createVideoProvider({}))) (c.declaredParams || []).forEach((k) => declaredUnion.add(k));
+  const musicMod = await import('../providers/music/provider.mjs');
+  for (const c of capsOf(musicMod.createMusicProvider(dummy))) (c.declaredParams || []).forEach((k) => declaredUnion.add(k));
+  const voiceMod = await import('../providers/voice/provider.mjs');
+  for (const c of capsOf(voiceMod.createVoiceProvider(dummy))) (c.declaredParams || []).forEach((k) => declaredUnion.add(k));
+  const cloudCaps = await import('../providers/capabilities.mjs');
+  for (const c of [cloudCaps.DIRECT_CAPABILITY, cloudCaps.QUEUE_CAPABILITY]) (c.declaredParams || []).forEach((k) => declaredUnion.add(k));
+  ok(declaredUnion.size >= 20, `批次F：declaredParams 并集非空且规模合理（实得 ${declaredUnion.size} 键——空集＝提取/实例化坏了）`);
+  // 标签键必须在 DICT en/zh 两侧都在册（i18n 对称另由 m1_ui dock-settings 判；
+  // 这里钉"标签表引用的键真实存在"，防手滑引用不存在的 DICT 键）。
+  const dictEn = extractLiteral(/en: (\{[\s\S]*?\n      \}),\n      zh: \{/, 'DICT.en');
+  const dictZh = extractLiteral(/zh: (\{[\s\S]*?\n      \}),\n    \};/, 'DICT.zh');
+  const missingEn = Object.values(labelMap).filter((k) => !(k in dictEn)).sort();
+  const missingZh = Object.values(labelMap).filter((k) => !(k in dictZh)).sort();
+  eq(missingEn, [], '批次F：标签表引用的 DICT 键 en 侧全在册');
+  eq(missingZh, [], '批次F：标签表引用的 DICT 键 zh 侧全在册');
+  // width/height/preset 是分辨率键——走专用分辨率区块（createWidth/createHeight/
+  // createResPreset 专属标签），不在通用网格标签表里。对账口径：其余键 ⊆ 标签表；
+  // 分辨率三键的专属标签在 DICT 两侧单独钉（①b）。
+  const RES_KEYS = new Set(['width', 'height', 'preset']);
+  const unlabeled = [...declaredUnion].filter((k) => !RES_KEYS.has(k) && !labelMap[k]).sort();
+  eq(unlabeled, [], '批次F：PPARAM_LABEL_KEYS ⊇ declaredParams 并集−分辨率键（缺标签＝用户看裸英文键名）');
+  // ①b 分辨率专属标签 en/zh 在册（专用区块不裸奔）。
+  for (const k of ['createWidth', 'createHeight', 'createResPreset']) {
+    ok(typeof dictEn[k] === 'string' && typeof dictZh[k] === 'string', `批次F：分辨率专属标签 ${k} en/zh 在册`);
+  }
+
+  // ② comfyui 档位表 == 真配方 presets 键（recipe.mjs RECIPES.*.presets）。
+  const recipeMod = await import('../providers/comfyui/recipe.mjs');
+  const recipePresetKeys = Object.values(recipeMod.RECIPES).flatMap((r) => Object.keys(r.presets || {}));
+  ok(recipePresetKeys.length > 0, '批次F：真配方 presets 非空（空＝配方结构变了）');
+  eq([...comfyPresets].sort(), [...new Set(recipePresetKeys)].sort(), '批次F：CREATE_COMFY_PRESETS == recipe.mjs presets 键');
+
+  // ③ video 引擎默认分辨率 == 真 DEFAULT_RESOLUTION（h3 832×480 / ltx 512×512）。
+  const vrec = await import('../providers/video-gen/recipe.mjs');
+  const byPrefix = Object.fromEntries(engineDefaults.map((e) => [e.prefix, e]));
+  eq(String(byPrefix['minimax-h3']?.width), String(vrec.DEFAULT_RESOLUTION.h3.width), '批次F：h3 默认宽 == DEFAULT_RESOLUTION.h3.width');
+  eq(String(byPrefix['minimax-h3']?.height), String(vrec.DEFAULT_RESOLUTION.h3.height), '批次F：h3 默认高 == DEFAULT_RESOLUTION.h3.height');
+  eq(String(byPrefix.ltx?.width), String(vrec.DEFAULT_RESOLUTION.ltx.width), '批次F：ltx 默认宽 == DEFAULT_RESOLUTION.ltx.width');
+  eq(String(byPrefix.ltx?.height), String(vrec.DEFAULT_RESOLUTION.ltx.height), '批次F：ltx 默认高 == DEFAULT_RESOLUTION.ltx.height');
+
+  // ④ 数值白名单互斥（int ∩ float = ∅）且浮点表覆盖服务端浮点绑定键。
+  const overlap = intWhitelist.filter((k) => floatWhitelist.includes(k));
+  eq(overlap, [], '批次F：CREATE_NUMERIC_PARAMS ∩ CREATE_FLOAT_PARAMS = ∅（双表分派不重叠）');
+  const serverFloats = new Set([...(vrec.H3_FLOAT_BINDINGS || []), ...(vrec.LTX_FLOAT_BINDINGS || []), ...(await import('../providers/comfyui/recipe.mjs')).FLOAT_BINDINGS || []]);
+  const missingFloat = [...serverFloats].filter((k) => !floatWhitelist.includes(k) && !intWhitelist.includes(k));
+  eq(missingFloat, [], '批次F：服务端浮点绑定键全在客户端浮点/int 白名单（漏了＝parseInt 截断 bug 复发）');
+  // fps 是服务端帧数换算的 int 入参（provider.mjs numParam(pp.fps,24)）——必须在 int 表。
+  ok(intWhitelist.includes('fps') && intWhitelist.includes('length'), '批次F：fps/length 在 int 白名单（帧数换算入参）');
+  // frameRate/audioFrameRate 是服务端 LTX 浮点绑定——绝不能在 int 表（24.5 截断 bug）。
+  ok(!intWhitelist.includes('frameRate') && !intWhitelist.includes('audioFrameRate'), '批次F：frameRate/audioFrameRate 不在 int 表（浮点键，parseInt 截断 bug 已修）');
 }
 
 // 数据缺失（null payload）→ noData，不编 0 条

@@ -27,7 +27,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { perr, requireHttp, assertDeclaredParams, peerFaultCode, peerContractCode } from '../common.mjs';
+import { perr, requireHttp, assertDeclaredParams, peerFaultCode, peerContractCode, pickModel, lineageBits } from '../common.mjs';
 import {
   videoRecipeFor, videoRecipeBits, listVideoRecipes,
   H3_ARG_BINDINGS, LTX_ARG_BINDINGS, H3_FLOAT_BINDINGS, LTX_FLOAT_BINDINGS,
@@ -49,6 +49,9 @@ export const MODEL_LABEL = MODEL_LABEL_H3;
 const DEFAULT_POLL_MS = 3000;
 const DEFAULT_BUDGET_CEILING_MS = 12 * 60_000; // 视频比图像长（attest 167s/136s），预算上限放宽
 const MAX_SHOTS = 16; // 分镜链上限（防一手滑提 64 镜把队列压死）；与 schema 的 shots≤64 不冲突，这里是编排自保
+
+/** 上传文件名消毒：只留 [A-Za-z0-9_-]、截 48 字。确定性：同 ctx ⇒ 同名（compile 纯性不破）。 */
+function segSeg(s) { return String(s).replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 48); }
 
 /** 一切"数"的收口：非有限数一律落回给定值，**NaN 不许静默往下传**。 */
 function finite(v, fb) {
@@ -123,7 +126,7 @@ export function createVideoProvider(opts = {}) {
    * vLLM(:8090)/ACE-Step(:8900) 是红线 —— 任何解析后不等于 baseUrlOrigin 的绝对 URL 一律 EGRESS_DENIED。
    */
   async function guard(ctx, req, how = {}) {
-    const kind = how.kind === 'download' ? 'download' : 'http';
+    const kind = how.kind === 'download' ? 'download' : (how.kind === 'multipart' ? 'multipart' : 'http');
     const observationOnly = serviceObservationOnly || ctx?.service?.observationOnly === true;
     // ① origin 锁（视频侧新增，先于 egress-policy）：绝对 URL 必须落在 baseUrl 的 origin 上。
     const abs = String(req.url || '');
@@ -142,10 +145,13 @@ export function createVideoProvider(opts = {}) {
     const absolutize = (u) => (/^https?:\/\//i.test(String(u)) ? String(u) : urlOf(String(u)));
     verdict.url = absolutize(verdict.url);
     const http = requireHttp(ctx, `video ${verdict.method} ${verdict.url}`);
+    if (kind === 'multipart' && typeof http.multipart !== 'function') {
+      throw perrVideo('DEPENDENCY_MISSING', 'ctx.http.multipart 未注入 ⇒ 上传口没有（出网唯一出口不接裸 fetch）⇒ 拒');
+    }
     const started = now();
     trace.requests.push({ method: verdict.method, url: verdict.url, kind, at: started });
     const args = { ...req, url: verdict.url };
-    const r = kind === 'download' ? await http.download(args) : await http(args);
+    const r = kind === 'download' ? await http.download(args) : (kind === 'multipart' ? await http.multipart(args) : await http(args));
     trace.lastRttMs = now() - started;
     return { ...(r || {}), egressNote: verdict.note, egressApproval: verdict.approval, patched: verdict.patched };
   }
@@ -157,6 +163,29 @@ export function createVideoProvider(opts = {}) {
   // ── 能力矩阵 ───────────────────────────────────────────────────────────────
   /** 两条链各一条能力。**vramProfile 的 peakMiB/warmMs 恒 null**（GB10 NVML 掉线，单模型增量不可剥离）；
    *  wallMs 是 ComfyUI 官方日志计时 ⇒ measured，进 estimate 让票面预算贴近真实。 */
+  /** 配方同源的有效默认值（创作页留空呈现用）：sampling 字面量 + defaultResolution/defaultLength；
+   *  seed 从模板图绑定节点读（与 resolveSeed 的 templateSeed 同源）；未观测位报 null。 */
+  function defaultsForRecipe(recipe) {
+    const b = { ...(recipe.engine === 'h3' ? H3_ARG_BINDINGS : LTX_ARG_BINDINGS), ...(recipe.argBindings || {}) };
+    let graph = null;
+    try { graph = graphOf(recipe); } catch { graph = null; } // graphOf 回解析后对象（recipe.mjs:241）
+    const s = recipe.sampling || {};
+    return Object.freeze({
+      width: recipe.defaultResolution?.width ?? null,
+      height: recipe.defaultResolution?.height ?? null,
+      length: recipe.defaultLength ?? s.length ?? null,
+      steps: s.steps ?? null,
+      sampler: s.sampler ?? null,
+      scheduler: s.scheduler ?? null,
+      denoise: s.denoise ?? null,
+      fps: s.fps ?? null,
+      sigmas: s.sigmas ?? null,
+      videoCfg: s.videoCfg ?? null,
+      audioCfg: s.audioCfg ?? null,
+      seed: graph ? (readBinding(graph, b, 'seed') ?? null) : null,
+    });
+  }
+
   function capabilityFor(engine) {
     const recipe = videoRecipeFor({ engine });
     const isH3 = engine === 'h3';
@@ -174,8 +203,21 @@ export function createVideoProvider(opts = {}) {
       engine,
       recipeId: recipe.id,
       service,
-      modes: ['t2v'], // 两条链 Day 0 都是文生视频；i2v/ref2v 未 attest ⇒ 不声明
-      maxRefs: 0,
+      modes: isH3 ? ['t2v'] : ['t2v', 'i2v'], // h3 Day 0 只有文生；LTX i2v 2026-12-08 attest m4（docs/attest/m4-ltx-i2v-2026-12-08.json）⇒ 声明
+      maxRefs: isH3 ? 0 : 1, // i2v 单参考图；h3 无参考图链
+      // 本能力覆盖的配方 id 清单：工具线 selectProvider 在**同 kind 多能力**（h3/ltx 双链）时
+      // 按 spec.providerParams.recipeId/engine 显式选能力，不默认抓第一个（2026-12-08 活体实证：
+      // i2v 跑成 h3 票面）。
+      recipes: listVideoRecipes().filter((rid) => { try { return videoRecipeFor({ id: rid }).engine === engine; } catch { return false; } }),
+      // 有效默认值直出（配方同源）：创作页"留空呈现默认"用（2026-12-08 用户要求：不要留空，
+      // 默认是多少就呈现多少）。seed 从模板图绑定节点读（与 resolveSeed 的 templateSeed 同源）；
+      // 客户端**不再手搓镜像**，旧服务端无此字段时客户端才回落镜像。
+      defaults: defaultsForRecipe(recipe),
+      recipeDefaults: Object.freeze(Object.fromEntries(
+        listVideoRecipes()
+          .filter((rid) => { try { return videoRecipeFor({ id: rid }).engine === engine; } catch { return false; } })
+          .map((rid) => [rid, defaultsForRecipe(videoRecipeFor({ id: rid }))]),
+      )),
       maxVariants: 1, // 一条配方一次出一条；variants>1 由 core 拆多 run，provider 不悄悄减
       needs: [...(recipe.requires.nodes.core || [])],
       // vramProfile：wallMs measured；peakMiB/warmMs **unobserved ⇒ null**（纪律④，不许拿池峰值冒充单模型峰值）。
@@ -187,7 +229,7 @@ export function createVideoProvider(opts = {}) {
       wallMs,
       watch: 'poll', // 走 /api/jobs + /history ⇒ 可宣称 poll；无 /ws 实时进度 ⇒ 不宣称 ws
       cancelModes: ['soft', 'hard'], // soft=/api/jobs cancel；hard=队列删自己那条（审批例外分支）
-      declaredParams: [...Object.keys(bindings), 'engine', 'recipeId', 'preset'],
+      declaredParams: [...Object.keys(bindings), 'engine', 'recipeId', 'preset', 'model'],
     };
   }
 
@@ -198,7 +240,7 @@ export function createVideoProvider(opts = {}) {
    *  compile 再按选中引擎二次校验，未声明键照样 BAD_SPEC）。 */
   const ALL_DECLARED = Object.freeze([...new Set([
     ...Object.keys(H3_ARG_BINDINGS), ...Object.keys(LTX_ARG_BINDINGS),
-    'engine', 'recipeId', 'preset',
+    'engine', 'recipeId', 'preset', 'model',
   ])]);
 
   // ── compile 的纯翻译件 ─────────────────────────────────────────────────────
@@ -242,8 +284,9 @@ export function createVideoProvider(opts = {}) {
     if (Number(variants) > 1) throw perrVideo('BAD_SPEC', `视频配方一次出一条，variants=${variants} 要由 core 拆成 ${variants} 个 run；provider 不悄悄减变体`);
 
     const recipe = resolveRecipe(spec);
-    const engine = ENGINE_OF[recipe.id] || 'h3';
-    const bindings = engine === 'h3' ? H3_ARG_BINDINGS : LTX_ARG_BINDINGS;
+    const engine = recipe.engine || ENGINE_OF[recipe.id] || 'h3';
+    // 绑定表 = 引擎基表 ⊕ 配方自有绑定（i2v 的 refImage→IMG.image 只在自己配方里有，不污染 t2v）
+    const bindings = Object.freeze({ ...(engine === 'h3' ? H3_ARG_BINDINGS : LTX_ARG_BINDINGS), ...(recipe.argBindings || {}) });
     const floatBindings = engine === 'h3' ? H3_FLOAT_BINDINGS : LTX_FLOAT_BINDINGS;
     const floatLiterals = engine === 'h3' ? H3_FLOAT_LITERALS : LTX_FLOAT_LITERALS;
     const graph = structuredClone(graphOf(recipe));
@@ -266,6 +309,38 @@ export function createVideoProvider(opts = {}) {
     if (!writeTextual('prompt', prompt)) throw perrVideo('BAD_SPEC', `配方 ${recipe.id} 的图里找不到收 prompt 的输入键 → 不猜节点`);
     if (spec.negative) writeTextual('negative', String(spec.negative)); // 有绑定/键才写，没有就跳过（h3 无 negative）
 
+    // ①b i2v 参考图（2026-12-08 attest m4）：ref↔配方两头显式判，不静默换图、不拿占位 ref 冒充。
+    const refs = Array.isArray(spec.refAssets) ? spec.refAssets : [];
+    const isI2vRecipe = recipe.mode === 'i2v' || recipe.id.endsWith('.i2v');
+    if (refs.length && !isI2vRecipe) throw perrVideo('BAD_SPEC', `带 refAssets 但配方 ${recipe.id} 是 t2v（图里没有参考图节点）⇒ 拒提交、不静默换图；i2v 要显式给 providerParams.recipeId=ltx25.distilled.nvfp4.i2v`);
+    if (isI2vRecipe && !refs.length) throw perrVideo('BAD_SPEC', `配方 ${recipe.id} 是 i2v 但 refAssets 为空 ⇒ 拒（不静默降档成 t2v，也不编字节冒充 ref）`);
+    if (refs.length > 1) throw perrVideo('BAD_SPEC', `i2v 只接一张参考图（maxRefs=1，收到 ${refs.length}）⇒ 拒不替用户挑`);
+    let refImageName = null;
+    const refAssets = [];
+    if (refs.length) {
+      const role = refs[0].role;
+      if (role !== undefined && role !== null && !['img2img', 'control'].includes(role)) throw perrVideo('BAD_SPEC', `refAssets[0].role=${role} 不在 i2v 接受角色内（img2img|control）⇒ 拒`);
+      const assetId = refs[0].assetId ?? null;
+      if (!assetId) throw perrVideo('BAD_SPEC', 'i2v 参考图必须给 assetId（资产库内容寻址）；video i2v 不接 attachmentId');
+      refImageName = `dsh_i2v_${segSeg(ctx?.sessionId || 'session')}_${segSeg(ctx?.runId || 'run')}.png`;
+      applyBinding(graph, bindings, 'refImage', refImageName);
+      refAssets.push({ assetId, role: role ?? 'img2img' });
+    }
+    // 权重身份：工具线选定（providerParams.model ⇒ ctx.modelSelection）优先；缺席回落登记名，
+    // 但**只有登记名恰为本引擎标签时才落它的 sha**（防拿 h3 权重身份冒充 ltx 产物，同 capabilityFor 口径）。
+    // 选定值跨引擎 ⇒ 拒（别引擎的身份不进本配方的血缘）。
+    const modelLabel = engine === 'h3' ? MODEL_LABEL_H3 : MODEL_LABEL_LTX;
+    const selRaw = pickModel(ctx, registeredModel, modelSha);
+    let sel;
+    if (ctx?.modelSelection && ctx.modelSelection.model === selRaw.model) {
+      if (selRaw.model !== modelLabel) throw perrVideo('BAD_SPEC', `ctx.modelSelection.model=${selRaw.model} 不是本引擎标签（${modelLabel}）⇒ 拒（别引擎的权重身份不进本配方的血缘）`);
+      sel = selRaw;
+    } else if (registeredModel === modelLabel) {
+      sel = selRaw;
+    } else {
+      sel = { model: modelLabel, modelSha: null, modelShaSource: 'unobserved' }; // 未登记 ⇒ 如实 null
+    }
+
     // ② 分辨率：pp.width/height > spec.composition.aspect 映射 > 配方 defaultResolution；再向网格向下吸附。
     const dflt = recipe.defaultResolution || DEFAULT_RESOLUTION[engine] || { width: 832, height: 480 };
     let width = intParam(pp.width, dflt.width, 'width');
@@ -277,7 +352,8 @@ export function createVideoProvider(opts = {}) {
     applyBinding(graph, bindings, 'width', width);
     applyBinding(graph, bindings, 'height', height);
 
-    // ③ 帧数/时长：**默认时长未定档（决策②）⇒ 必须显式给 length 或 durationMs**，不给就 BAD_SPEC。
+    // ③ 帧数/时长：留空 ⇒ 回落配方 defaultLength（attest 档，2026-12-08 用户裁决修订决策②）；
+    //    配方连 attest 档都没有 ⇒ 响亮拒（不编帧数）。
     let lengthGiven = pp.length;
     let durationMs = spec.composition?.durationMs;
     if (lengthGiven == null && durationMs != null) {
@@ -285,8 +361,14 @@ export function createVideoProvider(opts = {}) {
       const fr = framesForDuration(engine, durationMs, fps);
       if (fr) { lengthGiven = fr.snapped; var snapNote = fr; }
     }
+    let lengthDefaulted = false;
     if (lengthGiven == null) {
-      throw perrVideo('BAD_SPEC', `配方 ${recipe.id} 的默认镜头时长未定档（lead 决策②，等 124 帧训练范围内实证）⇒ 必须显式给 providerParams.length（帧数）或 composition.durationMs（毫秒）；不替用户挑默认时长`);
+      const dflt = recipe.defaultLength ?? recipe.sampling?.length ?? null;
+      if (dflt == null) {
+        throw perrVideo('BAD_SPEC', `配方 ${recipe.id} 没有时长档（defaultLength 与 sampling.length 都缺）⇒ 必须显式给 providerParams.length（帧数）或 composition.durationMs（毫秒）`);
+      }
+      lengthGiven = dflt;
+      lengthDefaulted = true;
     }
     const lengthSnap = engine === 'h3' ? h3FramesDown(lengthGiven) : ltxLengthDown(lengthGiven);
     if (lengthSnap) applyBinding(graph, bindings, engine === 'h3' ? 'length' : 'length', lengthSnap.snapped);
@@ -348,10 +430,16 @@ export function createVideoProvider(opts = {}) {
         resolution: resSnap ? { requested: resSnap.requested, snapped: resSnap.snapped, direction: resSnap.direction, reason: resSnap.reason } : null,
         length: lengthSnap ? { requested: lengthSnap.requested, snapped: lengthSnap.snapped, direction: lengthSnap.direction, reason: lengthSnap.reason } : null,
         durationSnap: (typeof snapNote !== 'undefined' && snapNote) ? { requested: snapNote.requested, snapped: snapNote.snapped, reason: snapNote.reason } : null,
+        lengthDefaulted: lengthDefaulted ? { source: 'recipe attest tier', frames: lengthGiven } : null,
       },
       unverified: [],
       idemKey: ctx?.idemKey ?? null,
       traceId: ctx?.traceId ?? null,
+      mode: isI2vRecipe ? 'i2v' : 't2v',
+      refAssets,
+      refImageName,
+      model: sel.model,
+      modelSha: sel.modelSha,
     };
     return task;
   }
@@ -417,6 +505,22 @@ export function createVideoProvider(opts = {}) {
       const key = task.idemKey ? `${recipe.sha16}|${task.idemKey}` : null;
       if (key && submitted.has(key)) { const prev = submitted.get(key); trace.deduped = (trace.deduped || 0) + 1; return { ...prev, deduped: true }; }
 
+      // i2v：ref 字节先同名上传进引擎，再提交图。库里没有就响亮拒——不拿占位字节提交。
+      if (task.mode === 'i2v') {
+        if (typeof ctx.readAsset !== 'function') throw perrVideo('DEPENDENCY_MISSING', 'ctx.readAsset 未注入 ⇒ 取不到参考图字节，拒提交');
+        const refId = task.refAssets?.[0]?.assetId;
+        const refBytes = ctx.readAsset(refId);
+        if (!refBytes || !refBytes.length) throw perrVideo('MODEL_MISSING', `参考图 ${refId} 不在资产库 ⇒ 拒提交（不拿占位 ref 编字节）`);
+        const up = await guard(ctx, {
+          url: '/upload/image', method: 'POST',
+          file: { bytes: refBytes, field: 'image', filename: task.refImageName, contentType: 'image/png' },
+          fields: { overwrite: 'true', type: 'input' },
+          idemKey: task.idemKey ?? undefined,
+          timeoutMs: finite(opts.pollTimeoutMs, 30000),
+        }, { kind: 'multipart' });
+        if (up.status !== 200) throw perrVideo(peerFaultCode(), `/upload/image status ${up.status} ⇒ 拒提交（ref 没进引擎，提交图只会换回一句看不懂的加载失败）`);
+      }
+
       const r = await guard(ctx, {
         url: '/prompt', method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -438,6 +542,9 @@ export function createVideoProvider(opts = {}) {
         dispatch: 'queued', externalId: promptId, externalIdKind: 'prompt_id',
         estimate: est, queueNumber: Number.isInteger(body.number) ? body.number : null,
         submittedAt: now(), unverified: lock.unverified || [],
+        mode: task.mode ?? 't2v', refAssets: task.refAssets ?? [], refImageName: task.refImageName ?? null,
+        model: task.model ?? null, modelSha: task.modelSha ?? null, seed: task.seed ?? null,
+        recipeId: task.recipeId ?? null,
       };
       if (key) submitted.set(key, out);
       return out;
@@ -517,10 +624,22 @@ export function createVideoProvider(opts = {}) {
         const dl = await guard(ctx, { url: viewUrl, method: 'GET', kind: 'download' }, { kind: 'download' });
         const bytes = await readBytes(ctx, dl);
         if (!bytes) throw perrVideo(peerContractCode(), '/view 下载没落到 tempDir ⇒ 不出卡');
+        // bits 形态（§2.2 闸门）：bytes 是**真 Buffer**、bytesPath 是 tempDir 取回位。
+        // 两个坑：① 不能带 `path` 键——hasOwnProperty('path') 会被判成 AssetRef 描述符
+        // （缺 kind + 未声明键 ⇒ BAD_SPEC）；② 旧写法 `bytes: bytes.length` 把 Buffer 丢了，
+        // persist 的对账与 tools 的落库只能靠 bytesPath 读回字节。
         out.push({
           externalId, nodeId: f.nodeId ?? null, filename: f.filename, subfolder: f.subfolder || '', type: f.type || 'output',
-          mediaType: 'video/mp4', bytes: bytes.length, sha256: sha256Of(bytes),
-          path: dl?.path ?? null, cacheReplay: parsed.cacheReplay === true,
+          mediaType: 'video/mp4', bytes, sha256: sha256Of(bytes),
+          bytesPath: dl?.path ?? null, cacheReplay: parsed.cacheReplay === true,
+          // manifest 装配读 **lineage** 键；缺它 ⇒ modelSha 落 null ⇒ persist 闸门④拒落。
+          lineage: lineageBits({
+            provider: PROVIDER_NAME, service,
+            model: handleOrId?.model ?? null, modelSha: handleOrId?.modelSha ?? null,
+            recipe: handleOrId?.recipeId ?? null, recipeSha16: null,
+            seed: handleOrId?.seed ?? null, params: {},
+            extra: { mode: handleOrId?.mode ?? null, refAssetIds: (handleOrId?.refAssets || []).map((r) => r.assetId) },
+          }),
         });
       }
       if (parsed.cacheReplay === true) trace.cacheReplays++;

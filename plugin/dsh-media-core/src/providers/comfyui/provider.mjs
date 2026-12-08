@@ -22,7 +22,7 @@ import { recipeFor, recipeBits, graphOf, assertRecipeLock, ARG_BINDINGS, FLOAT_B
 import { recipeSha16, structureSha16Of, pyfloat, pyJsonStringify } from './json-canonical.mjs';
 import { normalizeJob, deriveTiming, parseHistory, classifyFailure, cancelCapability, normalizePreview, outputOnlyNodeIds } from './observation.mjs';
 import { assertEgressAllowed } from './egress-policy.mjs';
-import { peerFaultCode, peerContractCode } from '../common.mjs'; // 对端自错/契约不符的码只能查表取（不许借 BAD_RESPONSE）
+import { peerFaultCode, peerContractCode, pickModel, lineageBits } from '../common.mjs'; // 对端自错/契约不符的码只能查表取（不许借 BAD_RESPONSE）
 
 export const PROVIDER_NAME = 'comfyui';
 /** attest 里这条链的模型标识（GGUF UNET + Qwen3-VL-8B TE + Qwen-Image 2.1 VAE）。 */
@@ -103,6 +103,14 @@ export function createComfyuiProvider(opts = {}) {
   const recipeId = opts.recipeId;
   /** 服务表说的只读档；调用方在每次 ctx 上也可以带（谁说了算？—— **服务表赢**，见 guard()）。 */
   const serviceObservationOnly = opts.observationOnly === true;
+  /**
+   * 权重身份（persist 闸门④要 lineage.modelSha 对得上 media_models 登记）：boot loader 按
+   * opts.model 对表注入 opts.modelSha（src/index.mjs 白名单加载循环，与 music/video-gen 同规则）。
+   * 登记了 ⇒ 真值进血缘；没登记 ⇒ 如实 null（账本侧 null 合法，绝不拿文件名/占位冒充）。
+   * ctx.modelSelection（工具线的 providerParams.model 解析）在场且不同名 ⇒ 用选定的（pickModel）。
+   */
+  const registeredModel = typeof opts.model === 'string' && opts.model.trim() ? opts.model.trim() : MODEL_LABEL;
+  const registeredSha = typeof opts.modelSha === 'string' && /^sha256:[0-9a-f]{64}$/.test(opts.modelSha.trim()) ? opts.modelSha.trim() : null;
 
   const trace = {
     ownQueueDeletes: 0, ownQueueDeleteDenied: 0,
@@ -172,7 +180,7 @@ export function createComfyuiProvider(opts = {}) {
     vramProfile: { peakMiB: 7807, warmMs: 37072, wallMs: 59451 },
     watch: 'poll', // /ws 属 M1-02（B1 未解），这里**不声明** ws 能力
     cancelModes: ['soft', 'hard'],
-    declaredParams: ['steps', 'cfg', 'sampler', 'scheduler', 'denoise', 'seed', 'width', 'height', 'batch', 'filenamePrefix', 'recipeId', 'preset'],
+    declaredParams: ['steps', 'cfg', 'sampler', 'scheduler', 'denoise', 'seed', 'width', 'height', 'batch', 'filenamePrefix', 'recipeId', 'preset', 'model'],
   };
 
   const provider = {
@@ -348,6 +356,8 @@ export function createComfyuiProvider(opts = {}) {
         throw perr('RECIPE_DRIFT', `提交图与配方 ${recipe.id}@r${recipe.revision} 锁定的字节不一致 → 拒跑（不"先跑一张看看"）`, { nextAction: lock.nextAction, detail: lock.detail });
       }
       const body = { prompt: graph, client_id: clientId };
+      // 权重身份：登记（opts.model→loader 注入 opts.modelSha）或工具线选定（ctx.modelSelection）。
+      const sel0 = pickModel(ctx, registeredModel, registeredSha);
       return {
         kind: 'image',
         provider: PROVIDER_NAME,
@@ -359,7 +369,8 @@ export function createComfyuiProvider(opts = {}) {
         recipeId: recipe.id,
         traceId: ctx?.traceId ?? null,
         idemKey: ctx?.idemKey ?? null,
-        modelSha: null, // attest 未记权重内容 sha ⇒ 如实 null（账本侧 null 合法，0 不合法）
+        model: sel0.model,
+        modelSha: sel0.modelSha, // 登记了 ⇒ 真值；没登记 ⇒ 如实 null（账本侧 null 合法，绝不拿文件名冒充）
         submittedSha16: submitted,
         /** 提交图**内容**指纹（判据拿它做漂移/取证）：steps、尺寸、prompt 变它就变。 */
         structureSha16: submitted,
@@ -530,6 +541,9 @@ export function createComfyuiProvider(opts = {}) {
       if (!externalId) throw perr('BAD_SPEC', 'artifacts 需要 externalId（prompt_id）');
       httpOf(ctx);
       const recipe = recipeFor({ kind: 'image', id: recipeId });
+      // 权重身份与 compile 同一口径（pickModel：选定模型在场且不同名 ⇒ 用选定的）——
+      // manifest 装配吃 bits.lineage.modelSha，persist 闸门④拿它对 media_models 表。
+      const sel = pickModel(ctx, registeredModel, registeredSha);
       const c = cancelled.get(externalId);
       if (c) {
         // 取消后端出一份"新"产物＝白扔的部分又回来了。除非**服务端时间戳**证明它在取消之前就已完成。
@@ -596,6 +610,13 @@ export function createComfyuiProvider(opts = {}) {
           sha256,
           out: `sha256:${sha256}`,
           reported: { bytes: dl.bytes ?? bytes.length, dims: dims ? { w: dims.w, h: dims.h } : null, contentType: dl.contentType ?? 'image/png' },
+          // manifest 装配（core/manifest.mjs:assembleAssetManifest）读的是 **lineage** 键：
+          // 缺它 ⇒ lineage.modelSha 落 null ⇒ persist 闸门④拒落（禁拿缓存冒充）。
+          lineage: lineageBits({
+            provider: PROVIDER_NAME, service,
+            model: sel.model, modelSha: sel.modelSha,
+            recipe: recipe.id, recipeSha16: null, seed: null, params: {},
+          }),
           lineageBits: {
             cachedNodes: hist.cachedNodes, // 与 core 从 /history 读到的比对：不一致 → truth.mismatch
             executedNodes: hist.executedNodes,

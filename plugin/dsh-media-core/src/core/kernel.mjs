@@ -40,7 +40,7 @@ import * as TOOL_SURFACE from '../tools/index.mjs';
 import { recordIpcOccurrence, runFailureFor, assertObserved } from './ipc_failure_map.mjs';
 import { wrapIpcChannel as WRAP, ingestWorkerError as INGEST, takeIpcIngestNotes as TAKE_NOTES } from './ipc_ingest.mjs';
 import { normalizeGenerationSpec, M0_REGISTERED_KINDS } from './spec.mjs';
-import { assertArtifactRefs } from './artifact.mjs';   // AssetRef 契约（§1.1/§2.2）的唯一实现位：接在 artifacts() 返回面
+import { gateArtifactSurface } from './artifact.mjs';   // AssetRef 契约（§1.1/§2.2）的唯一实现位：接在 artifacts() 返回面（含信封形态）
 import { assembleAssetManifest } from './manifest.mjs';
 import { computeIdemKey, makeRedactor, randomId, stableStringify } from './util.mjs';
 // P2（2026-12-07）：生成提交前的两道闸（配额准入 + 显存准入）接进工具线。
@@ -64,16 +64,17 @@ const DEFAULT_CONFIG = {
  * §1.1 seam 契约 AssetRef 的唯一实现位；§2.2 `artifacts(): Promise<AssetRef[]>`）。
  *
  * 只包**入册副本**的 artifacts：调用方原对象不被改（判据/自检直调原对象的路径行为不变），
- * 重注册也永远从原对象包起、不会双层套娃。闸门对返回面的两种合法形态（AssetRef 描述符 /
- * 内联 bits）怎么判，见 core/artifact.mjs:assertArtifactRefs 头注——描述符形态缺 kind /
- * 既无 url 也无 path / 类型错 ⇒ BAD_SPEC 真抛；不拿"函数存在"冒充"形状有 schema"。
+ * 重注册也永远从原对象包起、不会双层套娃。闸门对返回面的三种合法形态（AssetRef[] 数组 /
+ * AssetRef 描述符 / 内联 bits / 信封 {artifacts:[]}）怎么判，见
+ * core/artifact.mjs:gateArtifactSurface 头注——描述符形态缺 kind / 既无 url 也无 path /
+ * 类型错 ⇒ BAD_SPEC 真抛；不拿"函数存在"冒充"形状有 schema"。
  */
 function withArtifactsGate(provider, key) {
   const gated = { ...provider };
   const original = provider.artifacts;
   gated.artifacts = async function gatedArtifacts(...args) {
     const out = await original.apply(provider, args);   // this 仍是原 provider（方法闭包按原样跑）
-    return assertArtifactRefs(out, { where: `${key}.artifacts()` });
+    return gateArtifactSurface(out, { where: `${key}.artifacts()` });
   };
   return gated;
 }
@@ -231,10 +232,24 @@ export function createMediaKernel(opts = {}) {
       http.download = (req) => kernel.egress.download({ ...req, runId, traceId: runId });
       http.sseOpen = (req) => kernel.egress.sseOpen({ ...req, runId, traceId: runId });
       http.cancel = (id, reason) => kernel.egress.cancel(id, reason);
+      // multipart（worker 通道 M0-15 既有能力）：/upload/image 这类上传口走这里——出网唯一
+      // 出口、同一条 allowlist/审计口径；不接 ⇒ provider 要上传就只好裸 fetch（纪律不允许）。
+      if (typeof kernel.egress.multipart === 'function') {
+        http.multipart = (req) => kernel.egress.multipart({ ...req, runId, traceId: runId });
+      }
+      // refAssets 字节取回：资产库是唯一来源（内容寻址对象），provider 不自己读任意路径。
+      // 缺席/形状不合/库没有 ⇒ null（调用方响亮拒，不拿占位字节冒充 ref）。
+      function readAsset(id) {
+        if (typeof id !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(id)) return null;
+        const p = path.join(home.objects, id.slice(7, 9), id);
+        if (!fs.existsSync(p)) return null;
+        return fs.readFileSync(p);
+      }
       return {
         runId: runId || kernel.newRunId(), sessionId: sessionId || 'ses',
         signal: signal || new AbortController().signal,
         tempDir: home.temp,
+        readAsset,
         // readTemp：产物只在 tempDir 里流动（provider 不自己 fs.readFile 任意路径）。
         // 语义与验收替身（accept-impl/tools.mjs:236）一致：tempDir 之外禁读（BAD_SPEC）、
         // 不存在回 null、在域内回 Buffer。worker 通道的 download 落盘在 tempDir，
@@ -382,6 +397,9 @@ export function createMediaKernel(opts = {}) {
             provider: name, kind: c.kind ?? null, model: c.model ?? null,
             modes: Array.isArray(c.modes) ? c.modes : [],
             declaredParams: Array.isArray(c.declaredParams) ? [...c.declaredParams] : [],
+            // 批次 D（2026-12-08 UX）：显存档案随能力下发——创作页的提交前预估
+            // （耗时/显存峰值）读它；provider 没报 ⇒ null（面板显"未观测"，不猜数）。
+            vramProfile: c.vramProfile && typeof c.vramProfile === 'object' ? { ...c.vramProfile } : null,
           });
         }
       }
@@ -474,6 +492,9 @@ export function createMediaKernel(opts = {}) {
     persistArtifact: (o) => persist.persistArtifact(o),        // M0-16 落库闸门
     publish: (o) => publishGate.publish(o),                    // M0-17 发布闸门
     gc: (o) => gcGate.gc(o),                                   // M0-18 四步回收
+    // 批次 G 修订（2026-12-08，并行会话文件最小改动+披露）：objectsDir 注入——
+    // asset{list} 对无 createdAt 的老资产兜底读对象文件 mtime（真观测不编）。
+    objectsDir: home.objects,
     tables: {
       manifests: store.manifestsTable(), bySession: store.bySessionTable(), deleted: store.deletedTable(),
       runs: store.runsTable(), services: store.servicesTable(), models: store.modelsTable(), events: store.eventsTable(),

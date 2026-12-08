@@ -131,7 +131,11 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
     if (faults.persistSkipStep === 'bytes') {
       log('warn', `fault injection：跳过落盘计数（persistSkipStep=bytes）`);
     }
-    await manifestsT.put(m.id, { ...m, updatedAt: clock() });
+    // 批次 G2（2026-12-08 用户需求"看出样本产出先后"）：首落盘打 createdAt 时间戳；
+    // 若同 id 已在册（EEXIST 重落盘等路径）保留旧 createdAt——创建时间不得被重写漂移。
+    // 老资产（本改动前落盘）无 createdAt ⇒ 下游 null ⇒ 面板显"时间未观测"，不编。
+    const prevM = await manifestsT.get(m.id).catch(() => null);
+    await manifestsT.put(m.id, { ...m, createdAt: prevM && Number.isFinite(prevM.createdAt) ? prevM.createdAt : clock(), updatedAt: clock() });
     const sessionId = m.lineage?.sessionId;
     if (sessionId) {
       const idx = (await bySessionT.get(sessionId)) || { assetIds: [] };

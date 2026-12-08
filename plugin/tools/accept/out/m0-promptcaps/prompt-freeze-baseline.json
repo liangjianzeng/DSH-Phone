@@ -2,7 +2,7 @@
   "case": "prompt-freeze",
   "criteria": "docs/design-implementation.md M0-10：连续 10 轮文本零变化；文本变化却未更新基线 → 判红（风险 11）",
   "rounds": 10,
-  "generatedAt": "2026-12-07T19:14:48.879Z",
+  "generatedAt": "2026-12-08T10:14:27.493Z",
   "generatedBy": "node tools/accept/m0_promptcaps.mjs --case prompt-freeze --update-baseline",
   "generator": {
     "node": "v22.23.1",
@@ -40,16 +40,16 @@
         "bytes": 81036
       },
       "dsh-media-core/src/core/kernel.mjs": {
-        "sha256": "34b9b6c13160415eae67406f00f20c780b8030f6a832e02fc33aa691433db722",
-        "bytes": 36718
+        "sha256": "8d7ce216091ef07acf2766c4f760e55e30ac858be42242cd9a60b0e5d28a13a9",
+        "bytes": 38268
       },
       "dsh-media-core/src/core/admission.mjs": {
         "sha256": "ccc9c14f5f82b076c4a97b8df5350368affaee22cc05f53cd9e8e0f13386e054",
         "bytes": 16740
       },
       "dsh-media-core/src/providers/comfyui/provider.mjs": {
-        "sha256": "601815e1387e9b0127d962fcdd3ab696f08fbd30d5dec1475f4e4e81346b171d",
-        "bytes": 69549
+        "sha256": "c61fb39b0f5d0ed15ae1886cf5f4e9ff343105bed18789d2585568bda33bf065",
+        "bytes": 71279
       },
       "dsh-media-core/src/providers/music/provider.mjs": {
         "sha256": "a896fa6c77bb585f45cac1562ec88429cd471ccba9c23aeb52cbece0c2470722",

@@ -104,3 +104,28 @@ export function assertArtifactRefs(list, opts = {}) {
     });
   });
 }
+
+/**
+ * artifacts() 返回面闸门（含**信封形态**）—— kernel.registerProvider 把它接在注册对象的
+ * artifacts() 返回面上（见 core/kernel.mjs:withArtifactsGate）。
+ *
+ * 合法形态三种：
+ *   ① **AssetRef[] 数组**：逐 item 走 assertArtifactRefs（描述符/bits 两口径），归一化后返回。
+ *   ② **信封**：普通对象且带 `artifacts` 数组 —— comfyui / video-gen provider 的现实出货面
+ *      `{artifacts:[…], cacheReplay, cachedNodes, note, …}`（accept-impl/video.mjs 把信封记进契约）。
+ *      内层数组逐 item 严校验（同①），信封其余键**原样带回**——消费方（tools 线）自己决定
+ *      cacheReplay/cachedNodes 怎么用，闸门不越权裁剪、不改写、不静默丢。
+ *   ③ 其余一律 BAD_SPEC（非数组、无 artifacts 键的对象、类型错……），不静默收编。
+ *
+ * @param {unknown} out artifacts() 的返回值
+ * @param {object} [opts]
+ * @param {string} [opts.where] 报错定位前缀（如 `p-x.artifacts()`），缺省 `artifacts()`
+ * @returns {any[]} 形态①返回归一化数组；形态②返回带已校验内层数组的信封对象
+ */
+export function gateArtifactSurface(out, opts = {}) {
+  const where = opts.where || 'artifacts()';
+  if (isPlainObject(out) && Array.isArray(out.artifacts)) {
+    return { ...out, artifacts: assertArtifactRefs(out.artifacts, { where: `${where}.artifacts` }) };
+  }
+  return assertArtifactRefs(out, { where });
+}

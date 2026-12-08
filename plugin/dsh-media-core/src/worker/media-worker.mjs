@@ -187,7 +187,9 @@ export function createWorker(config = {}) {
         `${dash}content-disposition: form-data; name="${fileField}"; ` +
         `filename="${filename ?? path.basename(source)}"\r\n` +
         `content-type: ${contentType ?? 'application/octet-stream'}\r\n\r\n`;
-      const tailBuf = Buffer.from(`\r\n${dash}--\r\n`, 'utf8');
+      // 收尾定界符必须是一行 `--<boundary>--`：拆成 `--<boundary>` + 单独一行 `--` 会被
+      // aiohttp 的 multipart parser 当 header 读 ⇒ InvalidHeader 500（2026-12-08 活体实证）。
+      const tailBuf = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
       const headBuf = Buffer.from(fieldPart + fileHead, 'utf8');
       headers['content-type'] = `multipart/form-data; boundary=${boundary}`;
       const stream = Readable.from(

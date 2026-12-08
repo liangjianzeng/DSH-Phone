@@ -91,7 +91,9 @@ const ANCHORS = {
   // `mode: r.mode ?? null`（并行会话功能 C 托管服务面），锚点照抄实现现状补齐——
   // field-contract 判的就是"实现返回 vs 锚点"逐字段一致，锚过期＝判红（本锚自己的纪律）。
   services: ['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment', 'mode'],
-  jobs: ['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt'],
+  // 批次 D（2026-12-08 UX）：+failure——run 表本就带 failure（RUN_FIELDS 合法字段），
+  // 队列页要把失败原因如实上屏；tools/index.mjs job{list} 随行走（缺席 null）。
+  jobs: ['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt', 'failure'],
   models: ['model', 'sha256', 'present', 'bytes', 'lastSeenAt'],
   assetGet: ['assetId', 'summary'],
   assetGetSummary: ['mime', 'bytes', 'width', 'height', 'durationMs', 'sha256', 'truth', 'compliance'],
@@ -427,7 +429,7 @@ async function caseFieldContract(h, surface) {
     return { detail: `${r.models.length} 行，cached=false` };
   });
 
-  await h.test('media_job{list} 行字段集合与锚点逐字段一致（runId/state/kind/provider/externalId/updatedAt）+ truncated', async () => {
+  await h.test('media_job{list} 行字段集合与锚点逐字段一致（runId/state/kind/provider/externalId/updatedAt/failure）+ truncated', async () => {
     const r = await call('job', { action: 'list' });
     for (const k of ENVELOPE_KEYS) includes(Object.keys(r), k, `信封缺公共键 ${k}`);
     ok(Array.isArray(r.jobs) && r.jobs.length >= 1, 'jobs 行不够');
@@ -470,6 +472,7 @@ async function caseFieldContract(h, surface) {
 // ── case: panel-fields（右栏页签渲染面 vs Host 返回，逐字段；create 为表单无数据行）───
 // 现状预期红：client.js 只有 M0-19 的行内联与评审卡，右栏页签渲染面未落地。
 async function casePanelFields(h, surface, src) {
+  const call = (name, args) => surface.callHost(name, args, 'card');   // 批次 A 新增判据用（与 caseFieldContract 同款局部 helper）
   const { reg } = simulateClientModule(src);
   await h.test('右栏五页签占用齐：create/assets/queue/services/models 各占 pane.tab + pane.tab.title', () => {
     assertM1UiOccupancy(reg);
@@ -502,12 +505,13 @@ async function casePanelFields(h, surface, src) {
     ok(rows.length >= list.services.length, `记录行数 ${rows.length} < list 行数 ${list.services.length}（渲染面没把每行画出来）`);
     const sparseRow = rows.find((r) => textOf(r).includes('svc-sparse'));
     ok(sparseRow, 'svc-sparse 的记录行没画出来');
-    // client.js recordRow 把每字段渲染成一个"字段格"（含 key 子格 "provider:" + val 子格 值）。
-    // 字段格＝有 2 个子格的容器；key 子格是纯文本（0 子格）。取字段格的 val 子格对账。
-    const providerCells = findAll(sparseRow, (n) => n.props && /^provider:/.test(textOf(n)) && Array.isArray(n.children) && n.children.length === 2);
+    // client.js recordRow 把每字段渲染成一个"字段格"（key 子格＝翻译后标签 + val 子格＝值）。
+    // 批次 A（2026-12-08）：标签已翻译（"后端:"不再是"provider:"），文本正则会漂——
+    // 判据改钉 data-media-record-field 属性锚点（字段格容器带原字段名，只增不改）。
+    const providerCells = findAll(sparseRow, (n) => n.props && n.props['data-media-record-field'] === 'provider');
     ok(providerCells.length === 1, `svc-sparse 行的 provider 字段格应恰 1 个（实得 ${providerCells.length}）`);
     for (const c of providerCells) {
-      const v = textOf(c).replace(/^provider:\s*/, '').trim();
+      const v = textOf(Array.isArray(c.children) ? c.children[1] : c.children).trim();
       ok(v !== '0' && v !== '', `缺字段 provider 渲染成了 ${JSON.stringify(v)} —— 未知≠0，必须是"未知"或等义占位`);
       ok(isUnknownish(v), `缺字段 provider 渲染成 ${JSON.stringify(v)}，不在未知等义清单 ${UNKNOWN_LABELS.join('/')}`);
     }
@@ -524,10 +528,11 @@ async function casePanelFields(h, surface, src) {
     const rows = findAll(el, (n) => n.props && n.props['data-media-record'] === true);
     const mysteryRow = rows.find((x) => textOf(x).includes('mystery'));
     ok(mysteryRow, 'mystery 模型行没画出来');
-    const bytesCell = findAll(mysteryRow, (n) => n.props && /^bytes:/.test(textOf(n)) && Array.isArray(n.children) && n.children.length === 2);
+    // 批次 A：同 provider 字段格——文本正则改属性锚点（标签已翻译）。
+    const bytesCell = findAll(mysteryRow, (n) => n.props && n.props['data-media-record-field'] === 'bytes');
     ok(bytesCell.length === 1, `mystery 行 bytes 字段格应恰 1 个（实得 ${bytesCell.length}）`);
     for (const c of bytesCell) {
-      const v = textOf(c).replace(/^bytes:\s*/, '').trim();
+      const v = textOf(Array.isArray(c.children) ? c.children[1] : c.children).trim();
       ok(v !== '0' && v !== '' && isUnknownish(v), `mystery.bytes 渲染成 ${JSON.stringify(v)} —— 缺失必须显未知，不写 0`);
     }
     return { detail: `${r.models.length} 模型行，mystery.bytes 显未知` };
@@ -543,13 +548,68 @@ async function casePanelFields(h, surface, src) {
     }
     return { detail: `${r.jobs.length} 作业行，state 全在词表` };
   });
-  await h.test('assets 页签行与 media_asset{list} 返回一致（assetIds 全列出，total 对账）', async () => {
-    const r = await surface.callHost('asset', { action: 'list' }, 'card');
+await h.test('assets 页签行与 media_asset{list} 返回一致（assetIds 全列出，total 对账）', async () => {
+    const r = await call('asset', { action: 'list' });
     const tab = reg.keyedRegs.find((n) => n.name === PANEL_SLOT && n.key === 'assets');
     ok(tab, 'assets 页签体没有注册');
     const el = renderEntry(tab, { panel: 'assets', data: { assetIds: r.assetIds, total: r.total } });
-    for (const id of r.assetIds) ok(textOf(el).includes(id), `assets 页签缺资产 ${id}`);
+    // 批次 A（2026-12-08）：assetId 不再整串上屏（64-hex 对人无用）——标题改
+    // friendlyTitle，id 降级为短哈希芯片（前 12 位 + 省略号，完整值在 title/复制）。
+    // 判据改钉短哈希前缀（只增不改：完整 id 仍在 data-media-asset 属性里可取）。
+    for (const id of r.assetIds) {
+      ok(textOf(el).includes(id.slice(0, 12)), `assets 页签缺资产短哈希芯片 ${id.slice(0, 12)}…（完整 id=${id}）`);
+      const chips = findAll(el, (n) => n.props && n.props['data-media-asset'] === id);
+      ok(chips.length >= 1, `assets 页签缺资产 ${id} 的芯片钩子（完整 id 可定位）`);
+    }
     return { detail: `total=${r.total}` };
+  });
+  // 批次 A：友好标题渲染面——items 在场（mime/kind/尺寸下发）时标题＝kind·尺寸·格式
+  // （「图像 · 512×512 · PNG」），不再是裸 sha256 id（用户观测角度的核心修复）。
+  await h.test('assets 页签友好标题：items 在场 ⇒ 标题＝kind·尺寸·格式派生（不含 prompt/裸 id）', async () => {
+    const r = await call('asset', { action: 'list' });
+    const tab = reg.keyedRegs.find((n) => n.name === PANEL_SLOT && n.key === 'assets');
+    const m = SEED.manifests[0];
+    const items = [{ assetId: m.id, mime: m.mime, kind: m.kind, bytes: m.bytes, width: m.width, height: m.height, durationMs: m.durationMs, objectUrl: `/media/objects/${encodeURIComponent(m.id)}` }];
+    const el = renderEntry(tab, { panel: 'assets', data: { assetIds: [m.id], total: 1, items } });
+    const titles = findAll(el, (n) => n.props && n.props['data-media-asset-title'] === m.id);
+    ok(titles.length === 1, `友好标题钩子应恰 1 个（实得 ${titles.length}）`);
+    const tt = textOf(titles[0]);
+    ok(tt.includes('图像') && tt.includes('512×512') && tt.includes('PNG'), `友好标题应为「图像 · 512×512 · PNG」派生（实得 ${JSON.stringify(tt)}）`);
+    ok(!tt.includes(m.id), '友好标题不得再是裸 sha256 id');
+    return { detail: `标题=${tt}` };
+  });
+  // 批次 G（2026-12-08 用户截图实证：视频预览拉伸变形 + "加时间，否则看不出样本
+  // 产出先后"）：① video/img 预览保宽高比（拉伸根因＝默认 object-fit:fill＋盒比例
+  // 与内容不符）；② 资产卡时间戳：createdAt humanTime 渲染；老资产无时间戳 ⇒
+  // "时间未观测"（未观测不编）；③ wire 契约：items 增量带 createdAt/updatedAt
+  // （null 合法＝未观测诚实，判据只钉字段在场不钉值）。
+  await h.test('批次G：预览保比例（objectFit=contain）+ 资产卡时间戳（未观测显未知不编）', async () => {
+    const r = await call('asset', { action: 'list' });
+    ok(Array.isArray(r.items) && r.items.length >= 1, 'list 必须带 items');
+    for (const it of r.items) {
+      ok('createdAt' in it && 'updatedAt' in it, `items 必须增量带 createdAt/updatedAt 字段（实得键 ${Object.keys(it).join(',')}）`);
+    }
+    const tab = reg.keyedRegs.find((n) => n.name === PANEL_SLOT && n.key === 'assets');
+    const legacyId = 'sha256:' + 'b'.repeat(64);
+    const now = 1764900000000; // 定值：判据不依赖墙钟（确定性渲染）
+    const items = [
+      { assetId: SEED.manifests[0].id, mime: 'video/mp4', kind: 'video', objectUrl: '/media/objects/v', createdAt: now, updatedAt: now },
+      { assetId: legacyId, mime: 'image/png', kind: 'image', objectUrl: '/media/objects/w' }, // 老资产：无时间戳
+    ];
+    const el = renderEntry(tab, { panel: 'assets', data: { assetIds: items.map((i) => i.assetId), total: 2, items } });
+    const vids = findAll(el, (n) => n.props && n.props['data-media-asset-preview'] === 'video');
+    eq(vids.length, 1, 'video 预览元素应恰 1 个');
+    eq(vids[0].props.style && vids[0].props.style.objectFit, 'contain', 'video 必须 objectFit=contain（拉伸变形根治）');
+    eq(vids[0].props.style.width, '100%', 'video width 100%');
+    eq(vids[0].props.style.height, 'auto', 'video height auto（比例由内在尺寸驱动）');
+    const t1 = findAll(el, (n) => n.props && n.props['data-media-asset-time'] === items[0].assetId);
+    eq(t1.length, 1, '带时间戳的资产卡应恰 1 个时间钩子');
+    ok(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(textOf(t1[0])), `createdAt 应 humanTime 渲染（实得 ${JSON.stringify(textOf(t1[0]))}）`);
+    const t2 = findAll(el, (n) => n.props && n.props['data-media-asset-time'] === legacyId);
+    eq(t2.length, 1, '老资产也要有时间钩子（诚实显未知）');
+    const dict = reg.locales[REVIEW_CARD.locale];
+    eq(textOf(t2[0]), dict.zh.timeUnobserved, `无时间戳老资产应显"时间未观测"（实得 ${JSON.stringify(textOf(t2[0]))}）`);
+    return { detail: `video 保比例 ✓ 时间戳=${textOf(t1[0])}` };
   });
   return {};
 }
@@ -640,6 +700,16 @@ async function caseDockSettings(h, src) {
   await h.test('P1-8：dock/凭据卡/fleet/quota 注册面全带 load 句柄（无"永远未知"摆设面）', () => {
     assertNoOrnamentalFaces(reg);
     return { detail: 'settings 三页 + 凭据卡 + dock 的 inject 产出都带 load' };
+  });
+  // 批次 E（2026-12-08）：i18n 对称——locale 词表 en/zh 键集合必须相等（少一键
+  // 就是另一语言渲染出键名噪声；批次 A 起字段标签也走词表，对称性更要钉死）。
+  await h.test('i18n 对称：locale 词表 en/zh 键集合逐字相等（无单边泄漏键）', () => {
+    const dict = reg.locales[REVIEW_CARD.locale];
+    ok(dict && dict.en && dict.zh, 'locale 词表缺席');
+    const enKeys = Object.keys(dict.en).sort();
+    const zhKeys = Object.keys(dict.zh).sort();
+    deepEq(zhKeys, enKeys, 'en/zh 词表键集合必须逐字相等（单边键＝另一语言渲染键名噪声）');
+    return { detail: `${enKeys.length} 键 en/zh 对称` };
   });
   return {};
 }
@@ -961,9 +1031,10 @@ async function casePanelFallback(h, surface, src) {
     ok(r.poll && typeof r.poll === 'object', 'job list 必须随附 poll 对象');
     eq(r.poll.panelMs, 60000, 'poll.panelMs 必须 60s（与客户端 PANEL_MS 兜底同值）');
     eq(r.poll.badgeMs, 30000, 'poll.badgeMs 必须 30s（dock 节奏）');
-    // 行键锚点不动（field-contract 的 ANCHORS.jobs deepEq 不受 poll 影响）。
-    deepEq(Object.keys(r.jobs[0]).sort(), ['externalId', 'kind', 'provider', 'runId', 'state', 'updatedAt'].sort(), '行键集合必须仍是六字段锚点');
-    return { detail: `poll=${JSON.stringify(r.poll)}，行键不变` };
+    // 行键锚点跟 ANCHORS.jobs 单一事实源（批次 D 2026-12-08：+failure，队列页
+    // 失败原因上屏；poll 信封键不受影响）。
+    deepEq(Object.keys(r.jobs[0]).sort(), [...ANCHORS.jobs].sort(), '行键集合必须与 ANCHORS.jobs 锚点一致');
+    return { detail: `poll=${JSON.stringify(r.poll)}，行键=${ANCHORS.jobs.join('/')}` };
   });
 
   // ⑥ 取消按钮只出现在非终态行；cancelJob 缺席 ⇒ 不渲染（降级纪律同 svcAction）。

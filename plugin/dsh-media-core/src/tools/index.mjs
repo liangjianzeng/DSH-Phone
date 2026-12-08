@@ -14,6 +14,10 @@ import { normalizeSpec, fail, idemKeyOf, M0_REGISTERED_KINDS } from './schema.mj
 import { createTicketLedger, requestApproval, selectProvider, assertNoSubstitution, boundReturn, safeStringify, RETURN_LIMIT_BYTES } from './guard.mjs';
 // 状态机终态表（唯一裁判）：generate 失败收尾时判"已落行的 run 是否停在非终态"，只读常量、无副作用。
 import { TERMINAL_STATES } from '../ledgers/vocab.mjs';
+// 批次 G 修订（2026-12-08 用户追问"样本的时间没法显示么"）：asset{list} 对无 createdAt
+// 的老资产兜底读对象文件 mtime（内容寻址 + wx 只写不改 ⇒ mtime＝首落盘时间，真观测）。
+import fs from 'node:fs';
+import path from 'node:path';
 
 const JOB_READ_MAX = 65_536;
 const ASSET_ACTIONS = ['get', 'list', 'favorite', 'delete', 'publish'];
@@ -162,7 +166,7 @@ export function createToolSurface(deps = {}) {
     // 同款对账前移——不给未登记模型出任务，也不拿登记模型的旧 sha 冒充）。
     const requestedModel = typeof spec.providerParams?.model === 'string' ? spec.providerParams.model.trim() : '';
     if (requestedModel) {
-      const modelTable = args.__models || deps.models;
+      const modelTable = args.__models || deps.models || deps.tables?.models;
       if (!modelTable || typeof modelTable.entries !== 'function') throw fail('DEPENDENCY_MISSING', `providerParams.model=${requestedModel} 覆写需要 media_models 表（deps.models 缺席）⇒ 拒`);
       const rows = (await modelTable.entries()).map(([, v]) => v);
       const row = rows.find((x) => x && (x.model === requestedModel || x.name === requestedModel));
@@ -280,7 +284,15 @@ export function createToolSurface(deps = {}) {
     }
     await mark('submitted', { dispatch });
 
-    const handle = { runId, jobId, externalId: submit?.externalId, inline: submit?.handle?.inline };
+    // handle 除 id 外还带 submit 交回的身份位（mode/refAssets/model/modelSha/seed/recipeId）：
+    // artifacts() 的血缘（lineageBits）从这里取权重身份——只递 externalId 会让 modelSha 落 null，
+    // persist 闸门④ 拒落（2026-12-08 活体实证）。
+    const handle = {
+      runId, jobId, externalId: submit?.externalId, inline: submit?.handle?.inline,
+      mode: submit?.mode ?? null, refAssets: submit?.refAssets ?? [],
+      model: submit?.model ?? null, modelSha: submit?.modelSha ?? null,
+      seed: submit?.seed ?? null, recipeId: submit?.recipeId ?? null,
+    };
     await mark('running');
     // queued 型（dispatch:'queued' 且 provider 有 poll 面）⇒ 先轮询到终态再取件：
     // submit 只拿到 task_id，音频/图像不在应答里；直接 artifacts 会在任务还在跑时
@@ -303,8 +315,21 @@ export function createToolSurface(deps = {}) {
         throw fail('PEER_CONTRACT', `${providerName} 任务终态 failed：${last.note || last.snapshot?.error || '对端未给原因'}（run=${runId}）`, { peer: true });
       }
     }
-    const artifacts = await requireDep(provider.artifacts?.bind(provider), 'provider.artifacts')(handle, ctx);
-    if (!Array.isArray(artifacts) || !artifacts.length) throw fail('BAD_SPEC', `${providerName}.artifacts 没交回产物 → 不产占位、不"记成成功"`);
+    const rawArts = await requireDep(provider.artifacts?.bind(provider), 'provider.artifacts')(handle, ctx);
+    // 信封形态（{artifacts:[…], cacheReplay, …}：comfyui/video-gen provider 的现实出货面，
+    // §2.2 闸门已严校验内层数组）⇒ 取内层数组走后续流程；信封元数据由下面的缓存回放分支按需消费。
+    const envelope = rawArts && !Array.isArray(rawArts) && Array.isArray(rawArts.artifacts) ? rawArts : null;
+    const artifacts = envelope ? envelope.artifacts : rawArts;
+    if (!Array.isArray(artifacts)) throw fail('BAD_SPEC', `${providerName}.artifacts 返回面既不是数组也不是信封（{artifacts:[]}）→ 不产占位、不"记成成功"`);
+    if (!artifacts.length) {
+      // 缓存回放（全节点 execution_cached 命中）＝不算一次生成：先落 settle{rule:'CACHE_REPLAY'}
+      // 归因（指标分母据此剔除），再按"没交回产物"照旧拒——state 不进 succeeded、不落资产，
+      // 失败码不新增（与 ledgers/runs_ledger.mjs:commitGeneration 同口径）。
+      if (envelope?.cacheReplay === true) {
+        await emit({ kind: 'settle', ts: clock(), runId, provider: providerName, sessionId, rule: 'CACHE_REPLAY', outcome: 'cache_replay', actor: meta.caller || 'tool' });
+      }
+      throw fail('BAD_SPEC', `${providerName}.artifacts 没交回产物${envelope?.cacheReplay === true ? '（全节点缓存回放：不计一次生成，见账本 settle CACHE_REPLAY）' : ''} → 不产占位、不"记成成功"`);
+    }
 
     const assemble = requireDep(deps.assembleManifest, 'AssetManifest 生产者矩阵（assembleManifest）');
     const persist = requireDep(deps.persistArtifact, '落库闸门（persistArtifact）');
@@ -405,7 +430,10 @@ export function createToolSurface(deps = {}) {
             if (m && m.kind) { kind = m.kind; break; }
           }
         }
-        out.push({ runId: r.runId ?? id, state: r.state, kind, provider: r.provider ?? null, externalId: r.externalId ?? null, updatedAt: r.updatedAt ?? null });
+        // 批次 D（2026-12-08 UX）：failure 随行走——run 表本就带 failure（RUN_FIELDS
+        // 合法字段，core 在 IPC 失败/超时路径落 {code,stage,message}），队列页要
+        // 把失败原因如实上屏就得下发它；缺席 ⇒ null（面板不渲染失败行，不造词）。
+        out.push({ runId: r.runId ?? id, state: r.state, kind, provider: r.provider ?? null, externalId: r.externalId ?? null, updatedAt: r.updatedAt ?? null, failure: r.failure ?? null });
       }
       // P1-4（2026-12-08）：近实时更新的服务端下发节奏（device-manager 同款——
       // Host 统一下发，客户端只夹取不各写一份）。panelMs＝页签静默轮询间隔，
@@ -529,6 +557,15 @@ export function createToolSurface(deps = {}) {
         // 功能 A（2026-12-07）：list 附带渲染所需的 mime/kind/尺寸 + 内容寻址 objectUrl，
         // 面板据此选 <img>/<audio>/<video> 与下载链接，无需对每个资产再 get 一次（免 N+1）。
         // assetIds/total 保持原契约不变（m1_ui field-contract 钉死），items 是增量字段。
+        // 批次 G 修订：老资产无 createdAt ⇒ 兜底对象文件 mtime（首落盘时间，真观测不编）；
+        // 文件已不在 ⇒ null ⇒ 面板显"无时间记录"（诚实）。deps.objectsDir 缺 ⇒ 跳过兜底。
+        let createdAtMs = Number.isFinite(m.createdAt) ? m.createdAt : null;
+        if (createdAtMs == null && deps.objectsDir) {
+          try {
+            const st = fs.statSync(path.join(deps.objectsDir, id.slice(7, 9), id));
+            if (Number.isFinite(st.mtimeMs)) createdAtMs = Math.round(st.mtimeMs);
+          } catch { /* 文件缺/不可读 ⇒ 留 null，不猜 */ }
+        }
         items.push({
           assetId: id,
           mime: m.mime || null,
@@ -537,6 +574,10 @@ export function createToolSurface(deps = {}) {
           width: Number.isFinite(m.width) ? m.width : null,
           height: Number.isFinite(m.height) ? m.height : null,
           durationMs: Number.isFinite(m.durationMs) ? m.durationMs : null,
+          // 批次 G2（2026-12-08，并行会话文件最小改动+披露）：时间戳上线——面板据此
+          // 显"产出先后"；老资产无 createdAt ⇒ 上面 mtime 兜底 ⇒ 都没有才 null。
+          createdAt: createdAtMs,
+          updatedAt: Number.isFinite(m.updatedAt) ? m.updatedAt : null,
           objectUrl: `/media/objects/${encodeURIComponent(id)}`,
         });
       }

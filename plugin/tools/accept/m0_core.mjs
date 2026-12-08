@@ -1739,6 +1739,29 @@ async function casePersistGate(h, ctx) {
     ok(rejected >= 15, `拒落太少（${rejected}）：闸门可能没真判`);
     return { detail: `正例 ${accepted} 条／拒落 ${rejected} 条` };
   });
+  // 批次 G2（2026-12-08 用户需求"看出样本产出先后"）：createdAt 首落盘打戳。
+  await h.test('批次G2：首落盘打 createdAt（有限正数）；同资产再落盘不漂移', async () => {
+    const bytes = uniqBytes('batch-g2-createdat');
+    const r1 = await core.persistArtifact({ bytes, manifest: baseManifest(), models });
+    const m1 = await core.manifestsTable.get(r1.assetId);
+    ok(Number.isFinite(m1.createdAt) && m1.createdAt > 0, `首落盘必须打 createdAt（实得 ${m1.createdAt}）`);
+    ok(Number.isFinite(m1.updatedAt) && m1.updatedAt > 0, 'updatedAt 原语义保留');
+    // 再落盘同一资产：无论走 dedup 还是覆写路径，createdAt 都不得变（创建时间唯一）。
+    const r2 = await core.persistArtifact({ bytes, manifest: baseManifest(), models });
+    const m2 = await core.manifestsTable.get(r2.assetId);
+    eq(m2.createdAt, m1.createdAt, '同资产再落盘 createdAt 不得漂移');
+    // G 修订（用户追问"样本的时间没法显示么"）：老资产（改动前落盘、无 createdAt）
+    // ⇒ list 兜底对象文件 mtime（内容寻址 wx 只写不改 ⇒ mtime＝首落盘时间，真观测）。
+    // 判据直接改库里记录模拟"老资产"，再走真 tools list handler（objectsDir 经 kernel 注入）。
+    const rest = { ...m1 };
+    delete rest.createdAt;
+    await core.manifestsTable.put(r1.assetId, rest);
+    const listRes = await core.callHost('asset', { action: 'list' }, 'card');
+    const it = ((listRes && listRes.items) || []).find((x) => x.assetId === r1.assetId);
+    ok(it && Number.isFinite(it.createdAt) && it.createdAt > 0,
+      `对象文件在 ⇒ createdAt 应兜底文件 mtime（实得 ${it && it.createdAt}）`);
+    return { detail: `createdAt=${m1.createdAt}；mtime 兜底=${it && it.createdAt}` };
+  });
   await h.test('实测口径：id 由 core 用 node:crypto 算，provider 自报不符即丢', async () => {
     const m = baseManifest();
     m.id = 'sha256:' + '0'.repeat(64);

@@ -1,0 +1,45 @@
+{
+  "id": "m4-ltx-i2v",
+  "attestedAt": "2026-12-08T15:20:00+08:00",
+  "capability": "video/ltx-2.5-22b-distilled-nvfp4 i2v (image-to-video, first-frame conditioning)",
+  "method": "ComfyUI :8188 真跑（/upload/image + /prompt + /history），与 Day-0 m3 attest 同口径；本次跑只为取证，产物不入资产库",
+  "engine": "ltx",
+  "comfyCommit": null,
+  "comfyCommitNote": "未取到 git commit（如实 null）；节点版本同 m3 Day-0（全核心节点）",
+  "refImage": {
+    "assetId": "sha256:6b4a1d9740c2b6fcbb09bc6ed3ad565d4a295a6b7ae9849f6c01e73e055db940",
+    "role": "img2img",
+    "note": "资产库内容寻址对象（正式入库那张美女抱柴犬图）"
+  },
+  "promptId": "f8c15c88-1769-402e-ac25-6c87da25054b",
+  "wallMs": 109342,
+  "wallMsSource": "client-side poll wall (submit→history completed)",
+  "graph": {
+    "file": "docs/attest/m4-ltx-i2v-graph.json",
+    "sha16": "d06ead20479bf648",
+    "note": "pyJsonStringify canonical 形态；浮点 .0 形态由 compile 按 LTX_FLOAT_LITERALS 回填"
+  },
+  "artifact": {
+    "nodeId": "20",
+    "filename": "attest_ltx_i2v_00001_.mp4",
+    "subfolder": "dsh",
+    "type": "output",
+    "sha256": "07a946b1276a073664103df182961c5cf986cf1cc1007d28da4f298895cadd0c",
+    "bytes": 1112735,
+    "probe": {
+      "width": 512,
+      "height": 512,
+      "r_frame_rate": "24/1",
+      "nb_frames": "121"
+    },
+    "containerDuration": 5.041666666666667
+  },
+  "output": {
+    "width": 512,
+    "height": 512,
+    "fps": 24,
+    "length": 121,
+    "durationMs": 5041.666
+  },
+  "source": "measured"
+}
