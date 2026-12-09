@@ -391,7 +391,11 @@ export function createMediaKernel(opts = {}) {
         for (const c of safeCaps(h.provider)) {
           // 2026-12-09：能力行尾挂提示词风格 token（首次提示词扩写按此分流；
           // 完整 guidance 走 config{action:'promptGuides'}，token 纪律：全文不进常驻提示词）。
-          lines.push(`- ${name} · ${c.kind}/${c.model}：modes=${(c.modes || []).join('|') || 'n/a'}，maxRefs=${c.maxRefs ?? 0}，maxVariants=${c.maxVariants ?? 1}，watch=${c.watch || 'none'}，cancel=${(c.cancelModes || []).join('|') || 'hard(默认)'}，vram=${c.vramProfile ? `${c.vramProfile.peakMiB}MiB/${c.vramProfile.wallMs ?? '?'}ms` : '未观测'}，${promptStyleToken({ provider: name, model: c.model ?? null, kind: c.kind ?? null })}`);
+          // 2026-12-09 r2v：按模式参考图上限随行如实带（h3 i2v:1,r2v:9）——标量 maxRefs
+          // 是单图基线口径，agent 不该拿它猜 r2v 上限；与客户端多选上限同源。
+          const mrm = c.maxRefsByMode && typeof c.maxRefsByMode === 'object'
+            ? Object.entries(c.maxRefsByMode).map(([m, n]) => `${m}:${n}`).join(',') : '';
+          lines.push(`- ${name} · ${c.kind}/${c.model}：modes=${(c.modes || []).join('|') || 'n/a'}，maxRefs=${c.maxRefs ?? 0}${mrm ? `，maxRefsByMode=${mrm}` : ''}，maxVariants=${c.maxVariants ?? 1}，watch=${c.watch || 'none'}，cancel=${(c.cancelModes || []).join('|') || 'hard(默认)'}，vram=${c.vramProfile ? `${c.vramProfile.peakMiB}MiB/${c.vramProfile.wallMs ?? '?'}ms` : '未观测'}，${promptStyleToken({ provider: name, model: c.model ?? null, kind: c.kind ?? null })}`);
         }
       }
       const [dev] = compute.snapshot();
@@ -418,6 +422,10 @@ export function createMediaKernel(opts = {}) {
             // 创作面板的配方下拉与参考图配方自动切换读同源数据，不再空转。
             recipes: Array.isArray(c.recipes) ? [...c.recipes] : [],
             maxRefs: c.maxRefs ?? 0,
+            // 2026-12-09 r2v 教训：按模式参考图上限必须随能力下发——客户端读
+            // curCap.maxRefsByMode.r2v 当 r2v 多选上限，投影漏发 ⇒ 客户端兜底 1 ⇒
+            // 九张多选退化成单选（provider 声明了、客户端读不到＝另一种静默丢）。
+            maxRefsByMode: c.maxRefsByMode && typeof c.maxRefsByMode === 'object' ? { ...c.maxRefsByMode } : {},
             recipeModes: c.recipeModes && typeof c.recipeModes === 'object' ? { ...c.recipeModes } : {},
             // 批次 D（2026-12-08 UX）：显存档案随能力下发——创作页的提交前预估
             // （耗时/显存峰值）读它；provider 没报 ⇒ null（面板显"未观测"，不猜数）。

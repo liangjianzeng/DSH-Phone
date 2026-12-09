@@ -143,11 +143,15 @@ async function bootPlugin(opts = {}) {
     comfyui: await importFrom(srcRoot, 'providers/comfyui/provider.mjs'),
     music: await importFrom(srcRoot, 'providers/music/provider.mjs'),
     cloud: await importFrom(srcRoot, 'providers/cloud-provider.mjs'),
+    video: await importFrom(srcRoot, 'providers/video-gen/provider.mjs'),
   };
   const made = [];
   if (want.includes('comfyui')) made.push(mods.comfyui.createComfyuiProvider({}));
   if (want.includes('music')) made.push(mods.music.createMusicProvider({ baseUrl: MUSIC_BASE_URL }));
   if (want.includes('cloud')) made.push(mods.cloud.createCloudProvider({ baseUrl: CLOUD_BASE_URL }));
+  // 2026-12-09：video 不在默认注册序（PROVIDER_ORDER 固定 ⇒ 冻结文本行序固定），
+  // 但投影对账案要它——bootPlugin({providers:['video']}) 单独起一份。
+  if (want.includes('video')) made.push(mods.video.createVideoProvider({}));
   for (const p of made) kernel.registerProvider(p);
   const section = sections.find((s) => s.name === 'media-core');
   if (!section) throw failure('DEPENDENCY_MISSING', 'src/index.mjs 没有注册 name=media-core 的 systemPrompt 段（冻结对象不存在）');
@@ -568,6 +572,29 @@ async function caseCaps(h) {
       const issues = verifyProvenance(manifest.provenance?.files);
       eq(issues.length, 0, `注册表来源变了但 capability_expected.json 未更新：${JSON.stringify(issues)}`);
       return { detail: `${Object.keys(manifest.provenance?.files || {}).length} 个来源文件哈希一致` };
+    });
+
+    // 2026-12-09 r2v 单选回归教训：provider 能力声明了 maxRefsByMode（r2v 九张），但 kernel
+    // 投影白名单漏发 ⇒ 客户端拿到的是投影对象 ⇒ r2vMaxRefs 兜底 1 ⇒ 九张多选退化单选
+    // （provider 声明了、客户端读不到＝另一种静默丢）。本案钉「provider 声明 → 投影下发」
+    // 同源：客户端要读的字段必须随能力下发。
+    await h.test('kernel 投影随能力下发 maxRefsByMode：h3 r2v=9/i2v=1（客户端可读，投影不漏字段）', async () => {
+      const home3 = makeHome('promptcaps-proj');
+      try {
+        const b = await bootPlugin({ home: home3, providers: ['video'] });
+        const caps = b.kernel.providerCapabilities();
+        const h3 = caps.find((c) => c && /minimax/i.test(String(c.model)));
+        ok(!!h3, 'h3 能力缺席（video 投影为空）');
+        ok(h3.modes.includes('r2v'), `h3 modes 应含 r2v（实得 ${JSON.stringify(h3.modes)}）`);
+        eq(h3.maxRefsByMode && h3.maxRefsByMode.r2v, 9, 'maxRefsByMode.r2v 应为 9——投影漏发此字段＝客户端多选退化单选（2026-12-09 教训）');
+        eq(h3.maxRefsByMode && h3.maxRefsByMode.i2v, 1, 'maxRefsByMode.i2v 应为 1（首帧单图）');
+        // 回归：2026-08 矩阵补足字段不因本次 addition 丢失
+        ok(Array.isArray(h3.recipes) && h3.recipes.includes('minimax.h3.fl2va.r2v'), 'r2v 配方应在投影 recipes 清单');
+        eq(h3.recipeModes && h3.recipeModes['minimax.h3.fl2va.r2v'], 'r2v', 'recipeModes 应同源下发');
+        return { detail: `投影带出：modes=${h3.modes.join('|')} maxRefsByMode=${JSON.stringify(h3.maxRefsByMode)}` };
+      } finally {
+        home3.cleanup();
+      }
     });
 
     await h.test('真变异反证①：music 能力 kind 改成 ace_step ⇒ absent+required 双红必须被抓住', async () => {
