@@ -243,6 +243,47 @@ const ATTEST_H3_I2V = Object.freeze({
   out: '910e29d21bb115a8055cb09aad6ad1bbd01e33d47cb374485748b221cb448063',
   attestedAt: '2026-12-08T21:14:00+08:00',
 });
+
+// h3 r2v（2026-12-09 能力扩充 · 用户指示"先实现 h3 的 r2v 能力"）：参考生视频（ref2va）。
+// MiniMaxH3ReferenceToVideo（comfy_extras/nodes_minimax_h3.py:259）：prompt＋参考图/视频/音频
+// ⇒ conditioning + AV latent。**节点与 ImageToVideo 输出同构**（positive/LATENT ⇒ 图尾节点
+// 7–15 全复用），差别只在节点 6：class_type＋ref_image_size（COMBO match|max，默认 match）
+// ＋ref_images（COMFY_AUTOGROW_V3：模板前缀 ref_image_、max=9——活体 object_info 与节点源码
+// TemplatePrefix(max=9) 双证）。参考语义＝**主体参考**（非首帧）：prompt 里用 <Picture i>
+// 标签按序指名（1-based per type，节点 description 原文）；vae 不接则参考图只条件化文本
+// 编码器（节点 tooltip）⇒ 与 i2v 同接 vae。
+// 模板同构 i2v：H3_GRAPH_TEXT 派生＋9 张 LoadImage（IMG0..IMG8）预接满 ref_images dict；
+// compile 按实际 refs 数裁（留 IMG0..N-1、删其余节点与 dict 尾项）——模板字节锁不随图数动。
+export const H3_R2V_MAX_REFS = 9; // 节点 autogrow max=9（nodes_minimax_h3.py TemplatePrefix；活体 object_info 同）
+const H3_R2V_GRAPH_TEXT = Object.freeze(
+  H3_GRAPH_TEXT
+    .replace('"6": {"class_type": "MiniMaxH3ImageToVideo"', '"6": {"class_type": "MiniMaxH3ReferenceToVideo"')
+    .replace('"length": 39}},',
+      '"length": 39, "ref_image_size": "match", "ref_images": {"ref_image_0": ["IMG0", 0], "ref_image_1": ["IMG1", 0], "ref_image_2": ["IMG2", 0], "ref_image_3": ["IMG3", 0], "ref_image_4": ["IMG4", 0], "ref_image_5": ["IMG5", 0], "ref_image_6": ["IMG6", 0], "ref_image_7": ["IMG7", 0], "ref_image_8": ["IMG8", 0]}}},')
+    .replace('{\n  "1": {"class_type": "UNETLoader"',
+      '{\n' + Array.from({ length: H3_R2V_MAX_REFS }, (_, i) => `  "IMG${i}": {"class_type": "LoadImage", "inputs": {"image": "REF_PLACEHOLDER"}},\n`).join('') + '  "1": {"class_type": "UNETLoader"'),
+);
+if (!H3_R2V_GRAPH_TEXT.includes('"class_type": "MiniMaxH3ReferenceToVideo"')
+  || !H3_R2V_GRAPH_TEXT.includes('"ref_image_8": ["IMG8", 0]')
+  || H3_R2V_GRAPH_TEXT.split('REF_PLACEHOLDER').length - 1 !== H3_R2V_MAX_REFS) {
+  throw new Error('H3_R2V_GRAPH_TEXT 派生失败（ReferenceToVideo/ref_images 9 项/9×LoadImage 不齐）——拒落半截图');
+}
+const H3_R2V_SHA16 = recipeSha16(H3_R2V_GRAPH_TEXT).sha16;
+const H3_R2V_CORE_NODES = Object.freeze([
+  ...H3_CORE_NODES.filter((n) => n !== 'MiniMaxH3ImageToVideo'), 'MiniMaxH3ReferenceToVideo', 'LoadImage',
+]);
+// m7 attest（2026-12-09 live 跑）：r2v 主体参考条件化真跑——**真 compile 链**（r2v 配方＋
+// <Picture 1> 标签 prompt），生产档 1312×768（defaultResolution 832×480 经 adaptCanvas 短边
+// 抬 768 吸附；m6 的 832×480 是直改图绕过 compile 的档位，本次不沿用）；39 帧档；单参考图。
+const ATTEST_H3_R2V = Object.freeze({
+  wallMs: 84314, // m7 live 实测（客户端 poll wall：submit→history completed）
+  note: 'm7 live：ref2va 主体参考条件化真跑（真 compile 链；生产档 1312×768＝adaptCanvas 后档位；39 帧档；prompt 带 <Picture 1> 标签；单参考图）',
+  promptId: 'b149f04c-d52a-4c06-a144-a8e8576560ad',
+  host: 'comfyui:8188',
+  seed: 20261209,
+  out: '247051c355d40d6ab0bfb344af5d299eed229e4331a3f48aba6ecfafc94be221',
+  attestedAt: '2026-12-09T15:03:38+08:00',
+});
 const LTX_SHA16 = 'f94eb8460c828975';
 
 /** i2v 图锁字节：从 m4 归档直读（单一事实源，免手抄转录错）。
@@ -400,6 +441,85 @@ export const VIDEO_RECIPES = Object.freeze({
       day0Position: 'supported-but-outside-trained-range',
       note: '同 h3 t2v：39 帧在训练范围外（旗不洗白）',
     }),
+    maxRefs: 1, // 首帧条件化单图（MiniMaxH3ImageToVideo.first_frame）；能力声明 maxRefsByMode 同源此值
+  },
+
+  // h3 r2v（2026-12-09 能力扩充 · 用户指示）：参考生视频（ref2va）——主体参考条件化。
+  // 结构锁＝t2v 图＋MiniMaxH3ReferenceToVideo＋9×LoadImage 预接 ref_images；档位/口径与 h3 i2v 同源同纪律。
+  // prompt 须用 <Picture i> 标签按序指名参考图（节点 description；1-based per type）——
+  // agent 流程与 UI 文案都带这条约定（definitions.mjs refAssets 描述＋client.js r2v 提示）。
+  'minimax.h3.fl2va.r2v': {
+    id: 'minimax.h3.fl2va.r2v',
+    provider: 'video',
+    revision: 1,
+    kind: 'video',
+    engine: 'h3',
+    mode: 'r2v',
+    graphText: H3_R2V_GRAPH_TEXT,
+    sha16: H3_R2V_SHA16,
+    argBindings: Object.freeze({
+      ...H3_ARG_BINDINGS,
+      // r2v 参考图绑定：IMGk.image（k=0..8；模板预接 9 张，compile 按实际 refs 数裁剪）。
+      // 与 i2v 的 refImage:'IMG.image' 同形态——绑定表＝spec→图写入点的契约（首图沿用 refImage 键名，
+      // 血缘/上传名兼容 i2v 的 refImageName 字段口径）。
+      ...Object.fromEntries(Array.from({ length: H3_R2V_MAX_REFS }, (_, i) => [i === 0 ? 'refImage' : `refImage${i}`, `IMG${i}.image`])),
+      refImageSize: '6.ref_image_size',
+    }),
+    floatBindings: H3_FLOAT_BINDINGS,
+    presets: {
+      'day0-min': { width: 832, height: 480, length: 39, steps: 4 },
+      'vae-int8': { vaeVideo: 'minimax_h3_video_vae_int8_convrot.safetensors' },
+      'vae-fp16-fallback': { vaeVideo: 'minimax_h3_video_vae_fp16.safetensors' },
+    },
+    vaeDefault: 'minimax_h3_video_vae_int8_convrot.safetensors',
+    vaeFallback: 'minimax_h3_video_vae_fp16.safetensors',
+    vaeDefaultAttested: false, // 同 h3 i2v：int8 默认档真跑验证留 lead 排期
+    defaultResolution: Object.freeze({ width: 832, height: 480 }),
+    unattestedPresets: Object.freeze([
+      'turbo-4step-768p', // loras/minimax_h3_fl2v_turbo_4step_768p：盘上有，未 attest
+      'latent-upscale', // latent_upscale_models/minimax_h3_latent_upscaler：未 attest
+      // 注：t2v/i2v 条目里的 'ref2v-turbo-4step' 未 attested 旗保留不动（锁字节）——
+      // 该预设的主体（ref2v 路径）现已是本配方本身；turbo-4step 变体仍未 attest。
+    ]),
+    requires: {
+      nodes: { core: [...H3_R2V_CORE_NODES], custom: [] }, // ReferenceToVideo/LoadImage 均核心节点（nodes_minimax_h3.py 在 comfy_extras）
+      comfyCommit: ATTEST_H3.comfyCommit,
+      customNodeVersions: {}, // 全核心节点 ⇒ 如实记空（同 h3 全链口径）
+      models: H3_MODELS,
+    },
+    sampling: Object.freeze({ steps: 4, sampler: 'res_multistep', scheduler: 'simple', denoise: 1.0, fps: 24, length: 39 }),
+    vramProfile: null,
+    vramCaliber: Object.freeze({
+      source: 'measured',
+      caliber: 'pool_staged_weights',
+      stagedWeightMB: ATTEST_H3.stagedWeightMB,
+      poolPeakGiB: ATTEST_H3.poolPeakGiB,
+      perModelIncrement: 'unobserved',
+      why: '同 h3 t2v：GB10 NVML 掉线 ⇒ 单模型增量不可剥离，不猜数',
+    }),
+    wallMs: Object.freeze({ value: ATTEST_H3_R2V.wallMs, source: ATTEST_H3_R2V.wallMs != null ? 'measured' : null, note: ATTEST_H3_R2V.note }),
+    evidence: {
+      promptId: ATTEST_H3_R2V.promptId,
+      host: ATTEST_H3_R2V.host,
+      wallMs: ATTEST_H3_R2V.wallMs,
+      seed: ATTEST_H3_R2V.seed,
+      out: ATTEST_H3_R2V.out ? `sha256:${ATTEST_H3_R2V.out}` : null,
+    },
+    attest: { file: 'docs/attest/m7-h3-r2v-2026-12-09.json', attestedAt: ATTEST_H3_R2V.attestedAt },
+    defaultLength: 39, // 回落档＝attest 真跑档（2026-12-08 裁决修订决策②同口径）
+    frameRangeFlag: Object.freeze({
+      trainedRangeFrames: [124, 362],
+      trainedRangeSource: 'inferred', // ReferenceToVideo.length 节点 tooltip（"trained range is ~124-362"，与 ImageToVideo 同档）
+      day0Frames: 39,
+      day0Position: 'supported-but-outside-trained-range',
+      note: '同 h3 i2v：39 帧在训练范围外（旗不洗白）；节点默认档 124 帧在范围内但参考 token 逐步随采样 ⇒ 更慢',
+    }),
+    /** r2v 特有：参考图上限（节点 autogrow max=9）与 ref_image_size 档位口径。
+     *  模板锁 'match'（字节锁）；改档走 providerParams.refImageSize（compile 写 6.ref_image_size）。
+     *  ref_image_size 语义（节点 tooltip）：'match'＝参考图保比例降采样到生成像素面积；
+     *  'max'＝参考管线 2048px 短边（主体一致性最好，但参考 token 逐步随采样 ⇒ 可能慢数倍）。 */
+    maxRefs: 9,
+    refImageSizeDefault: 'match',
   },
 
   'ltx25.distilled.nvfp4.t2v': {
@@ -519,6 +639,7 @@ export const VIDEO_RECIPES = Object.freeze({
     audioDeviation: Object.freeze({ note: 'LTX 产物音轨比视频短 ~0.11s（模型行为，同 m3 Day-0）；compose 拼接时按视频轨对齐', source: 'measured' }),
     defaultResolution: Object.freeze({ width: 512, height: 512 }),
     defaultLength: 121, // 留空回落档 = m4 attest 真跑档（121 帧@24fps ≈ 5.04s；2026-12-08 用户裁决修订决策②）
+    maxRefs: 1, // 首帧条件化单图；能力声明 maxRefsByMode 同源此值
   },
 });
 

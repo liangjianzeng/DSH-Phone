@@ -761,7 +761,7 @@ async function caseContract(h, ctx, argv) {
     return { detail: '三重锁的归因码在词表里（23 码版），不另立新码' };
   });
   await h.test('配方注册表事实：videoRecipeFor 解析 h3/ltx 两配方，锁位 sha16 两次取值确定', () => {
-    eq(listVideoRecipes().length, 4, '视频配方应恰为四条：h3 t2v / h3 i2v（m6 2026-12-08 attest）/ ltx t2v / ltx i2v（m4 2026-12-08 attest）');
+    eq(listVideoRecipes().length, 5, '视频配方应恰为五条：h3 t2v / h3 i2v（m6 2026-12-08 attest）/ h3 r2v（m7 2026-12-09 attest）/ ltx t2v / ltx i2v（m4 2026-12-08 attest）');
     const h3 = videoRecipeFor({ engine: 'h3' });
     const ltx = videoRecipeFor({ engine: 'ltx' });
     eq(h3.id, 'minimax.h3.fl2va.t2v', 'h3 配方 id');

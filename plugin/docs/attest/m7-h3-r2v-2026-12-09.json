@@ -1,0 +1,39 @@
+{
+  "id": "m7-h3-r2v",
+  "attestedAt": "2026-12-09T15:03:38+08:00",
+  "capability": "video/minimax-h3-fl2va-int8 r2v (reference-to-video, subject-ref conditioning 1..9)",
+  "method": "ComfyUI :8188 真跑（/upload/image + /prompt + /history），与 m4/m6 同口径；图走**真 compile 链**（r2v 配方＋<Picture 1> 标签 prompt＋providerParams.seed），与 m5/m6 的直改图不同——本次验的是 compile→图→引擎全链；本次跑只为取证，产物不入资产库",
+  "engine": "h3",
+  "comfyCommit": "1e719279f56558b2c6d5d2f2aa590b197559f1f6",
+  "comfyCommitNote": "git -C ~/ComfyUI rev-parse HEAD 实测值，与配方三重锁 comfyCommit（ATTEST_H3.comfyCommit，recipe.mjs:35）一致 ⇒ 锁活体对账通过（强于 m6 的 null 口径）",
+  "refImage": {
+    "assetId": "sha256:115db91e71aa9a2f4625a9ccd90fff0400d069e5fa514d811b239e6a3485bc0b",
+    "role": "img2img",
+    "note": "资产库内容寻址对象（红裙 jpg 1280×2849；m4/m6 同一张）；以 compile 产物名 dsh_r2v_attest_attest-m7_0.png 上传（jpg 字节以 .png 名，ComfyUI 内容嗅探解码——m6 已证同口径）"
+  },
+  "promptId": "b149f04c-d52a-4c06-a144-a8e8576560ad",
+  "wallMs": 84314,
+  "wallMsSource": "client-side poll wall (submit→history completed)",
+  "graph": {
+    "sha16": "86698a89cc5d50c2",
+    "note": "h3 t2v 图派生：node6 换 MiniMaxH3ReferenceToVideo（outputs 与 ImageToVideo 同构 positive/LATENT ⇒ 图尾 7–15 全复用）；ref_images autogrow 9 预接、compile 按实际 refs 数裁到 1；ref_image_size 模板锁 match；vae 接 node6（ref2va 条件化文本编码器）；浮点位经 pyJsonStringify 保 1.0/24.0 字面量形态（裸 JSON.stringify 会把 pyfloat 压成 {} ⇒ /prompt 400，本次已修跑手）"
+  },
+  "artifact": {
+    "nodeId": "15",
+    "filename": "m7_h3_r2v_00001_.mp4",
+    "subfolder": "attest",
+    "type": "output",
+    "sha256": "247051c355d40d6ab0bfb344af5d299eed229e4331a3f48aba6ecfafc94be221",
+    "bytes": 1514480,
+    "probe": { "width": 1312, "height": 768 },
+    "probeNote": "ffprobe 实测 1312×768、nb_frames=39 与请求值一致；档位＝生产口径：defaultResolution 832×480 经 h3 adaptCanvas（短边<768 等比抬 768、round-32）吸附为 1312×768——m6 的 832×480 是直改图绕过 compile 的档位，本次走真 compile 链不沿用"
+  },
+  "output": { "width": 1312, "height": 768, "fps": 24, "length": 39 },
+  "source": "measured",
+  "deviations": [
+    "39 帧在训练范围（~124-362）外（同 h3 t2v day0 / m6 口径，旗不洗白）",
+    "主体参考只锁身份来源；运动/场景一致性靠提示词与训练先验（ref2v-turbo-4step lora 路径盘上有但未 attest，仍登记 unattested）",
+    "本次跑单参考图（1/9）——9 图 autogrow 上限是节点 object_info＋节点源码 TemplatePrefix(max=9) 双证；多图路径 compile 层已验（m0/m3 判据），引擎侧只真跑 1 张档",
+    "prompt 描述词（red fox）与参考图内容（红裙人物）非同一主体——取证目标是 ref2va 条件化链路与 <Picture i> 标签约定，不是主体保真度"
+  ]
+}

@@ -165,6 +165,10 @@ window.__ModuleLoader__.load({
         createRefLabel: 'Ref image (mode source)', createRefHint: 'Pick/upload an image ⇒ switches to a ref recipe; omitted W×H ⇒ derived from source aspect',
         createRefNone: 'No ref', createRefEmpty: 'Repo has no image assets — upload or capture one',
         createRefUnsupported: 'This backend declares no ref recipe (i2v/i2i not landed)', createR2vUnsupported: 'r2v: no engine declares it (maxRefs=1) — not opened',
+        // 2026-12-09 r2v：多选提示＋计数＋<Picture i> 约定（节点 description：prompt 用 <Picture i> 按序指名参考图，1-based）。
+        createRefR2vHint: 'r2v: pick reference images (subject refs, not first frames) — refer to each in the prompt as <Picture 1>, <Picture 2>… in order',
+        createRefMultiSelected: 'Selected {n}/{max} reference images',
+        createRefMaxHit: 'Up to {max} reference images — deselect one first',
         createRefUpload: 'Upload', createRefCamera: 'Camera', createRefReset: 'Reset', createRefRefresh: 'Refresh',
         createRefImageOnly: 'Image only (got {got})', createRefNoSeam: 'Ingest seam absent — remote media unavailable',
         // 2026-12-09 user request: APK photo-bridge ingest arming hint (tap App camera/gallery; image goes to asset library, not composer).
@@ -245,6 +249,7 @@ window.__ModuleLoader__.load({
         ppFrameRate: 'Frame rate', ppNegative: 'Negative', ppAudioFrames: 'Audio frames',
         ppAudioFrameRate: 'Audio frame rate', ppLoraStrength: 'LoRA strength', ppVaeVideo: 'Video VAE',
         ppVideoCfg: 'Video CFG', ppAudioCfg: 'Audio CFG', ppSigmas: 'Sigmas',
+        ppRefImageSize: 'Ref image size (match|max)',
         ppLyrics: 'Lyrics', ppDurationS: 'Duration (s)', ppBpm: 'BPM',
         ppInferenceSteps: 'Inference steps', ppThinking: 'Thinking', ppGuidanceScale: 'Guidance scale',
         ppKeyScale: 'Key scale', ppTimeSignature: 'Time signature', ppVocalLanguage: 'Vocal language',
@@ -298,6 +303,10 @@ window.__ModuleLoader__.load({
         createRefLabel: '参考图（模式来源）', createRefHint: '选图/上传 ⇒ 切参考图配方；不给分辨率 ⇒ 按原图比例派生',
         createRefNone: '无参考图', createRefEmpty: '仓库无图像资产——可上传或拍照',
         createRefUnsupported: '当前后端无参考图配方（i2v/i2i 未落地）', createR2vUnsupported: 'r2v：无引擎声明（maxRefs=1），未开放',
+        // 2026-12-09 r2v：多选提示＋计数＋<Picture i> 约定（节点 description：prompt 用 <Picture i> 按序指名参考图，1-based）。
+        createRefR2vHint: 'r2v：选参考图（主体参考，非首帧）——提示词里用 <Picture 1>、<Picture 2>… 按序指名每张图片',
+        createRefMultiSelected: '已选 {n}/{max} 张参考图',
+        createRefMaxHit: '最多 {max} 张参考图——先取消一张再选',
         createRefUpload: '上传', createRefCamera: '拍照', createRefReset: '重置', createRefRefresh: '重载',
         createRefImageOnly: '只收图像（实得 {got}）', createRefNoSeam: '入库缝缺席——remote media 不可用',
         // 2026-12-09 用户要求：APK 照片桥接入库的等待提示（点 App 拍照/相册；图直接进资产库不进输入框）。
@@ -376,6 +385,7 @@ window.__ModuleLoader__.load({
         ppFrameRate: '帧率', ppNegative: '负面提示', ppAudioFrames: '音频帧数',
         ppAudioFrameRate: '音频帧率', ppLoraStrength: 'LoRA 强度', ppVaeVideo: '视频 VAE',
         ppVideoCfg: '视频 CFG', ppAudioCfg: '音频 CFG', ppSigmas: 'Sigmas',
+        ppRefImageSize: '参考图尺寸档（match|max）',
         ppLyrics: '歌词', ppDurationS: '时长（秒）', ppBpm: 'BPM',
         ppInferenceSteps: '推理步数', ppThinking: '思考模式', ppGuidanceScale: '引导强度',
         ppKeyScale: 'Key scale', ppTimeSignature: '拍号', ppVocalLanguage: '人声语言',
@@ -1514,6 +1524,9 @@ function assetPreview(item, t, onImageClick, altText) {
       length: 'ppLength', fps: 'ppFps', frameRate: 'ppFrameRate', negative: 'ppNegative',
       audioFrames: 'ppAudioFrames', audioFrameRate: 'ppAudioFrameRate', loraStrength: 'ppLoraStrength',
       vaeVideo: 'ppVaeVideo', videoCfg: 'ppVideoCfg', audioCfg: 'ppAudioCfg', sigmas: 'ppSigmas',
+      // 2026-12-09 r2v：参考图尺寸档（match|max，providerParams 逃生舱；r2v 配方专用键，
+      // t2v/i2v 给了会被 provider 响亮拒——网格是 declaredParams 全并集，标签在册保机判完整）。
+      refImageSize: 'ppRefImageSize',
       lyrics: 'ppLyrics', duration_s: 'ppDurationS', bpm: 'ppBpm',
       inference_steps: 'ppInferenceSteps', thinking: 'ppThinking', guidance_scale: 'ppGuidanceScale',
       key_scale: 'ppKeyScale', time_signature: 'ppTimeSignature', vocal_language: 'ppVocalLanguage',
@@ -1629,6 +1642,9 @@ function assetPreview(item, t, onImageClick, altText) {
       // i2v 参考图（2026-12-08 用户要求纳入 UI）：选图 ⇒ spec.refAssets；
       // 不给分辨率 ⇒ 工具线按参考图实测 dims 原图比例派生（provider resolveAspectDims）。
       const [refAssetId, setRefAssetId] = useState('');
+      // r2v 多选（2026-12-09）：i2v/i2i 保持单选（refAssetId），r2v 用本数组（1..maxRefsByMode.r2v，
+      // 上限读能力组不手写镜像）。两状态互相独立：切模式保留各自选择、不混带（buildSpec 按模式路由）。
+      const [refAssetIds, setRefAssetIds] = useState([]);
       const [refItems, setRefItems] = useState(null); // null=未取/未接通（不装已有清单）
       const [refError, setRefError] = useState(null);
       // 2026-12-09 用户要求"上传后是否成功不知道"：入库成功态显式上屏（绿条＋尺寸＋来源），
@@ -1676,10 +1692,24 @@ function assetPreview(item, t, onImageClick, altText) {
       }, [props && props.loadRefs, refReload]);
 
       const onRefChange = (v) => {
+        // 2026-12-09 r2v：清图＝两侧清空；r2v＝多选切换（上限读能力组 maxRefsByMode.r2v，
+        // 满时响亮给原因不静默丢）；其余参考模式＝单选（现语义）。
+        if (v === '') { setRefAssetId(''); setRefAssetIds([]); return; }
+        if (selMode === 'r2v') {
+          setRefAssetIds((prev) => {
+            if (prev.includes(v)) return prev.filter((x) => x !== v);
+            if (prev.length >= r2vMaxRefs) { setRefError(tk(t, 'createRefMaxHit').replace('{max}', String(r2vMaxRefs))); return prev; }
+            return [...prev, v];
+          });
+          setRefAssetId(''); // r2v 模式下单选残留不留（宫格选中态不跨模式混带）
+          return;
+        }
         setRefAssetId(v);
         // 选图 ⇒ 切到支持参考图的配方（同源能力组 recipeModes 派生，不手写镜像）；
         // 清图 ⇒ 配方不动（用户可自改）。t 配方带 ref 会被 provider 响亮拒。
-        if (v && refMode) {
+        // 2026-12-09 r2v 修：当前模式已需参考图（i2v/i2i/r2v）就不切——否则 r2v 模式下
+        // 选图会被自动切回 i2v（refMode 只指 i2v/i2i）。
+        if (v && refMode && !['i2v', 'i2i', 'r2v'].includes(selMode)) {
           const hit = kindCaps.find((c) => c && c.recipeModes && Object.values(c.recipeModes).includes(refMode));
           const rid = hit ? Object.keys(hit.recipeModes).find((r) => hit.recipeModes[r] === refMode) : null;
           const cur = typeof pparams.recipeId === 'string' ? pparams.recipeId.trim() : '';
@@ -1706,9 +1736,16 @@ function assetPreview(item, t, onImageClick, altText) {
               setRefIngesting(false);
               const id = out && out.assetId;
               if (!id) { setRefError(String((out && (out.error || out.code)) || 'ingest 没回 assetId')); return; }
-              setRefAssetId(id);
+              // 2026-12-09 r2v：r2v 模式入库 ⇒ 进多选集合（遵守上限，满时不静默丢）；
+              // 其余模式保持单选语义。
+              if (selMode === 'r2v') {
+                setRefAssetIds((prev) => (prev.includes(id) ? prev : (prev.length >= r2vMaxRefs ? prev : [...prev, id])));
+              } else {
+                setRefAssetId(id);
+              }
               setRefIngestOk({ id, source });
-              if (refMode) {
+              // 自动切配方（2026-12-09 r2v 修）：当前模式已需参考图（i2v/i2i/r2v）就不切。
+              if (refMode && !['i2v', 'i2i', 'r2v'].includes(selMode)) {
                 const hit = kindCaps.find((c) => c && c.recipeModes && Object.values(c.recipeModes).includes(refMode));
                 const rid = hit ? Object.keys(hit.recipeModes).find((r) => hit.recipeModes[r] === refMode) : null;
                 if (rid) setPparams((prev) => ({ ...prev, recipeId: rid }));
@@ -1778,14 +1815,18 @@ function assetPreview(item, t, onImageClick, altText) {
       const recipeOptions = [...new Set(kindCaps.flatMap((c) => (
         Array.isArray(c && c.recipes) ? c.recipes : (c && c.recipeId ? [c.recipeId] : [])
       )))].filter(Boolean);
-      // 参考图模式可用性：能力组 modes 声明 i2v/i2i 才开放；r2v 无引擎声明
-      // （LTX maxRefs=1）⇒ 禁用芯片如实给原因，不装样子。
+      // 参考图模式可用性：能力组 modes 声明 i2v/i2i 才开放；r2v 自 2026-12-09 起 h3 能力组
+      // 有声明（attest m7），ltx 无引擎声明 ⇒ 禁用芯片如实给原因，不装样子。
       const capModes = [...new Set(kindCaps.flatMap((c) => (Array.isArray(c && c.modes) ? c.modes : [])))];
       const refMode = capModes.includes('i2v') ? 'i2v' : (capModes.includes('i2i') ? 'i2i' : null);
       const r2vSupported = capModes.includes('r2v');
       const curCap = kindCaps.find((c) => c && (
         Array.isArray(c.recipes) ? c.recipes.includes(pparams.recipeId) : c.recipeId === pparams.recipeId
       )) || null;
+      // r2v 参考图上限（2026-12-09）：读能力组 maxRefsByMode.r2v（单一真相源＝注册表 ⇒ 节点
+      // autogrow max），不手写镜像。旧服务端无 maxRefsByMode ⇒ r2vSupported 亦 false（modes 无
+      // r2v），本值不会被读到；兜底 1＝退化单选（不编 9）。
+      const r2vMaxRefs = (curCap && curCap.maxRefsByMode && curCap.maxRefsByMode.r2v) || 1;
       // 2026-12-09 用户要求：配方 ID 选择与"模式与参考图"本是同一根轴的两个入口
       // （配方＝引擎×模式；有无参考图决定 i 系模式）⇒ 融合为单一两级控件：
       // 一级模式段（能力组 recipeModes 并集派生）→ 二级模式内引擎/配方芯片
@@ -1819,6 +1860,9 @@ function assetPreview(item, t, onImageClick, altText) {
         return modeOrder[0] || (kind === 'video' ? 't2v' : 't2i');
       })();
       const modeNeedsRef = ['i2v', 'i2i', 'r2v'].includes(selMode);
+      // 宫格选中态按模式读（2026-12-09 r2v）：r2v＝多选集合、其余＝单选。空态判定两侧都盖。
+      const tileSel = (id) => (selMode === 'r2v' ? refAssetIds.includes(id) : refAssetId === id);
+      const tileNoneSel = refAssetId === '' && refAssetIds.length === 0;
       const pickMode = (m) => {
         const rids = modeRecipeGroups[m] || [];
         if (!rids.length) return;
@@ -1982,9 +2026,16 @@ function assetPreview(item, t, onImageClick, altText) {
         const pp = buildProviderParams();
         if (pp) spec.providerParams = pp;
         if (negative.trim()) spec.negative = negative.trim();
-        // i2v 参考图（2026-12-08）：选了图才挂 refAssets；t2v 不挂。
-        // 2026-12-09 融合：t 系模式不挂参考图（旧 refAssetId 残留不再偷带进 spec）。
-        if (refAssetId && modeNeedsRef) spec.refAssets = [{ assetId: refAssetId, role: 'img2img' }];
+        // 参考图挂接（2026-12-08 i2v / 2026-12-09 r2v）：r2v＝多选集合（1..上限，主体参考，
+        // <Picture i> 约定在提示文案）；i2v/i2i＝单选（现语义，判据 m1_ui 钉死本行字面形态）。
+        // t 系模式不挂参考图（旧选择残留不偷带进 spec）。
+        if (modeNeedsRef) {
+          if (selMode === 'r2v') {
+            if (refAssetIds.length) spec.refAssets = refAssetIds.map((id) => ({ assetId: id, role: 'img2img' }));
+          } else if (refAssetId) {
+            spec.refAssets = [{ assetId: refAssetId, role: 'img2img' }];
+          }
+        }
         const comp = buildComposition();
         if (comp) spec.composition = comp;
         const render = {};
@@ -2110,12 +2161,18 @@ function assetPreview(item, t, onImageClick, altText) {
           ? h('div', { style: PS.section, 'data-media-create-resolution': effProv || 'auto' },
             h('div', { style: PS.sectionTitle }, tk(t, 'createResTitle')),
             // 参考图在场 ⇒ 分辨率默认走原图比例派生（提交时服务端算）；显式宽×高最优先。
-            refAssetId && (refItems || []).find((it) => it.assetId === refAssetId)
-              ? h('div', { style: PS.meta, 'data-media-create-res-derived': true },
-                tk(t, 'createResDerived')
-                  .replace('{w}', String((refItems || []).find((it) => it.assetId === refAssetId).width))
-                  .replace('{h}', String((refItems || []).find((it) => it.assetId === refAssetId).height)))
-              : null,
+            // 2026-12-09 r2v：派生源按模式读——r2v＝首张（provider resolveAspectDims 取
+            // refs[0]，同口径），其余＝refAssetId。
+            (() => {
+              const selId = selMode === 'r2v' ? (refAssetIds[0] || '') : refAssetId;
+              const it = selId ? (refItems || []).find((x) => x.assetId === selId) : null;
+              return it
+                ? h('div', { style: PS.meta, 'data-media-create-res-derived': true },
+                  tk(t, 'createResDerived')
+                    .replace('{w}', String(it.width))
+                    .replace('{h}', String(it.height)))
+                : null;
+            })(),
             resKeys.length
               ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 } },
                 resPresetSupported
@@ -2237,9 +2294,9 @@ function assetPreview(item, t, onImageClick, altText) {
               // 边框一眼可辨；首格＝"不用参考图"。判据未钉死 select（regression 无引用），
               // 替换安全；objectUrl 缺失的格退化为"无预览"文字格，不编图。
               h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }, 'data-media-create-ref-grid': true },
-                h('button', { type: 'button', style: { ...PS.btn, minWidth: 76, height: 76, padding: 4, fontSize: 11, border: refAssetId === '' ? '2px solid var(--dsw-alias-state-business-primary)' : '1px solid var(--dsw-alias-border-l1)' }, onClick: () => onRefChange(''), 'data-media-create-ref-none': true },
+                h('button', { type: 'button', style: { ...PS.btn, minWidth: 76, height: 76, padding: 4, fontSize: 11, border: tileNoneSel ? '2px solid var(--dsw-alias-state-business-primary)' : '1px solid var(--dsw-alias-border-l1)' }, onClick: () => onRefChange(''), 'data-media-create-ref-none': true },
                   refItems === null ? tk(t, 'loadingLabel') : tk(t, 'createRefNone')),
-                ...(refItems || []).map((it) => h('button', { key: it.assetId, type: 'button', title: String(it.assetId), style: { ...PS.btn, padding: 4, width: 88, height: 76, display: 'inline-flex', flexDirection: 'column', gap: 2, alignItems: 'center', justifyContent: 'center', border: refAssetId === it.assetId ? '2px solid var(--dsw-alias-state-business-primary)' : '1px solid var(--dsw-alias-border-l1)' }, onClick: () => onRefChange(it.assetId), 'data-media-create-ref-tile': it.assetId },
+                ...(refItems || []).map((it) => h('button', { key: it.assetId, type: 'button', title: String(it.assetId), style: { ...PS.btn, padding: 4, width: 88, height: 76, display: 'inline-flex', flexDirection: 'column', gap: 2, alignItems: 'center', justifyContent: 'center', border: tileSel(it.assetId) ? '2px solid var(--dsw-alias-state-business-primary)' : '1px solid var(--dsw-alias-border-l1)' }, onClick: () => onRefChange(it.assetId), 'data-media-create-ref-tile': it.assetId },
                   it.objectUrl
                     ? h('img', { src: it.objectUrl, alt: `${it.width || '?'}×${it.height || '?'}`, loading: 'lazy', style: { width: 72, height: 50, objectFit: 'contain', borderRadius: 4 } })
                     : h('span', { style: { fontSize: 10, opacity: 0.7 } }, tk(t, 'noPreview')),
@@ -2270,7 +2327,7 @@ function assetPreview(item, t, onImageClick, altText) {
               armedRef ? h('span', { style: { display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 11, color: 'var(--dsw-alias-state-business-primary)' }, 'data-media-create-ref-armed': true },
                 tk(t, 'createRefAppArmed'),
                 h('button', { type: 'button', style: PS.btn, onClick: () => setArmedRef(null), 'data-media-create-ref-armed-cancel': true }, tk(t, 'createRefAppCancel'))) : null,
-              h('button', { type: 'button', style: PS.btn, disabled: !refAssetId, onClick: () => { setRefAssetId(''); }, 'data-media-create-ref-reset': true }, tk(t, 'createRefReset')),
+              h('button', { type: 'button', style: PS.btn, disabled: !refAssetId && !refAssetIds.length, onClick: () => { setRefAssetId(''); setRefAssetIds([]); }, 'data-media-create-ref-reset': true }, tk(t, 'createRefReset')),
               h('button', { type: 'button', style: PS.btn, onClick: () => setRefReload((k) => k + 1), 'data-media-create-ref-refresh': true }, tk(t, 'createRefRefresh')),
               h('input', { ref: (el) => { fileRefInputRef.current = el; }, type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: (e) => onRefFile(e, 'upload') }),
               h('input', { ref: (el) => { camRefInputRef.current = el; }, type: 'file', accept: 'image/*', capture: 'environment', style: { display: 'none' }, onChange: (e) => onRefFile(e, 'camera') })),
@@ -2280,17 +2337,26 @@ function assetPreview(item, t, onImageClick, altText) {
                 ? h('span', { style: PS.meta }, tk(t, 'createRefModeHint'))
                 : refIngesting
                 ? h('span', { style: PS.meta }, tk(t, 'createRefIngesting'))
-                : refIngestOk && refIngestOk.id === refAssetId && (refItems || []).find((it) => it.assetId === refAssetId)
-                  ? h('span', { style: { fontSize: 11, fontWeight: 600, color: 'var(--dsw-alias-state-success-primary)' }, 'data-media-create-ref-ok': true },
-                    tk(t, 'createRefIngested')
-                      .replace('{w}', String((refItems || []).find((it) => it.assetId === refAssetId).width ?? '?'))
-                      .replace('{h}', String((refItems || []).find((it) => it.assetId === refAssetId).height ?? '?'))
-                      .replace('{src}', tk(t, refIngestOk.source === 'camera' ? 'createRefCamera' : 'createRefUpload')))
-                  : refAssetId && (refItems || []).find((it) => it.assetId === refAssetId)
-                  ? h('span', { style: PS.meta }, tk(t, 'createRefDerived').replace('{w}', String((refItems || []).find((it) => it.assetId === refAssetId).width)).replace('{h}', String((refItems || []).find((it) => it.assetId === refAssetId).height)))
-                  : refItems === null
-                    ? h('span', { style: PS.meta }, tk(t, 'loadingLabel'))
-                    : h('span', { style: PS.meta }, tk(t, 'createRefHint')))),
+                : (() => {
+                    // 2026-12-09 r2v：状态行按模式读"当前选中图"——r2v＝首张（派生源，与 provider
+                    // resolveAspectDims 取 refs[0] 同口径）＋计数；i2v/i2i＝现语义。r2v 空选 ⇒
+                    // 给多选＋<Picture i> 约定提示（createRefR2vHint），不装样子。
+                    const selId = selMode === 'r2v' ? (refAssetIds[0] || '') : refAssetId;
+                    const it = selId ? (refItems || []).find((x) => x.assetId === selId) : null;
+                    const okIt = refIngestOk ? (refItems || []).find((x) => x.assetId === refIngestOk.id) : null;
+                    const okHit = refIngestOk && (selMode === 'r2v' ? refAssetIds.includes(refIngestOk.id) : refIngestOk.id === refAssetId);
+                    if (okHit && okIt) return h('span', { style: { fontSize: 11, fontWeight: 600, color: 'var(--dsw-alias-state-success-primary)' }, 'data-media-create-ref-ok': true },
+                      tk(t, 'createRefIngested')
+                        .replace('{w}', String(okIt.width ?? '?'))
+                        .replace('{h}', String(okIt.height ?? '?'))
+                        .replace('{src}', tk(t, refIngestOk.source === 'camera' ? 'createRefCamera' : 'createRefUpload')));
+                    if (selMode === 'r2v' && refAssetIds.length) return h('span', { style: PS.meta },
+                      tk(t, 'createRefMultiSelected').replace('{n}', String(refAssetIds.length)).replace('{max}', String(r2vMaxRefs))
+                        + (it ? ' ' + tk(t, 'createRefDerived').replace('{w}', String(it.width)).replace('{h}', String(it.height)) : ''));
+                    if (it) return h('span', { style: PS.meta }, tk(t, 'createRefDerived').replace('{w}', String(it.width)).replace('{h}', String(it.height)));
+                    return refItems === null
+                      ? h('span', { style: PS.meta }, tk(t, 'loadingLabel'))
+                      : h('span', { style: PS.meta }, tk(t, selMode === 'r2v' ? 'createRefR2vHint' : 'createRefHint'))})())),
         // P1-1：构图（仅 video 出形）。批次 C：aspect/shots 死控件已移除——
         // durationMs 是唯一有 provider 消费的构图键（video-gen 缺省时长未定档 ⇒ 必需）。
         kind === 'video'

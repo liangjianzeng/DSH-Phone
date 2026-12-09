@@ -2133,6 +2133,28 @@ async function caseRecipeMatrix(h) {
     eq(att.graph.sha16, r.sha16, 'attest sha16 与配方 sha16 不符');
   });
 
+  // 2026-12-09 h3 r2v 落地（attest m7）：能力声明派生自注册表（modes 含 r2v、maxRefsByMode.r2v=9），
+  // 图结构锚（ReferenceToVideo＋ref_images autogrow 9 预接＋ref_image_size match 模板锁），attest sha16 对账。
+  await h.test('h3 r2v 落地：h3 能力声明 r2v＋ref2va 结构锚＋9 图 autogrow＋attest sha16 对账', async () => {
+    const cap = caps.find((c) => c._provider === 'video' && /minimax/i.test(String(c.model)));
+    eq(!!cap, true, 'h3 能力缺席');
+    includes(cap.modes, 'r2v');
+    includes(cap.modes, 'i2v'); // 回归：i2v 声明不因 r2v 落地丢失
+    eq(cap.maxRefsByMode && cap.maxRefsByMode.r2v, 9, 'r2v 上限应为 9（节点 autogrow max，object_info＋节点源码双证）');
+    eq(cap.maxRefsByMode && cap.maxRefsByMode.i2v, 1, 'i2v 上限应为 1（首帧单图）');
+    const r = videoRecipeFor({ id: 'minimax.h3.fl2va.r2v' });
+    eq(r.mode, 'r2v', 'h3 r2v 配方 mode 不对');
+    eq(r.maxRefs, 9, 'r2v 配方 maxRefs 应为 9');
+    const g = r.graphText;
+    eq(g.includes('"class_type": "MiniMaxH3ReferenceToVideo"'), true, 'node6 应为 ReferenceToVideo');
+    eq(g.includes('"ref_image_size": "match"'), true, 'ref_image_size 模板锁 match');
+    eq((g.match(/"ref_image_\d+": \["IMG\d+", 0\]/g) || []).length, 9, 'ref_images dict 应预接 9 张（autogrow max=9）');
+    eq((g.match(/"class_type": "LoadImage"/g) || []).length, 9, 'LoadImage 应 9 个（IMG0..IMG8，compile 按实际 refs 裁剪）');
+    eq(g.includes('"class_type": "MiniMaxH3ImageToVideo"'), false, 'r2v 图不应残留 ImageToVideo（node6 已换型）');
+    const att = readJson(path.join(REPO_ROOT, 'docs/attest/m7-h3-r2v-2026-12-09.json'));
+    eq(att.graph.sha16, r.sha16, 'attest sha16 与配方 sha16 不符');
+  });
+
   await h.test('登记模型覆盖：media_models 每个登记模型都在某条能力里（登记了没能力＝矩阵洞）', async () => {
     const refsDir = path.join(os.homedir(), '.dsh/storages/media_models/refs');
     const names = fs.existsSync(refsDir)

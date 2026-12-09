@@ -70,6 +70,11 @@ export function toolDefinitions() {
         'i2v：refAssets[].assetId（库内图像资产）＋ 配方按引擎取 i2v（h3=minimax.h3.fl2va.i2v、ltx=ltx25.distilled.nvfp4.i2v；' +
         '省略 providerParams.recipeId 时工具线按参考图自动选同引擎 i2v 配方，显式 recipeId 优先）；' +
         'width/height 不给 ⇒ 按参考图实测 dims 保原图比例派生。' +
+        // 2026-12-09 h3 r2v 落地（attest m7）：主体参考 1..9 张；自动选只覆盖 i2v（语义不同不替用户挑）。
+        'r2v（仅 h3，minimax.h3.fl2va.r2v）：主体参考 1..9 张（非首帧——参考图是"画的是什么"的身份来源），' +
+        '必须显式 providerParams.recipeId（带 ref 的自动选只指 i2v，i2v/r2v 语义不同不替用户挑）；' +
+        'prompt 里用 <Picture 1>、<Picture 2>… 按序指名每张图片（节点 description 约定，1-based）；' +
+        'providerParams.refImageSize=match|max（默认 match＝保比例缩到生成像素面积；max＝2048px 短边，参考 token 逐步随采样、更慢）。' +
         NO_SILENT_FALLBACK +
         // 2026-12-08 会话内轻量版：合并提问纪律＋偏好回写说明（只追加，不动既有【动作】标记——判据逐条 grep 它们）。
         '协作纪律：待决点（provider 歧义、参数/分辨率选择、配额确认、服务未起等）须在提交前**合并成一次提问**交给用户，' +
@@ -201,7 +206,7 @@ const SPEC_SCHEMA = {
     styleRefs: { type: 'array', items: { type: 'string' } },
     refAssets: {
       type: 'array',
-      description: 'i2v 参考图（仅 video i2v 配方消费：h3=minimax.h3.fl2va.i2v、ltx=ltx25.distilled.nvfp4.i2v；带 ref 且未显式给 recipeId 时自动选同引擎 i2v 配方）。assetId＝资产库图像资产内容寻址 id（media_asset{action:"list",kind:"image"} 可列；video i2v 不接 attachmentId）。width/height 不给 ⇒ 工具线按参考图 manifest 实测 dims 保原图比例派生（长边≤1152、落 32 网格）；ref 缺实测 ⇒ 响亮拒不编数。',
+      description: '参考图（video i2v/r2v 配方消费）。i2v（首帧条件化，单图）：h3=minimax.h3.fl2va.i2v、ltx=ltx25.distilled.nvfp4.i2v；带 ref 且未显式给 recipeId 时自动选同引擎 i2v 配方。r2v（主体参考，1..9 张，仅 h3=minimax.h3.fl2va.r2v）：必须显式 recipeId，prompt 用 <Picture i> 按序指名（2026-12-09 attest m7）。assetId＝资产库图像资产内容寻址 id（media_asset{action:"list",kind:"image"} 可列；video i2v/r2v 不接 attachmentId）。width/height 不给 ⇒ 工具线按参考图 manifest 实测 dims 保原图比例派生（长边≤1152、落 32 网格）；ref 缺实测 ⇒ 响亮拒不编数。',
       items: {
         type: 'object',
         properties: { attachmentId: { type: 'string' }, assetId: { type: 'string' }, role: { type: 'string', enum: [...REF_ROLES] } },

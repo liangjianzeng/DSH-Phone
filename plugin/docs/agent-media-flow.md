@@ -60,11 +60,12 @@ EOF
 | 项 | 正确写法 | 踩坑记录 |
 |---|---|---|
 | `provider` | 可写 `video-gen`（注册表键）或 `video`（内部名）。2026-12-09 修复前**只能**写 `video`，写 `video-gen` 必吃「后端偷换」BAD_SPEC | guard.mjs 对账只认一个名字 |
-| i2v 配方 | 带 ref 且省略 recipeId ⇒ 工具线按引擎自动选 i2v 配方（h3=`minimax.h3.fl2va.i2v` / ltx=`ltx25.distilled.nvfp4.i2v`，2026-12-09 修）；显式 recipeId/engine 优先；带 ref 配 t2v 配方仍拒（提示动态枚举两条 i2v 候选） | 旧路径 `videoRecipeFor({engine})` 取 found[0]=t2v 截胡，h3 i2v 配方在位却永远解析不到 |
+| i2v 配方 | 带 ref 且省略 recipeId ⇒ 工具线按引擎自动选 i2v 配方（h3=`minimax.h3.fl2va.i2v` / ltx=`ltx25.distilled.nvfp4.i2v`，2026-12-09 修）；显式 recipeId/engine 优先；带 ref 配 t2v 配方仍拒（提示动态枚举 i2v/r2v 候选） | 旧路径 `videoRecipeFor({engine})` 取 found[0]=t2v 截胡，h3 i2v 配方在位却永远解析不到 |
+| r2v 配方（2026-12-09，attest m7） | 仅 h3：`minimax.h3.fl2va.r2v`——**主体参考** 1..9 张（非首帧：参考图是"画的是什么"的身份来源）；**必须显式 recipeId**（带 ref 的自动选只指 i2v，i2v/r2v 语义不同不替用户挑）；prompt 用 `<Picture 1>`、`<Picture 2>`… 按序指名每张图片（1-based，节点 description 约定）；`providerParams.refImageSize=match\|max`（默认 match＝模板锁，保比例缩到生成像素面积；max＝2048px 短边，参考 token 逐步随采样、更慢） | 自动选不含 r2v——首帧 vs 主体参考语义不同，选错出错片 |
 | 权重身份 | 修复后自动按能力标签补位（media_models 唯一登记）；修复前必须显式 `providerParams.model="ltx-2.5-22b-distilled-nvfp4"`，否则血缘 null → 白烧 GPU 再拒落 | 连挂 5 次的根因 |
 | 时长 | LTX 帧网格 8k+1：`length=121` ≈ 5.04s；给 120 会被向下吸到 113（4.71s）。`composition.durationS=5` 同样落 113 | 要整 5s 就给 121 |
 | 分辨率 | width/height 不给 ⇒ 按参考图实测 dims 保比例派生（长边网格 32 向下吸附，720×1280 → 640×1152） | 显式给则尊重显式值 |
-| ref | 只接 1 张（maxRefs=1）；role ∈ {img2img, control}，可省略 | — |
+| ref | i2v 只接 1 张（maxRefs=1）；r2v 接 1..9 张（maxRefsByMode.r2v=9，同源节点 autogrow max）；role ∈ {img2img, control}，可省略 | — |
 
 ## 3. 失败分类学（全量账本 2026-12-06~09：20 run = 7 成功 / 11 失败 / 2 孤儿）与处置
 
@@ -111,6 +112,7 @@ EOF
 | `src/providers/video-gen/provider.mjs`（resolveRecipe） | ⑦ h3 i2v 解析：带 refAssets 未显式给 recipeId ⇒ 按引擎确定选 i2v 配方（h3 不再被 found[0]=t2v 截胡后拿旧提示拒掉）；引擎无 i2v 配方⇒列候选响亮拒 |
 | `src/tools/index.mjs`（generateBody 解构） | ⑧ defaultsApplied 显式传入却漏解构 ⇒ 自动补位分支的"明说"（push+log）被裸 catch 静默吞；补进解构即修（2026-12-09 08:4x 回归 [7] 钉死） |
 | `src/tools/schema.mjs` | ⑨ COMPOSITION_KEYS 补 `promptExpansion` {original, guide, style}（扩写审计位与校验面脱节，带审计位的首条生成必吃 BAD_SPEC） |
+| `src/providers/video-gen/{recipe,provider}.mjs`＋`client.js`＋`src/tools/definitions.mjs` | ⑩ h3 r2v 落地（2026-12-09，attest m7）：配方注册表增 `minimax.h3.fl2va.r2v`（node6 换 ReferenceToVideo＋ref_images autogrow 9 预接、compile 按实际 refs 裁剪；ref_image_size 模板锁 match、pp 可覆写）；能力声明 modes/maxRefsByMode/needs/declaredParams 全派生自注册表（不手写镜像）；UI 创作面 r2v 多选（上限读能力组；自动切配方在已需参考图模式下让位，修 r2v 选图被切回 i2v）；agent 文档列明 r2v 约定（显式 recipeId＋`<Picture i>`） | — |
 
 **回归判据**：`node dsh-media-core/test/regression-20261209.mjs` —— 32/32 通过（2026-12-09 08:4x 实跑）。
 覆盖：对账双名放行/真偷换仍拒/kind 漂移仍拒/DRIFT 仍拒；loopback 判定 fail-closed；

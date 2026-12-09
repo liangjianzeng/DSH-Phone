@@ -500,6 +500,22 @@ async function casePanelFields(h, surface, src) {
     return { detail: 'picker + refAssets + 双语言字典 + loadRefs' };
   });
 
+  // 2026-12-09 r2v：多选缝（refAssetIds）＋上限读能力组＋<Picture i> 约定文案＋
+  // buildSpec 按模式路由（r2v 集合/i2v 单选）。判据同源纪律：上限不手写镜像。
+  await h.test('r2v 多选纳入创作面：refAssetIds/maxRefsByMode 上限/双语言字典/buildSpec 路由', () => {
+    match(src, /const \[refAssetIds, setRefAssetIds\] = useState\(\[\]\)/, 'r2v 多选状态应在场');
+    match(src, /curCap\.maxRefsByMode && curCap\.maxRefsByMode\.r2v/, 'r2v 上限应读能力组 maxRefsByMode（不手写镜像）');
+    match(src, /refAssetIds\.map\(\(id\) => \(\{ assetId: id, role: 'img2img' \}\)\)/, 'r2v buildSpec 应挂多选集合');
+    match(src, /!\['i2v', 'i2i', 'r2v'\]\.includes\(selMode\)/, '自动切配方应在已需参考图模式下让位（r2v 选图不被切回 i2v）');
+    match(src, /selMode === 'r2v' \? \(refAssetIds\[0\] \|\| ''\) : refAssetId/, '派生源/状态行应按模式读选中图');
+    for (const k of ['createRefR2vHint', 'createRefMultiSelected', 'createRefMaxHit']) {
+      const n = (src.match(new RegExp(k + ':', 'g')) || []).length;
+      ok(n >= 2, `${k} 应 zh/en 双语言字典都有值，实得 ${n} 处`);
+    }
+    match(src, /<Picture 1>/, 'r2v 提示应含 <Picture i> 约定（节点 description 同源）');
+    return { detail: 'refAssetIds + maxRefsByMode + buildSpec 路由 + 双语言 + <Picture i>' };
+  });
+
   await h.test('整体重组：模式派生/参考图三来源+重置/配方下拉/模型 kind 过滤/ingest 缝', () => {
     match(src, /data-media-create-mode/, '应有模式与参考图区块');
     match(src, /const kindCaps = capList\.filter/, '能力组应按 kind+provider 过滤（同源派生）');
