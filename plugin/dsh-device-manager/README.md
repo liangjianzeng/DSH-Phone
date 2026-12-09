@@ -3,7 +3,7 @@
 DSH 顶栏「安卓测试机」入口：点会话右上角的手机图标 → 下拉面板，看**本主机**能连到的 Android 测试机，
 勾选后把「去哪台设备调试、它现在什么状态、怎么连」注入消息框或排队投递到会话。
 
-设计文档：`E:\DTXY\DSH-Phone\docs\dsh-device-manager-plugin-plan.md`
+设计文档：`../../docs/dsh-device-manager-plugin-plan.md`（仓库根 `docs/`）；自测记录见同目录 `dsh-device-manager-selftest-report.md`。
 
 ## 它做什么
 

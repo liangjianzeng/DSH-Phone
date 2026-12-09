@@ -188,6 +188,12 @@ curl -s "http://127.0.0.1:3080/media/panel/config?method=config&action=prefsGet&
   prefsSet 覆写一次归一。
 - 面板 UI 还没有 prefs 设置界面（client.js 无对应项）；当前入口＝config action / curl。
 
+**契约红线**（原 HANDOFF-prefs 2026-12-08；该交接文档已清理，有效结论并入本节）：
+- `summary.defaultsApplied: string[]`——本次哪些字段来自偏好（`provider`/`providerParams`/
+  `render`/`delivery`），空则不出现该键；**没有它＝没有静默套用**。
+- 偏好是**事实快照**不是「用户授权」：补位只影响缺省字段，确认票/配额闸照旧全量走——
+  偏好不豁免任何纪律。
+
 ## 8. h3 i2v 闭环记录（2026-12-09 08:30 活体实跑，问题已解）
 
 **问题**（2026-12-08/09 一晚）：h3 i2v 配方在位（attest m6）却永远解析不到——带 refAssets

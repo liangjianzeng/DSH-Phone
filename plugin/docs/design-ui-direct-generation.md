@@ -1,7 +1,11 @@
 # dsh-media-core · UI 直连生成实施方案
 
 > 目标：把创作面板从「拼自然语言喂 agent 的提示词模板」升级为「用户通过 UI 选择/配置直接生成多模态产物」的真产品面。
-> 状态：**设计方案，未动源码**。待用户审阅拍板后再实施。
+> 状态：**设计方案**——以下为 2026-12-08 时点快照，保留作审计链，不再更新。
+> ⚠ **体检标注（2026-12-09）**：方案已**部分落地、部分冻结**——§3.2 本地支已由 `exemptLocal`
+> 免票直提实现（commit `ba7f62b`）；「通道2 无 agent 直连 generate」经宿主源码实证**判死**
+> （approval 三重设计性 fail-closed，见 `build-tracking-2026-12-07.md` P1-1 行）；通道1（面板
+> 一键提交→agent 回合内执行）已交付；云 API 分支维持冻结（下述裁决④）。
 > 已拍板口径（2026-12-08 用户裁决）：
 > ① 确认面 = **A 面板原生确认**（插件自有票账本 + 面板向 owner 展示票面 + owner 实证 + 全程留痕，认可为合规确认面）；
 > ② 本地（loopback）后端生成 **免确认票，但面板展示预估**；
@@ -224,7 +228,7 @@ agent 发起的 run。本方案落地后，**GUI 发起的 run 也要能评审**
 | 判据 | `tools/accept/*` | 新增 GUI 直连 case（本地直提/云端两步确认/未确认拒/非owner拒/票面调包拒）；m1_ui field-contract 同步 | 中——防假绿 |
 | 配置 | `cordis.patch.yml` | 预计不动（providers 已配）；若加配方注册表则需种子 | 低 |
 
-> **纪律**（沿用 HANDOFF 红线）：`src/index.mjs`/`src/core/kernel.mjs` 是并行会话文件 ⇒ 最小改动 + 交接披露；
+> **纪律**（沿用原交接红线；HANDOFF 文档已删、存 git 历史）：`src/index.mjs`/`src/core/kernel.mjs` 是并行会话文件 ⇒ 最小改动 + 交接披露；
 > 仓库大量未提交改动 ⇒ 永不 git commit/stash/checkout/reset（除非用户单独授权）；
 > 改完 `node --check` + selfcheck + 验收门全绿 → **3083 自测** → 再请用户动 3080。
 

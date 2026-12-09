@@ -1,6 +1,6 @@
 # tools/accept/ · M0 验收基座（Lane A）
 
-> 一句话：**任何任务的"过"都必须由这里某支脚本的 exit code 给出**；没有对应脚本的任务不许标完成（`docs/build-plan-m0.md` §1.1）。
+> 一句话：**任何任务的"过"都必须由这里某支脚本的 exit code 给出**；没有对应脚本的任务不许标完成（`docs/archive/build-plan-m0.md` §1.1）。
 > 归属：本目录与 `test-fixtures/` 由 Lane A 负责；`spikes/`、`src/`、`docs/` 不由本目录的作者改。
 
 ## 1. 脚本清单与跑法

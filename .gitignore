@@ -97,5 +97,5 @@ plugin/pypi_unsloth_webui.json
 plugin/replicate_http.html
 plugin/tgi_readme.md
 plugin/unsloth_*
-plugin/usage-report.md
+plugin/usage-report.*
 plugin/comfy_apikey.md

@@ -5,7 +5,7 @@
 // **不 require 任何宿主 Client 包**（判据：零 require('@deepseek-ai/\u002a')）。
 //
 // 占用面（槽位实名 2026-12-05 经 cordis_inspect client/Slots/listSubTree 现取现核，
-// docs/build-plan-m0.md Day 25 要求；与实时不符即停等，不照抄文档）：
+// docs/archive/build-plan-m0.md Day 25 要求；与实时不符即停等，不照抄文档）：
 //   ① `tool.call.toolview`（keyed by wire name，scope session）：四个 media_* 工具
 //      的行内联渲染 —— 图像缩略 / 音频条 / 视频首帧 + 进度。key 集合与
 //      src/client/ui-manifest.mjs 的 MEDIA_TOOL_NAMES 逐字一致（判据机检对账）。

@@ -12,6 +12,11 @@
 | `canary/` | 脱敏回归用的密钥串 `CANARY-SECRET-*` | 所有涉及日志/spill 的断言（grep 命中必须 0） |
 | `comfy-root-sink/` | **git 穿透陷阱**：目录自身无 `.git`，但父目录在真仓库里 → `git -C` 会返回父仓库 commit | `m0_env_attest.mjs --case git-boundary` |
 | `media-fixtures/` | **最小合法 mp4**（M3 视频侧离线判据件，2026-12-06 Day 1）：64×64×1s h264+aac，5446 B；ftyp 魔数（偏移 4）+ ffprobe 可解码 + 时长校验；x264 跨版本非逐字节确定 ⇒ sha256 仅留档不钉常量（再生命令与验证记录见同目录 `manifest.json`，laydown.json 已申报再生器） | `m3_video.mjs --case frames`（fixture 合法性 + 抽帧等式 `ceil(durationS/interval)`） |
+| `laydown.json` | 二进制铺场申报（再生器命令与验证记录；「新增二进制只允许确定性生成」纪律的挂钩处） | `tools/accept/lib/laydown.mjs`（artifact-clean 判据） |
+| `backdoor-probe/` | **闸门反证夹具**（非被测物）：死文档命令孪生 + 放水判据孪生；闸门扫不出/鉴别不出即判红 | `tools/accept/run_all.mjs`（backdoor probe 判据） |
+| `fabricating-comfyui/` | 期望红负控：伪造的 ComfyUI 证据，闸门必须判红 | `tools/accept/run_all.mjs`（负控） |
+| `weak-admission/` | 期望红负控：削弱的准入实现，闸门必须鉴别出来 | `tools/accept/run_all.mjs`（负控） |
+| `weak-publish-impl/` | 期望红负控：削弱的 publish 实现，闸门必须鉴别出来 | `tools/accept/run_all.mjs`（负控） |
 
 ## 纪律
 

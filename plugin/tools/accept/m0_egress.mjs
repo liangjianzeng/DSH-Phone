@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // m0_egress.mjs · M0-07「lib/egress.js 唯一出口 + 规则表」验收判据（独立 lane）
 // ────────────────────────────────────────────────────────────────────────────
-// 判据原文（docs/design-implementation.md L345 + docs/build-plan-m0.md 行 21/22）：
+// 判据原文（docs/design-implementation.md L345 + docs/archive/build-plan-m0.md 行 21/22）：
 //   · `/free`、`/queue{delete}`、`/manager/reboot` 一律 `EGRESS_DENIED` 且写审计；
 //   · 未登记 endpoint 拒；每次出口调用（**含被拒的**）都留审计（审计闭环）；
 //   · worker 侧出网**唯一**经过 egress：规则表在**发帧之前**判，命中即拒、对端零命中；
