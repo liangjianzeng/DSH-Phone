@@ -58,7 +58,7 @@ import { parseArgs, usage, makeHome, REPO_ROOT } from './lib/util.mjs';
 import { makeDomains } from './lib/domains.mjs';
 import { V } from './lib/vocab.mjs';
 import { createToolSurface } from '../../dsh-media-core/src/tools/index.mjs';
-import { MEDIA_TOOL_NAMES, REVIEW_CARD, REVIEW_VERBS, CLIENT_ID, DOCK_ENTRY_ID, SETTINGS_IDS, LEFT_PANEL_SLOT, MAIN_SLOT, LEFT_PANEL_ID } from '../../dsh-media-core/src/client/ui-manifest.mjs';
+import { MEDIA_TOOL_NAMES, MEDIA_TABS, REVIEW_CARD, REVIEW_VERBS, CLIENT_ID, DOCK_ENTRY_ID, SETTINGS_IDS, LEFT_PANEL_SLOT, MAIN_SLOT, LEFT_PANEL_ID } from '../../dsh-media-core/src/client/ui-manifest.mjs';
 
 const CASES = ['field-contract', 'panel-fields', 'dock-settings', 'unknown-never-zero', 'unmount-clean', 'replay-safe', 'data-seam', 'panel-fallback', 'anti-vacuity'];
 const NOT_YET = {
@@ -72,12 +72,16 @@ const PANEL_TITLE_SLOT = 'sidebar.right.pane.tab.title';
 const SETTINGS_SLOT = 'settings.section';
 const PROVIDER_CARD_SLOT = 'settings.models.provider-card';
 const DOCK_SLOTS = ['conversation.composer.dock', 'conversation.input.left', 'conversation.input.right', 'conversation.input.dock'];
-const TAB_KEYS = ['assets', 'queue', 'services', 'models'];
-// P0（2026-12-06）：右栏页签集合 = 四数据页签 + create 创作页签。create 只在右栏
-// （session-scoped，有 sessionId 才能 send）注册，主区域（root-scoped）不渲染，
-// 故主区域 sections 仍用 TAB_KEYS（四个），右栏占用断言用 RIGHT_TAB_KEYS（五个）。
-const RIGHT_TAB_KEYS = ['assets', 'create', 'queue', 'services', 'models'];
-const SETTINGS_PAGES = ['provider', 'fleet', 'quota'];
+// 2026-12-09 体检 P2-5（双真相收口）：以下三组原先是本地手抄副本，与 ui-manifest
+// 的常量同值不同源——client.js 加/改页签时两边会漂。改为从 manifest 派生（唯一真相）：
+//   · 右栏五页签 ＝ MEDIA_TABS 全集（create 只在右栏注册：session-scoped，有 sessionId
+//     才能 send——P0 2026-12-06 契约）。
+//   · 主区域四分区 ＝ 全集去 create（主区域 root-scoped 不渲染创作页签）。
+//   · Settings 三页 ＝ 导入的 SETTINGS_IDS（旧版本地副本 SETTINGS_PAGES 同值不同源）。
+// 断言用法全是 sort/length（与 manifest 顺序无关），派生安全。
+const RIGHT_TAB_KEYS = MEDIA_TABS.map((t) => t.panel);
+const TAB_KEYS = RIGHT_TAB_KEYS.filter((p) => p !== 'create');
+const SETTINGS_PAGES = SETTINGS_IDS;
 // 2026-12-06：左侧栏入口 + 主区域媒体页（与 ui-manifest 同源；id/key 逐字相等
 // 是宿主派发机制的硬约束 —— selectPanel(id) 核验 entries('main').some(key===id)）
 const LEFT_PANEL_ID_EXPECTED = LEFT_PANEL_ID;   // '@local/dsh-media-core:media'
@@ -96,7 +100,11 @@ const ANCHORS = {
   jobs: ['runId', 'state', 'kind', 'provider', 'externalId', 'updatedAt', 'failure'],
   models: ['model', 'sha256', 'present', 'bytes', 'lastSeenAt'],
   assetGet: ['assetId', 'summary'],
-  assetGetSummary: ['mime', 'bytes', 'width', 'height', 'durationS', 'sha256', 'truth', 'compliance'],
+  // 2026-12-09 APK 劫持下载接线（commit 70dc02f「资产下载/删除/分页」）：summary 新增
+  // fsPath（对象真路径，SFTP 兜底）/exportPath（带扩展名导出链接）/downloadName（带扩展名
+  // 保存名）三个 best-effort 键（缺 ⇒ null，面板回退），面板下载按钮读它们（client.js:1268-1270）。
+  // 锚点跟实现同步——判据滞后一天，这条就红一天（本次体检 M1 红案之一）。
+  assetGetSummary: ['mime', 'bytes', 'width', 'height', 'durationS', 'sha256', 'truth', 'compliance', 'fsPath', 'exportPath', 'downloadName'],
   serviceStatus: ['service', 'containment'],
 };
 // callHost 信封公共键（四个工具返回都带；行级锚点之外再钉一层）
@@ -443,7 +451,7 @@ async function caseFieldContract(h, surface) {
     return { detail: `truncated=${r.truncated}，state=${row.state} ∈ vocab` };
   });
 
-  await h.test('media_asset{list} 回 {assetIds,total}；media_asset{get} 回 {assetId, summary{8 字段}}', async () => {
+  await h.test('media_asset{list} 回 {assetIds,total}；media_asset{get} 回 {assetId, summary{11 字段}}', async () => {
     const l = await call('asset', { action: 'list' });
     ok(Array.isArray(l.assetIds), 'asset list 必须回 assetIds 数组');
     ok(typeof l.total === 'number' && l.total >= l.assetIds.length, `asset list 的 total(${l.total}) 必须 ≥ 本页 assetIds 数(${l.assetIds.length})`);
@@ -451,10 +459,10 @@ async function caseFieldContract(h, surface) {
     const g = await call('asset', { action: 'get', assetId: SEED.manifests[0].id });
     for (const k of ANCHORS.assetGet) includes(Object.keys(g), k, `asset get 缺键 ${k}`);
     const sumKeys = Object.keys(g.summary).sort();
-    deepEq(sumKeys, [...ANCHORS.assetGetSummary].sort(), 'asset summary 键集合 ≠ 锚点（mime/bytes/width/height/durationS/sha256/truth/compliance）');
+    deepEq(sumKeys, [...ANCHORS.assetGetSummary].sort(), 'asset summary 键集合 ≠ 锚点（mime/bytes/width/height/durationS/sha256/truth/compliance/fsPath/exportPath/downloadName）');
     eq(g.summary.mime, 'image/png', 'asset summary.mime');
     eq(g.summary.bytes, 4096, 'asset summary.bytes');
-    return { detail: `total=${l.total}，summary 8 键齐` };
+    return { detail: `total=${l.total}，summary 11 键齐` };
   });
 
   await h.test('两调用者同返回：callHost(…,\'card\') 与 callHost(…,\'tool\') 对同一 list 逐字节相等（结构保证的机检）', async () => {
@@ -693,7 +701,10 @@ async function caseDockSettings(h, src) {
   // 2026-12-06：左侧栏入口 + 主面板（占用形状已由 assertM1UiOccupancy 钉死
   // id/key 逐字相等 + label thunk + order 带；这里补渲染面：图标组件产出 SVG、
   // 媒体页头部有标题与返回按钮语义、四分区渲染不抛错）。
-  await h.test('左侧栏入口渲染面：图标组件产出内联 SVG（零宿主包依赖），媒体页四分区+返回会话语义齐', () => {
+  // 2026-12-09 跟改：MediaPage 加默认折叠（COLLAPSE_DEFAULT：队列/服务/模型默认
+  // 折叠只露头一行，资产默认展开）⇒ "四个 data-media-panel" 是折叠前形状；
+  // 契约改钉：四个分区头齐 + 默认展开形状诚实 + 头部 toggle 接线在。
+  await h.test('左侧栏入口渲染面：图标组件产出内联 SVG（零宿主包依赖），媒体页四分区头+默认折叠形状+返回会话语义齐', () => {
     const { reg } = simulateClientModule(src);
     const nav = reg.listRegs.find((r) => r.name === LEFT_PANEL_SLOT);
     const page = reg.keyedRegs.find((r) => r.name === MAIN_SLOT);
@@ -714,12 +725,27 @@ async function caseDockSettings(h, src) {
     ok(textOf(backBtn[0]).includes(dict.zh.backToChat), '返回按钮文案必须是"返回会话"');
     backBtn[0].props.onClick();
     eq(backCalls, 1, '返回按钮点击必须恰好触发一次 back（layout.selectPanel(null) 语义）');
+    // 四分区头（data-media-section-head）与折叠默认态（2026-12-09 起）：
+    const heads = findAll(el, (n) => n.props && n.props['data-media-section-head']);
+    eq(heads.length, 4, `四分区头必须齐（实得 ${heads.length}）`);
+    deepEq(heads.map((n) => n.props['data-media-section-head']).sort(), [...TAB_KEYS].sort(), '分区头集合必须等于 TAB_KEYS');
     const panels = findAll(el, (n) => n.props && n.props['data-media-panel']);
-    eq(panels.length, 4, `媒体页必须渲染四分区（实得 ${panels.length}）`);
+    eq(panels.length, 1, `默认展开的分区必须恰一个（资产；实得 ${panels.length}）`);
+    eq(panels[0].props['data-media-panel'], 'assets', '默认展开分区必须是 assets（队列/服务/模型默认折叠）');
+    const carets = findAll(el, (n) => n.props && n.props['data-media-section-caret']);
+    const caretOf = (p) => carets.find((n) => n.props['data-media-section-caret'] === p);
+    ok(caretOf('assets') && textOf(caretOf('assets')) === '▾', '资产分区必须默认展开（caret ▾）');
+    for (const p of ['queue', 'services', 'models']) {
+      ok(caretOf(p) && textOf(caretOf(p)) === '▸', `${p} 分区必须默认折叠（caret ▸）`);
+    }
+    // toggle 接线：每个分区头带 onClick（无状态判据环境里点一次不抛＝接线完整；
+    // 真浏览器里 setState 会重渲染展开体——渲染面由右栏页签路径同款组件覆盖）。
+    for (const hd of heads) ok(typeof hd.props.onClick === 'function', `分区头 ${hd.props['data-media-section-head']} 必须带 toggle onClick`);
+    heads.forEach((hd) => hd.props.onClick());
     // layout 缺席降级：back 非函数 ⇒ 按钮不渲染、不抛错（Node 判据环境同语义）
     const el2 = materializeTree(page.Component({ t, sections, back: null }));
     eq(findAll(el2, (n) => n.type === 'button' && n.props['data-media-back'] === true).length, 0, 'layout 缺席时不得渲染返回按钮');
-    return { detail: 'SVG 图标 + 标题 + 返回会话 + 四分区 + 缺席降级' };
+    return { detail: 'SVG 图标 + 标题 + 返回会话 + 四分区头/默认折叠形状 + toggle 接线 + 缺席降级' };
   });
   // P1-8（2026-12-08）：摆设面清零——dock 计数/凭据卡/fleet/quota 页从 data:null
   // "永远未知"升级为真取数（各自 inject 工厂带 load 句柄）。判注册面：注入工厂的

@@ -52,7 +52,11 @@ const isInt = (v) => Number.isInteger(v);
  */
 export const SPEC_KEYS = ['kind', 'prompt', 'negative', 'styleRefs', 'refAssets', 'composition', 'render', 'quota', 'providerParams', 'delivery', 'confirmTicket', 'clientRequestId'];
 export const REF_ASSET_KEYS = ['attachmentId', 'assetId', 'role'];
-export const COMPOSITION_KEYS = ['aspect', 'durationS', 'fps', 'shots', 'camera', 'bpm', 'key', 'lyrics', 'voiceId', 'captions'];
+export const COMPOSITION_KEYS = ['aspect', 'durationS', 'fps', 'shots', 'camera', 'bpm', 'key', 'lyrics', 'voiceId', 'captions', 'promptExpansion'];
+// 2026-12-09：首次提示词扩写审计位（系统提示词纪律要求记 spec.composition.promptExpansion；
+// 旧 COMPOSITION_KEYS 缺它 ⇒ 带审计位的首条生成必吃 BAD_SPEC，纪律与校验面脱节）。
+export const PROMPT_EXPANSION_KEYS = ['original', 'guide', 'style'];
+export const PROMPT_EXPANSION_STYLES = Object.freeze(['tags', 'prose', 'structured', 'prose-plain', 'none']);
 export const RENDER_KEYS = ['quality', 'steps', 'seed', 'variants', 'upscale', 'format'];
 export const QUOTA_KEYS = ['maxGpuMs', 'maxVramPeakMiB', 'concurrency', 'dailyReruns'];
 export const DELIVERY_KEYS = ['publish', 'naming', 'dir', 'target'];
@@ -146,6 +150,18 @@ export function normalizeSpec(raw, opts = {}) {
     if (raw.composition.lyrics !== undefined) c.lyrics = str(raw.composition.lyrics, 'spec.composition.lyrics', { max: 32 * 1024 });
     if (raw.composition.voiceId !== undefined) c.voiceId = str(raw.composition.voiceId, 'spec.composition.voiceId', { max: 256 });
     if (raw.composition.captions !== undefined) c.captions = bool(raw.composition.captions, 'spec.composition.captions');
+    // 2026-12-09：扩写审计位归一（只记事实：用户原文 / 所用档案 / 风格 token）。
+    // 三字段全可选（档案缺席 ⇒ guide 可省，不编通用扩写冒充模型定制）；形状不合响亮拒。
+    if (raw.composition.promptExpansion !== undefined) {
+      const pe = raw.composition.promptExpansion;
+      if (!isObj(pe)) throw fail('BAD_SPEC', 'spec.composition.promptExpansion 必须是对象 {original, guide, style}');
+      unknownKeys(pe, PROMPT_EXPANSION_KEYS, 'spec.composition.promptExpansion');
+      const p = {};
+      if (pe.original !== undefined) p.original = str(pe.original, 'spec.composition.promptExpansion.original', { max: 8 * 1024 });
+      if (pe.guide !== undefined) p.guide = str(pe.guide, 'spec.composition.promptExpansion.guide', { max: 4 * 1024 });
+      if (pe.style !== undefined) p.style = str(pe.style, 'spec.composition.promptExpansion.style', { max: 32, enum: [...PROMPT_EXPANSION_STYLES] });
+      c.promptExpansion = p;
+    }
     out.composition = c;
   }
   if (raw.render !== undefined) {

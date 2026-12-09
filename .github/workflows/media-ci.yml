@@ -6,7 +6,9 @@
 #
 # 两个 job 的分工（守 ci.yml 的"门禁失去信号价值"底线）：
 #   · media-gate      —— 硬门禁，**拦合并**。只跑纯读盘、CI 干净 checkout 可复现、
-#                        当前全绿的组件（node --check + deps_guard + m0_schemas）。
+#                        当前全绿的组件（node --check + deps_guard + m0_schemas +
+#                        8 个 selfcheck——2026-12-09 体检 P1-3 接入，此前两条 selfcheck
+#                        红一红两天没人发现就是因为硬门禁不跑它们）。
 #   · media-run-all   —— 预警 job，continue-on-error **不拦合并**。run_all 全量依赖
 #                        本地活体服务（:8188 真 ComfyUI，CI 没有 ⇒ 相关 case 诚实
 #                        skipped）且有既有红案（promptcaps 并行漂移 / gate:不出公网
@@ -41,7 +43,7 @@ jobs:
         run: bash tool/ci_media_gate.sh
 
   media-run-all:
-    name: media-core run_all（预警·不拦合并）
+    name: media-core test_all（预警·不拦合并）
     runs-on: ubuntu-latest
     continue-on-error: true   # 既有红案 + :8188 活体依赖 ⇒ 只亮信号，收口归并行会话/lead
     steps:
@@ -49,6 +51,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: run_all（M0 全量，预警）
+      # 2026-12-09 体检 P1-3：从"只跑 run_all M0"升级为统一入口 test_all
+      # （selfchecks + M0 + M1 三段；selfchecks 段已进硬门禁，这里是全量信号面）。
+      - name: test_all（selfchecks + run_all M0 + M1，预警）
         working-directory: plugin
-        run: node tools/accept/run_all.mjs --milestone M0
+        run: node tools/test_all.mjs

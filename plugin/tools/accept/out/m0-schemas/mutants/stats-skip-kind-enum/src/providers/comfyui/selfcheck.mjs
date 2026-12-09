@@ -47,7 +47,7 @@ const keep = process.argv.includes('--keep');
 import { createSelfcheckHarness } from '../../tools/selfcheck_skeleton.mjs';
 const h = createSelfcheckHarness({
   script: 'providers/comfyui/selfcheck.mjs',
-  expectedCases: Number(process.env.DSH_SELFCHECK_EXPECTED || 165),
+  expectedCases: Number(process.env.DSH_SELFCHECK_EXPECTED || 166),
   watchdogMs: Number(process.env.DSH_SELFCHECK_WATCHDOG || 120000),
   caseTimeoutMs: Number(process.env.DSH_SELFCHECK_CASE_TIMEOUT || 30000),
 });
@@ -63,6 +63,12 @@ const HOST_PATH = path.join(REPO, 'docs/attest/geekpro-2026-12-03.json');
 // 所以这两份在自检里也直接读一份 —— 但**响应体一律出自 replay.mjs**，自检不再自己拼。
 const GEN = JSON.parse(fs.readFileSync(GEN_PATH, 'utf8'));
 const HOST = JSON.parse(fs.readFileSync(HOST_PATH, 'utf8'));
+
+// P1-2（2026-12-09 体检修复）：commit 4f81dd6 落地 i2i 配方后 kind=image 有两条配方，
+// `recipeFor({kind:'image'})` 不带 id 一律 BAD_SPEC（"不替用户挑"）。本自检通篇钉在
+// t2i 的 attest 链上（sha16 0695a1463425471f、attest 的 commit/节点版本），所以夹具
+// 一律**显式给 recipeId**——同一条纪律，夹具也不许替自己挑。
+const T2I = 'qwen.image21.gguf.t2i';
 
 /** 断言用的异常构造（与 core/admission 线同一套约定：异步必须 throwsAsync）。 */
 const throws = (name, fn, re) => {
@@ -193,19 +199,19 @@ async function main() {
   mustScan(Object.keys(fx.history).length, 'attest 的 /history 面', 3);
 
   // ── 1. 模板字节锁：复现 attest 的 sha16 ────────────────────────────────
-  const recipe = recipeFor({ kind: 'image' });
+  const recipe = recipeFor({ kind: 'image', id: T2I });
   const got = recipeSha16(recipe.graphText).sha16;
   ok('1 模板字节锁复现 attest 的 0695a1463425471f', got === '0695a1463425471f' && got === ATTEST_META.recipe_sha16, `算出=${got} attest=${ATTEST_META.recipe_sha16}`);
   ok('1 锁的定义与 attest 一致（sort_keys/无空白/前 16 hex）', GEN.recipe.hashDefinition.includes('sort_keys=True') && GEN.recipe.hashDefinition.includes("separators=(',',':')") && GEN.recipe.hashDefinition.includes('ensure_ascii=False'), GEN.recipe.hashDefinition.slice(0, 60) + '…');
   const t = createComfyuiProvider({});
-  const spec = { kind: 'image', prompt: '一只戴黄色雨衣的柴犬站在雨夜石板路上', negative: 'blurry, watermark', render: { size: '512x512', variants: 1 } };
+  const spec = { kind: 'image', prompt: '一只戴黄色雨衣的柴犬站在雨夜石板路上', negative: 'blurry, watermark', render: { size: '512x512', variants: 1 }, providerParams: { recipeId: T2I } };
   const task = t.compile(spec, { idemKey: 'idem-selfcheck-1', traceId: 'tr-1' });
   const task2 = t.compile(spec, { idemKey: 'idem-selfcheck-1', traceId: 'tr-1' });
   ok('1 compile 是纯函数（同输入同字节）', task.bodyText === task2.bodyText && task.seed === task2.seed, `seed=${task.seed}`);
   ok('1 结构指纹 = 模板结构签名（换 prompt/seed 不改结构）', task.graphStructureSha16 === structureSha16(JSON.parse(recipe.graphText)), `结构=${task.graphStructureSha16}`);
   ok('1 内容指纹随档位变（steps/尺寸改动必须看得见，否则漂移检测是假的）', (() => {
     const a = t.compile(spec, { idemKey: 'idem-fp' });
-    const c = t.compile({ ...spec, render: { size: '512x512', variants: 1 }, providerParams: { steps: 9 } }, { idemKey: 'idem-fp' });
+    const c = t.compile({ ...spec, render: { size: '512x512', variants: 1 }, providerParams: { recipeId: T2I, steps: 9 } }, { idemKey: 'idem-fp' });
     const d = t.compile({ ...spec, render: { size: '768x768', variants: 1 } }, { idemKey: 'idem-fp' });
     return a.structureSha16 !== c.structureSha16 && a.structureSha16 !== d.structureSha16 && a.graphStructureSha16 === c.graphStructureSha16 && /^[0-9a-f]{16}$/.test(a.structureSha16);
   })(), '内容指纹随 steps/尺寸变，结构指纹不变');
@@ -261,14 +267,14 @@ async function main() {
   const tp4 = makeTransport();
   const p4 = createComfyuiProvider({});
   const replayGraph = graphOf(recipe); // 缓存回放判据用的图（产物写出节点会被排除）
-  const genuine = await p4.artifacts(GENUINE[0].prompt_id, tp4.ctx);
+  const genuine = await p4.artifacts({ externalId: GENUINE[0].prompt_id, recipeId: T2I }, tp4.ctx);
   ok('4 真生成 ⇒ 出 1 条产物并本地复算 out sha256', genuine.cacheReplay === false && genuine.artifacts.length === 1 && genuine.artifacts[0].out === `sha256:${tp4.pngSha256}`, `out=${String(genuine.artifacts[0].out).slice(0, 22)}…`);
   ok('4 产物的 cachedNodes 如实上交（与 core 从 /history 读的一致，供 truth.mismatch 比对）', Array.isArray(genuine.cachedNodes) && genuine.cachedNodes.join(',') === (GENUINE[0].cachedNodes || []).map(String).join(','), `cachedNodes=${JSON.stringify(genuine.cachedNodes)}`);
   ok('4 PNG 宽高由字节 IHDR 读出（不信 provider 自报）', genuine.artifacts[0].reported.dims?.w === 8 && genuine.artifacts[0].reported.dims?.h === 8, JSON.stringify(genuine.artifacts[0].reported.dims));
   ok('4 产物路径打了 /history 取 execution_cached（不靠 /queue 猜）', tp4.calls.some((c) => c.path === '/history') || tp4.calls.some((c) => c.path.startsWith('/history')), `paths=${JSON.stringify([...new Set(tp4.calls.map((c) => c.path))])}`);
   ok('4 usage 不在产物面编造（gpuMs 只从 /api/jobs 时间戳来）', genuine.usage === null, `usage=${JSON.stringify(genuine.usage)}`);
   ok('4 下载带 maxBytes（不把上限交回 worker 猜）', tp4.calls.some((c) => c.download === true && Number.isFinite(c.maxBytes)), `maxBytes=${tp4.calls.find((c) => c.download)?.maxBytes}`);
-  const replay = await p4.artifacts(CACHE_HIT.prompt_id, tp4.ctx);
+  const replay = await p4.artifacts({ externalId: CACHE_HIT.prompt_id, recipeId: T2I }, tp4.ctx);
   ok('4 全节点命中缓存 ⇒ cacheReplay:true 且产物为空数组', replay.cacheReplay === true && Array.isArray(replay.artifacts) && replay.artifacts.length === 0, `artifacts=${JSON.stringify(replay.artifacts)}`);
   ok('4 该次 cachedNodes 里躺着 KSampler 节点 6（attest 的 excluded 正例）', replay.cachedNodes.includes('6') && replay.cachedNodes.join(',') === (CACHE_HIT.cachedNodes || []).map(String).join(','), `cached=${JSON.stringify(replay.cachedNodes)}`);
   ok('4 上报口径写死 CACHE_REPLAY，且不自判 state（闸门归 core）', /CACHE_REPLAY/.test(replay.note || '') && replay.state === undefined, `note=${String(replay.note).slice(0, 46)}…`);
@@ -321,7 +327,7 @@ async function main() {
   ok('6 有「interrupt-engine」审批 ⇒ 发 /interrupt 并报 interrupted（审批例外分支真能用）',
     c2b.applied === true && c2b.interrupted === true && tp6b2.calls.some((c) => c.path === '/interrupt'), `applied=${c2b.applied} interrupted=${c2b.interrupted}`);
   // 取消过的项之后不许再端产物（白扔的部分不能又冒出来）
-  const afterCancel = await p6b2.artifacts(RUN_ID, tp6b2.ctx);
+  const afterCancel = await p6b2.artifacts({ externalId: RUN_ID, recipeId: T2I }, tp6b2.ctx);
   ok('6 取消之后再取件 ⇒ 空产物 + 标明是取消，不端"新"成片', afterCancel.artifacts.length === 0 && afterCancel.cancelled === true && /取消/.test(afterCancel.note), `artifacts=${afterCancel.artifacts.length} cancelled=${afterCancel.cancelled}`);
   // 未知 id：不许报"已取消"，也不许为一个人影去发引擎级 /interrupt
   const tp6g = makeTransport({});
@@ -347,7 +353,7 @@ async function main() {
   const p6d = createComfyuiProvider({ gate: { approvals: ['queue-delete'] } });
   const c4 = await p6d.cancel(fx.runs[0].prompt_id, 'hard', tp6d.ctx);
   ok('6 审批例外放行后 hard 取消发出一次（带 delete 的队列号）', c4.applied === true && tp6d.calls.filter((c) => c.path === '/queue' && c.method === 'POST').length === 1, JSON.stringify(tp6d.calls.find((c) => c.path === '/queue' && c.method === 'POST')?.bodyJson));
-  const afterHard = await p6d.artifacts(fx.runs[0].prompt_id, tp6d.ctx);
+  const afterHard = await p6d.artifacts({ externalId: fx.runs[0].prompt_id, recipeId: T2I }, tp6d.ctx);
   ok('6 hard 取消（从未执行）⇒ 取件端不出产物', afterHard.artifacts.length === 0 && afterHard.cancelMode === 'hard', `artifacts=${afterHard.artifacts.length} mode=${afterHard.cancelMode}`);
   // —— 刚提交、还在排队的那一条：soft 取消必须真能撤（并且不许用引擎级 /interrupt 去撤它）——
   // 撤"自己刚排的那一条"的免审批窄门：权威在**台账**（media_runs 回查）+ **统计口**（appendStat），
@@ -373,7 +379,7 @@ async function main() {
   ok('6 撤排队项**没有**动用 /interrupt（那会打断正在跑的别人的项）', !tpQ1.calls.some((c) => c.path === '/interrupt'), `paths=${JSON.stringify([...new Set(tpQ1.calls.map((c) => c.path))])}`);
   const qPost1 = tpQ1.calls.find((c) => c.path === '/queue' && c.method === 'POST');
   ok('6 撤排队项只发**一条** delete 且带本次 externalId（不是清队列）', Array.isArray(qPost1?.bodyJson?.delete) && qPost1.bodyJson.delete.length === 1 && qPost1.bodyJson.delete[0] !== undefined, JSON.stringify(qPost1?.bodyJson));
-  const afterQ1 = await pQ1.artifacts(subQ1.externalId, tpQ1.ctx);
+  const afterQ1 = await pQ1.artifacts({ externalId: subQ1.externalId, recipeId: T2I }, tpQ1.ctx);
   ok('6 撤掉的排队项之后取件 ⇒ 空产物', afterQ1.artifacts.length === 0 && afterQ1.cancelled === true, `artifacts=${afterQ1.artifacts.length}`);
   ok('6 走窄路必须落一条 media_stats{kind:\'egress\', rule:\'queue_delete_self\'}（不给审批又不统计＝没治理）',
     ledQ1.stats.filter((x) => x.kind === 'egress' && x.rule === 'queue_delete_self' && x.outcome === 'applied' && x.runId === 'mr-self-1').length === 1,
@@ -576,7 +582,7 @@ async function main() {
   const frames = tp9.calls.filter((c) => c.path === '/prompt');
   ok('9 配置里塞 NaN ⇒ 交给 worker 的 timeoutMs 仍是有限数', frames.length === 1 && Number.isFinite(frames[0].timeoutMs) && frames[0].timeoutMs > 0, `timeoutMs=${frames[0]?.timeoutMs}`);
   throws('9 变异反证：providerParams.cfg="abc" ⇒ compile 必须抛 BAD_SPEC（NaN 进图会让配方锁一起失效）',
-    () => p9.compile({ ...spec, providerParams: { cfg: 'abc' } }, { idemKey: 'idem-nan2' }), /BAD_SPEC|不是数/);
+    () => p9.compile({ ...spec, providerParams: { recipeId: T2I, cfg: 'abc' } }, { idemKey: 'idem-nan2' }), /BAD_SPEC|不是数/);
   // 预算这条链上唯一能产出 NaN 的两处都堵住了：配置（上一条）与图内标量（再上一条）。
   // estimate 读的是**注册表里的** vramProfile（attest 的 measured 数），要污染它只能改注册表 —— 那正是 case 2 的 template 锁负责拒的事。
   ok('9 注册表的 vramProfile 是 attest 的实测数且全为有限数', [7807, 37072, 59451].every((n, i) => [recipe.vramProfile.peakMiB, recipe.vramProfile.warmMs, recipe.vramProfile.wallMs][i] === n) && recipe.vramProfile.source === 'measured', JSON.stringify(recipe.vramProfile));
@@ -634,7 +640,7 @@ async function main() {
     const bad = [...src.matchAll(/perr\(\s*'BAD_RESPONSE'/g)].length + [...srcObs.matchAll(/code:\s*'BAD_RESPONSE'/g)].length;
     ok('12b comfyui provider/observation 里不再出现写死的对端错码（全走查表）', bad === 0, `命中 ${bad} 处`);
   }
-  function specObj() { return { kind: 'image', prompt: '一只戴黄色雨衣的柴犬站在雨夜石板路上', negative: 'blurry, watermark', render: { size: '512x512', variants: 1 } }; }
+  function specObj() { return { kind: 'image', prompt: '一只戴黄色雨衣的柴犬站在雨夜石板路上', negative: 'blurry, watermark', render: { size: '512x512', variants: 1 }, providerParams: { recipeId: T2I } }; }
   // ── 12c. MiniMax 只走本机自带节点：云节点出现在配方里就按漂移级拒 ──────────────
   {
     const cloudish = {
@@ -652,7 +658,7 @@ async function main() {
       findCloudNodes(LOCAL_MINIMAX_NODES.map((n) => ({ class_type: n }))).length === 0 && LOCAL_MINIMAX_NODES.length >= 9,
       `本地节点 ${LOCAL_MINIMAX_NODES.length} 个，误伤 ${findCloudNodes(LOCAL_MINIMAX_NODES.map((n) => ({ class_type: n }))).length} 个`);
     // 变异反证：把模板里一个节点换成云节点（并把 sha16 一起改成自洽值，绕过模板字节锁），必须被云节点闸拦下
-    const rec0 = recipeFor({ kind: 'image' });
+    const rec0 = recipeFor({ kind: 'image', id: T2I });
     const mutated = JSON.parse(rec0.graphText);
     const someKey = Object.keys(mutated).find((k) => mutated[k]?.class_type === 'KSampler') || Object.keys(mutated)[0];
     mutated[someKey] = { class_type: 'ComfyCloudMiniMaxH3ImageToVideo', inputs: {} };
@@ -780,11 +786,22 @@ async function main() {
   ok('12 provider 不 import node:fs（产物只在 tempDir 里经 ctx.readTemp 流动）', !/from 'node:fs'|require\('node:fs'\)/.test(src), '只允许 crypto');
   const importSpecs = [...new Set((src.match(/from\s+'([^']+)'/g) || []).map((m) => m.split("'")[1]))];
   ok('12 import 面只有 node: 内置与相对路径（零第三方依赖）', importSpecs.every((m) => m.startsWith('node:') || m.startsWith('./') || m.startsWith('../')), `import=${importSpecs.join(', ')}`);
-  ok('12 未实测清单如实带在装配点 provenance（Windows / ws / i2i / Manager 写 / 权重 sha）',
+  ok('12 未实测清单如实带在装配点 provenance（Windows / ws / Manager 写 / 权重 sha；i2i 已 m5 attest 移入 tested）',
     ACCEPT_IMPL_PROVENANCE.untested.some((u) => /Windows/.test(u) && /未实测/.test(u)) && ACCEPT_IMPL_PROVENANCE.untested.some((u) => /ws/.test(u)) && ACCEPT_IMPL_PROVENANCE.untested.some((u) => /权重内容 sha256/.test(u)),
     JSON.stringify(ACCEPT_IMPL_PROVENANCE.untested).slice(0, 90));
   ok('12 能力面只声明 poll（不声明没实测过的 ws 进度）', t.capabilities()[0].watch === 'poll' && t.capabilities()[0].cancelModes.join(',') === 'soft,hard', JSON.stringify(t.capabilities()[0]).slice(0, 80));
-  ok('12 未 attest 的能力不声明（i2i 的 maxRefs 是 0）', t.capabilities()[0].maxRefs === 0 && t.capabilities()[0].modes.join(',') === 't2i', `modes=${t.capabilities()[0].modes} maxRefs=${t.capabilities()[0].maxRefs}`);
+  // P1-2（2026-12-09）：4f81dd6 落地 i2i（m5 attest 2026-12-08）后能力声明已改
+  // modes=[t2i,i2i]、maxRefs=1——本条原停在 M1 口径（maxRefs=0/只有 t2i），同步为
+  // 新口径并**加钉 recipeModes/recipes 与注册表同源**（客户端下拉读它，手写镜像必漂）。
+  {
+    const cap = t.capabilities()[0];
+    ok('12 能力声明与 m5 attest 同步：modes=t2i,i2i、maxRefs=1（i2i 单参考图，attest 2026-12-08）',
+      cap.maxRefs === 1 && cap.modes.join(',') === 't2i,i2i', `modes=${cap.modes} maxRefs=${cap.maxRefs}`);
+    ok('12 recipes/recipeModes 与配方注册表同源（不手写镜像；mode 逐条对得上）',
+      Array.isArray(cap.recipes) && cap.recipes.length === Object.keys(RECIPES).length && Object.keys(RECIPES).length === 2
+        && cap.recipes.every((rid) => RECIPES[rid] && cap.recipeModes?.[rid] === RECIPES[rid].mode),
+      `recipes=${JSON.stringify(cap.recipes)} recipeModes=${JSON.stringify(cap.recipeModes)}`);
+  }
   ok('12 提交前的节点核对区分核心/自定义（核心节点不进"去装节点"路径）', JSON.stringify(d4.nextAction).includes('custom_nodes') && !/去装核心节点/.test(d4.nextAction), '见 assertRecipeLock 的两条分支');
 
   // 漂移注入位：判据拿它做"改一处 ⇒ 至少一把锁咬"的反证（Lane A 的 no-drift-hook 口子）

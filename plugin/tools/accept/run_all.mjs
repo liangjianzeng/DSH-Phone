@@ -785,7 +785,8 @@ async function runGates({ noNet, strict = false, scripts = [] }) {
       // lead 裁决 2026-12-04：同一把尺子也必须量主方案文档 —— 今天 docs-vs-reality 修过 34 处，绝大多数就是
       // "文档里写了一条跑不通的命令"（m0_spike_jobs.mjs 不存在、--case canary 不存在、--online 不是开关）。
       // 把最会漂的那份留在尺子外面 = 自欺。判定规则照搬，**不为文档放宽**。
-      const MAIN_DOCS = ['docs/dsh-multimodal-studio-plan.md', 'docs/design-implementation.md', 'docs/build-plan-m0.md'];
+      // 2026-12-09：build-plan-m0 已归档到 docs/archive/（README §文档清单同步改过，这里跟漂）。
+      const MAIN_DOCS = ['docs/dsh-multimodal-studio-plan.md', 'docs/design-implementation.md', 'docs/archive/build-plan-m0.md'];
       for (const d of MAIN_DOCS) {
         if (!fs.existsSync(path.join(REPO, d))) hits.push(`主方案文档 ${d} 不在 ⇒ 本闸门对它无从检查（lead 点名要量的东西不许悄悄消失）`);
         else docFiles.push(path.join(REPO, d));

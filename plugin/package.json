@@ -1,0 +1,13 @@
+{
+  "name": "dsh-phone-plugin-workspace",
+  "private": true,
+  "description": "DSH-Phone plugin 工作区：dsh-media-core 及其验收门（tools/accept）的统一测试入口。零依赖——脚本只调 node 内置与仓内 .mjs。",
+  "scripts": {
+    "test": "node tools/test_all.mjs",
+    "test:selfchecks": "node tools/test_all.mjs --only selfchecks",
+    "test:accept": "node tools/test_all.mjs --only m0,m1",
+    "test:accept:m0": "node tools/accept/run_all.mjs --milestone M0 --no-net",
+    "test:accept:m1": "node tools/accept/run_all.mjs --milestone M1 --no-net",
+    "test:strict": "node tools/test_all.mjs --strict"
+  }
+}

@@ -8,7 +8,7 @@
 
 | 插件 | 版本 | 作用 | 主机上的部署位置 | 启用方式 |
 | --- | --- | --- | --- | --- |
-| `dsh-media-core` | 0.0.0（private） | 多模态生成 Host 内核＋媒体面板：图/视频/音乐/配音的 GenerationSpec 校验、run 状态机、租约配额、显存准入、落库/发布闸门与两本账；video 双引擎（ComfyUI 本机 h3 / ltx-2.5）含 i2v；面板资产库（分页/删除/放大/下载桥） | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-media-core`（本机为 pnpm link 直指本目录） | web profile 注册（plugin_manager / `cordis.patch.yml`） |
+| `dsh-media-core` | 0.1.0（private） | 多模态生成 Host 内核＋媒体面板：图/视频/音乐/配音的 GenerationSpec 校验、run 状态机、租约配额、显存准入、落库/发布闸门与两本账；video 双引擎（ComfyUI 本机 h3 / ltx-2.5）含 i2v；面板资产库（分页/删除/放大/下载桥） | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-media-core`（本机为 pnpm link 直指本目录） | web profile 注册（plugin_manager / `cordis.patch.yml`） |
 | `dsh-usage-stats` | 0.1.0 | 流量统计：聚合 `~/.dsh/sessions` 会话日志 token usage，年/月/日 × 模型 × 项目堆叠图＋汇总卡片＋会话排行，只读 | 同上（`@local/dsh-usage-stats`） | 同上 |
 | `dsh-device-manager` | 0.1.6 | 安卓测试机（adb）发现 / 状态面板 / 调试消息注入；设备清单进系统提示词（模型自己知道有哪几台）；DSH Web 顶栏手机图标 + DSH-Phone 原生面板共用 | 同上（`@local/dsh-device-manager`） | `profiles/web/cordis.patch.yml` 追加 `install/device-manager.cordis-insert.yml` |
 | `dsh-skill-media-studio` | 0.0.0（private） | 媒体 Studio 四份剧本 skill bundle（eval / music / style-packs / storyboard），剧本正文不进常驻提示词、按需加载 | 同上（`@local/dsh-skill-media-studio`） | web profile 注册 |
@@ -73,7 +73,34 @@
 - `tools/pack.mjs` —— 打安装包。
 - `dist/` —— 打出来的 `<name>-<version>.tar.gz` + `SHA256SUMS.txt`，跟 `apk/` 一样入库保存。
 - `../docs/dsh-device-manager-plugin-plan.md`、`dsh-device-manager-selftest-report.md` —— 设备管理插件的设计与自测记录。
-- `docs/agent-media-flow.md` —— 多模态生成的标准流程、失败分类学与 h3 i2v 闭环记录（§8）。
+
+## 文档地图（2026-12-09 体检后）
+
+**现行文档**（活着、要维护、改了要同步）：
+
+| 文档 | 职责 |
+| --- | --- |
+| `README.md`（本文件） | 插件清单 / 部署流程 / 主机清单 / 已知的坑 |
+| `docs/agent-media-flow.md` | 多模态生成标准流程、失败分类学、prefs 契约红线、重启韧性 SOP |
+| `docs/build-tracking-2026-12-07.md` | 进度台账（**单一事实源**，P0/P1/P2 状态看它） |
+| `docs/design-implementation.md` | 实现级设计与任务拆分。⚠ `tools/accept/m0_schemas.mjs` **运行时读取**它（M0-06 判据行），删了验收门直接红 |
+| `docs/dsh-multimodal-studio-plan.md` | master plan（P2/M4 未开工项的规格源；§22 引 `.research/` 取证件） |
+| `design-media-config/DESIGN.md`（+ `prototype.html` 评审件） | 图形化配置 + 一键创作设计记录 |
+| 各插件 README | 口径细节（主 README 只管部署与横切面） |
+
+**历史存档**（只读、不再更新）：
+
+- `docs/review-2026-12-03.md`、`docs/review-2026-12-07-expert-assessment.md` —— 两轮评审记录（审计链）。
+- `docs/assessment-ui-direct-p0-2026-12-08.md` —— UI 直连 P0 时点评估（部分被 P1-1 裁决取代）。
+- `docs/design-ui-direct-generation.md` —— 设计方案快照（文首有落地/冻结标注）。
+- `docs/archive/build-plan-m0.md`、`build-plan-m3.md` —— 已完结里程碑的施工计划（代码注释里的判据出处）。
+- `docs/attest/` —— 真机证据 JSON + 人读 NOTES（证据存档，不随文档清理删）。
+- `docs/phone/` —— `tools/md2phone.mjs` 生成的手机版 HTML；改了 md 后重跑一次即可。
+- `usage-report.md` / `usage-report.csv` —— `tools/usage-report.py` 的生成快照（12-05 数据；已改为不入库，活体报表见 dsh-usage-stats 插件）。
+
+**已清理**（2026-12-09 体检）：2026-12-06/07/08 的 5 份 HANDOFF 交接文档已删——有效结论分别沉淀进
+build-tracking §4、`agent-media-flow.md` §7 与本 README（出处存 git 历史）；根目录 20 份调研副本已清
+（15 份与 `.research/` 逐字节相同、5 份 404 残片；4 份孤本移入 `.research/`）。
 
 > **不要把主机上整份 `cordis.patch.yml` 拷进仓库**：里面 `- id: web-search-deepseek`
 > 那行是明文 DeepSeek apiKey。要保存配置只摘需要的块，密钥走 DSH 凭证库
@@ -102,7 +129,14 @@
 
 1. **改源码**：只改 `plugin/<name>/` 下的文件。
 2. **bump 版本号**：改 `package.json` 的 `version`。不改版本号就无法判断主机上跑的到底是哪一份——这是之前排查 404 时最费时间的地方。
-3. **自检**：`node --check` 入口文件；设备管理插件还有 `tools/selftest.mjs`。
+3. **机检**：统一入口在 `plugin/` 根——`npm test`（＝`node tools/test_all.mjs`）跑三段：
+   8 个 selfcheck（dsh-media-core/src 下 core/worker/client/tools/admission/fleet/music/comfyui）
+   ＋ run_all M0 ＋ run_all M1，全绿约 30 s。快面（只自检，离线、CI 硬门禁用的就是这段）：
+   `node tools/test_all.mjs --only selfchecks`；单独验收门：
+   `node tools/accept/run_all.mjs --milestone M0 --no-net`（M1 同理）。
+   CI：硬门禁 `tool/ci_media_gate.sh`（仓库根；node --check＋deps_guard＋m0_schemas＋selfchecks，
+   拦合并），预警 job `media-ci.yml` 跑 `node tools/test_all.mjs` 全量（不拦合并）。
+   设备管理插件另有 `tools/selftest.mjs`。
 4. **打包**：`node plugin/tools/pack.mjs`（可跟目录名只打一个），产物进 `plugin/dist/`。
 5. **部署到主机**（见下面命令），然后**重启 DSH 或在插件管理里把该插件关掉再打开**——
    宿主在插件激活时才组装服务端并打包 `client.js`，不重启的话磁盘上的新文件不会生效。

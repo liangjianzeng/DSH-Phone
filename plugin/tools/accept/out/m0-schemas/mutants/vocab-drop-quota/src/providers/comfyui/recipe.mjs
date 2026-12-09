@@ -706,6 +706,23 @@ export function recipeFor(want = {}) {
 }
 
 /**
+ * 内部路径的规范图像配方（2026-12-09 P1-2 体检修复）。
+ *
+ * 为什么需要它：4f81dd6 落地 i2i 后 kind=image 有两条配方，裸 `recipeFor({kind:'image'})`
+ * 一律 BAD_SPEC。但 provider 的三条**内部**路径不是 spec 驱动的"用户选择"，它们需要一条
+ * 确定性的配方才能干活：probe 的权重文件名对账、poll 的预算（只读 vramProfile.wallMs）、
+ * artifacts 无配方上下文时的节点图。t2i 是 attest 链主（i2i 由它派生，两条共享同一组
+ * 权重文件与 vramProfile 口径）⇒ 钉它为规范配方，不靠"数组第 0 个"这种会随注册表顺序漂的取法。
+ *
+ * 纪律不变：面向用户的配方身份（compile 的 spec.providerParams.recipeId、submit/artifacts
+ * 的 task.recipeId/handle.recipeId）仍须显式——本函数只兜内部路径，不替用户挑。
+ */
+export const CANONICAL_IMAGE_RECIPE_ID = 'qwen.image21.gguf.t2i';
+export function canonicalImageRecipe() {
+  return recipeFor({ kind: 'image', id: CANONICAL_IMAGE_RECIPE_ID });
+}
+
+/**
  * 图的**结构签名**：`{nodeId: {class_type, 入参形态}}`，标量只留类型、连线原样留 `[nodeId, 输出口]`。
  *
  * 为什么需要它：配方锁 `sha16` 锁的是**模板字节**（含 attest 当时的 prompt/seed），

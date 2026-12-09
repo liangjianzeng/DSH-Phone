@@ -103,7 +103,10 @@ async function stage(h, label, fn) {
 const callCtx = (c) => (c && c.ctx) || {};
 
 function specOf(rec, over = {}) {
-  return { kind: 'image', prompt: (rec && rec.prompt) || (rec && rec.tag) || 'a cat in a hat', steps: (rec && rec.steps) ?? 8, width: (rec && rec.width) ?? 512, height: (rec && rec.height) ?? 512, seed: (rec && rec.seed) ?? 20261203, ...over };
+  // providerParams.recipeId 显式给出（2026-12-09 P1-2）：4f81dd6 后 kind=image 有两条配方，
+  // 真 provider 的 compile 不再替调用方挑。attest 链（replay.genuine）就是 t2i ⇒ 钉它。
+  // fake 替身的 recipeFor 是本地实现、不读这个键——两条 impl 路径都安全。
+  return { kind: 'image', prompt: (rec && rec.prompt) || (rec && rec.tag) || 'a cat in a hat', steps: (rec && rec.steps) ?? 8, width: (rec && rec.width) ?? 512, height: (rec && rec.height) ?? 512, seed: (rec && rec.seed) ?? 20261203, providerParams: { recipeId: 'qwen.image21.gguf.t2i' }, ...over };
 }
 
 async function caseSubmit(h, ctx) {
@@ -625,7 +628,7 @@ async function caseRecipeDrift(h, ctx) {
     return { detail: `structureSha16=${a.structureSha16}` };
   });
   await h.test('改配方必须让指纹变（用工具线注入位，七类漂移逐类证伪"锁是假的"）', () => {
-    const base = recipeFor({ kind: 'image' });
+    const base = recipeFor({ kind: 'image', id: 'qwen.image21.gguf.t2i' }); // 钉 attest 主链（同 specOf 口径）
     const fp = (r) => { try { return `${structureSha16(r)}|${(recipeSha16(r) || {}).sha16 || ''}`; } catch (e) { throw new Error(`指纹函数用不了：${e.message}`); } };
     const b0 = fp(base);
     const kinds = ['structure', 'graphByte', 'comfyCommit', 'customNodeVersion', 'customNodeMissing', 'weights', 'textEncoder'];
@@ -639,7 +642,7 @@ async function caseRecipeDrift(h, ctx) {
     }
     ok(changed.length === kinds.length, `七类漂移只有 ${changed.length}/${kinds.length} 类被指纹捕获（漏的：${kinds.filter((k) => !changed.includes(k)).join(',')}）`);
     // 配对判据：不改配方时指纹必须稳（否则"漂移"是噪声）
-    eq(fp(recipeFor({ kind: 'image' })), b0, '同一配方两次取值指纹不稳 ⇒ 指纹不可用');
+    eq(fp(recipeFor({ kind: 'image', id: 'qwen.image21.gguf.t2i' })), b0, '同一配方两次取值指纹不稳 ⇒ 指纹不可用');
     const structChanged = kinds.filter((k) => { const d = driftInjection(k, base); return structureSha16(d.mutated) !== structureSha16(base); });
     ok(structChanged.length >= 1, `没有任何漂移能改变**结构**指纹（${b0}）⇒ RECIPE_DRIFT 只能靠配方面，图形状漂移抓不到`);
     return { detail: `${b0} → ${changed.length}/${kinds.length} 类可捕获，其中结构面 ${structChanged.join(',') || '无'}` };

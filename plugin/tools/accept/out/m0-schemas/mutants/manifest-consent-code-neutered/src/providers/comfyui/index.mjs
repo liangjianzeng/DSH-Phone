@@ -3,7 +3,7 @@
 'use strict';
 
 export { createComfyuiProvider, PROVIDER_NAME, MODEL_LABEL, ATTEST_RUN_FOR_REPLAY } from './provider.mjs';
-export { RECIPES, listRecipes, recipeFor, recipeBits, graphOf, assertRecipeLock, structureSha16, collectCustomNodeVersions, pickFromObjectInfo, ARG_BINDINGS, FLOAT_BINDINGS, NEVER_EXECUTED_NODES, ATTEST_META, ATTEST_RUNS, ATTEST_FAILURES } from './recipe.mjs';
+export { RECIPES, listRecipes, recipeFor, canonicalImageRecipe, CANONICAL_IMAGE_RECIPE_ID, recipeBits, graphOf, assertRecipeLock, structureSha16, collectCustomNodeVersions, pickFromObjectInfo, ARG_BINDINGS, FLOAT_BINDINGS, NEVER_EXECUTED_NODES, ATTEST_META, ATTEST_RUNS, ATTEST_FAILURES } from './recipe.mjs';
 export { recipeSha16, canonicalJsonText, canonicalJsonValue, pyJsonStringify, pyfloat, isPyfloat, structureSha16Of } from './json-canonical.mjs';
 export { normalizeJob, deriveTiming, parseHistory, classifyFailure, cancelCapability, parseQueueItem, JOB_STATUS_VOCAB, JOB_STATUS_ALIASES } from './observation.mjs';
 export { assertEgressAllowed, ensureModeParam, PERMANENT_DENY, MANAGER_READ_FAMILY, READONLY_METHODS } from './egress-policy.mjs';

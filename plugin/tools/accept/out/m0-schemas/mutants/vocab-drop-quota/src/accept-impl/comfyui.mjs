@@ -59,7 +59,7 @@ export const ACCEPT_IMPL_PROVENANCE = {
   replayEntry: {
     transport: 'createAttestReplayTransport({ baseUrl, apiJobsCancelStatus, managerInstalled, queueMode, deny, onRequest, version, device })',
     returns: '{ http, download, calls, tempDir, readTemp, artifactSha256, attestRuns, attestFailures, installedClasses, injectFailure(i), setCancelStatus(s), setManager(b), close(), provenance }',
-    driftHook: "driftInjection('graphByte'|'structure'|'comfyCommit'|'customNodeVersion'|'customNodeMissing'|'weights'|'textEncoder', recipeFor({kind:'image'}))",
+    driftHook: "driftInjection('graphByte'|'structure'|'comfyCommit'|'customNodeVersion'|'customNodeMissing'|'weights'|'textEncoder', recipeFor({kind:'image',id:'qwen.image21.gguf.t2i'}))（4f81dd6 后裸 kind 匹配一律 BAD_SPEC，判据须显式给 id）",
     wiring: '判据把 transport.http 作为 ctx.http 注入（与 worker 槽同形状），transport.readTemp 作为 ctx.readTemp；provider 本体不 import 本文件、也不知道自己在回放',
   },
   tested: [
@@ -68,12 +68,13 @@ export const ACCEPT_IMPL_PROVENANCE = {
     '/api/jobs 主观测 + 服务端时间戳算 gpuMs；/queue 只 debug；/history 只取 execution_cached',
     '全节点命中缓存 ⇒ 上报 cacheReplay + 空产物（判定闸门在 core）',
     '取消 soft/hard；/queue delete 需审批例外（默认拒、请求不发）；/free 等硬拒',
+    'i2i 参考图输入（m5 attest 2026-12-08：docs/attest/m5-comfyui-i2i-2026-12-08.json，TextEncodeQwenImage21 点号扁平键 images.image_N 条件化；live 352×768 比例保真 42.0s ⇒ 能力声明 modes=t2i,i2i、maxRefs=1）',
   ],
   untested: [
     'Windows 托管（Job Object）—— 未实测，本 provider 不拉起引擎；worker 侧 POSIX-only，Windows 回 containment:unverified',
     '/ws 实时进度（M1-02，阻塞项 B1 未解）⇒ 只声明 watch:poll，不声明 ws',
-    'i2i 参考图输入（未 attest，能力里不声明）',
     'Manager 写面（v1 不提供，出网口硬拒）',
     '权重内容 sha256（attest 未记 ⇒ requires.models[].sha = null，锁不住权重内容这件事如实承认）',
+    'i2i 仅单次 live attest（m5 一跑 352×768）：多分辨率/多参考图的批量行为未实测',
   ],
 };

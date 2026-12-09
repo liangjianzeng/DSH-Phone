@@ -7,7 +7,7 @@
 // 不做模块解析，所以"同源"靠判据把两边的字面量对起来，见 ui-slots case）。
 //
 // 槽位实名（2026-12-05 经 cordis_inspect client/Slots/listSubTree 现取现核，
-// docs/build-plan-m0.md Day 25 要求；不符即停等，不照抄文档）：
+// docs/archive/build-plan-m0.md Day 25 要求；不符即停等，不照抄文档）：
 //   · `tool.call.toolview`   keyed by wire name，scope session —— 工具行内联渲染
 //   · `conversation.chat.turnTail` list，scope session —— actionCards 共享卡片框架
 //     就注册在这（@deepseek-ai/dsh-client-ui-action-cards/src/client/mount.ts 实证），

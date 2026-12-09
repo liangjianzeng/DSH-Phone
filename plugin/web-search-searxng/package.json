@@ -12,8 +12,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-invariants": "workspace:^",
-    "@deepseek-ai/dsh-web": "workspace:^",
+    "@deepseek-ai/dsh-web": "^0.2.3-alpha.2",
     "@deepseek-ai/schemastery": "^3.18.1"
   }
 }

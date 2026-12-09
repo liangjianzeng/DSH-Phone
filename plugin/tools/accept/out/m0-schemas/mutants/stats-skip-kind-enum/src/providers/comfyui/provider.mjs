@@ -18,7 +18,7 @@
 
 import { createHash } from 'node:crypto';
 
-import { recipeFor, listRecipes, recipeBits, graphOf, assertRecipeLock, ARG_BINDINGS, FLOAT_BINDINGS, NEVER_EXECUTED_NODES, SAMPLING_FLOAT_LITERALS, ATTEST_META, ATTEST_RUNS, resolveModelFile, normalizeModelListing, MODEL_FILE_EXPECTATIONS, findCloudNodes } from './recipe.mjs';
+import { recipeFor, listRecipes, recipeBits, graphOf, assertRecipeLock, ARG_BINDINGS, FLOAT_BINDINGS, NEVER_EXECUTED_NODES, SAMPLING_FLOAT_LITERALS, ATTEST_META, ATTEST_RUNS, resolveModelFile, normalizeModelListing, MODEL_FILE_EXPECTATIONS, findCloudNodes, canonicalImageRecipe } from './recipe.mjs';
 import { recipeSha16, structureSha16Of, pyfloat, pyJsonStringify } from './json-canonical.mjs';
 import { normalizeJob, deriveTiming, parseHistory, classifyFailure, cancelCapability, normalizePreview, outputOnlyNodeIds } from './observation.mjs';
 import { assertEgressAllowed } from './egress-policy.mjs';
@@ -43,7 +43,9 @@ const perr = (code, msg, extra = {}) => Object.assign(new Error(`${code}: ${msg}
  * @typedef {Object} ComfyuiProviderOpts
  * @property {string} [baseUrl] 引擎地址（默认回环；fleet 不给就拒外网）
  * @property {string} [service] 服务名（进 `media_runs.service`）
- * @property {string} [recipeId] 锁定配方 id（不给则按 kind 唯一匹配）
+ * @property {string} [recipeId] 锁定配方 id（4f81dd6 后 kind=image 有两条配方：面向用户的 compile
+ *  须显式 spec.providerParams.recipeId；内部路径（probe/poll/artifacts）不给时回落
+ *  canonicalImageRecipe()＝attest 主链 t2i，见 recipe.mjs 的口径注释）
  * @property {string} [clientId] `/prompt` 的 client_id（WS/日志关联用）
  * @property {boolean} [observationOnly] 共宿主只读档 —— **在出网口强制**，不是注释
  * @property {number} [pollMs] 轮询间隔
@@ -196,7 +198,8 @@ export function createComfyuiProvider(opts = {}) {
     __provenance: {
       attest: ATTEST_META,
       posixOnly: 'worker 进程收容仅在 POSIX 实测；Windows 未实测（本 provider 不拉起引擎，托管属 fleet）',
-      untested: ['/ws 进度（M1-02，B1 未解）', 'i2i 参考图输入', 'Manager 写面（v1 不提供）'],
+      // i2i 参考图输入已 m5 attest（2026-12-08，docs/attest/m5-comfyui-i2i-2026-12-08.json）⇒ 移出未实测。
+      untested: ['/ws 进度（M1-02，B1 未解）', 'Manager 写面（v1 不提供）'],
     },
 
     capabilities: () => [{ ...capability, declaredParams: [...capability.declaredParams], vramProfile: { ...capability.vramProfile } }],
@@ -239,7 +242,9 @@ export function createComfyuiProvider(opts = {}) {
       // 权重文件名与盘对账（lead 资产清点 B）：探测阶段就说清"照抄配方名会不会加载失败"，别等提交后在引擎里炸
       {
         const listing = ctx?.modelFiles ?? ctx?.modelListing ?? ctx?.models?.files ?? null;
-        const mf = reconcileModelFiles(structuredClone(graphOf(recipeFor({}))), listing);
+        // 内部路径（2026-12-09 P1-2）：权重文件名对账不是用户选择——opts.recipeId 在场用它，
+        // 否则回落规范配方（t2i/i2i 共享同一组权重文件，对账结论与选哪条无关）。
+        const mf = reconcileModelFiles(structuredClone(graphOf(recipeId ? recipeFor({ kind: 'image', id: recipeId }) : canonicalImageRecipe())), listing);
         facts.modelFiles = {
           verified: mf.verified,
           substituted: mf.substituted.map((x) => `${x.from} → ${x.to}`),
@@ -452,6 +457,9 @@ export function createComfyuiProvider(opts = {}) {
         dispatch: 'queued',
         externalId: promptId,
         externalIdKind: 'prompt_id', // 与 externalId 成对：reconcile 时靠它知道该去哪个后端查
+        // 任务配方身份随提交交回（2026-12-09 P1-2）：工具线 handle.recipeId 读它，
+        // artifacts 的血缘据此记真配方（i2i 的 run 不再落 t2i 的名）。
+        recipeId: recipe.id,
         estimate: est,
         queueNumber: Number.isInteger(body.number) ? body.number : null,
         submittedAt: now(),
@@ -481,7 +489,8 @@ export function createComfyuiProvider(opts = {}) {
       let scanOffset = 0;
       let rowsRead = 0;
       const page = finite(opts.jobsPageSize, 50);
-      const budget = budgetMs(opts, recipeFor({ kind: 'image', id: recipeId }), 'poll');
+      // 预算只读 vramProfile.wallMs（两条图像配方同口径）；配方身份缺席 ⇒ 规范配方，不 BAD_SPEC。
+      const budget = budgetMs(opts, recipeId ? recipeFor({ kind: 'image', id: recipeId }) : canonicalImageRecipe(), 'poll');
       const deadline = ctx?.deadlineMs ?? (now() + budget);
       trace.polls++;
       const scanned = [];
@@ -544,7 +553,11 @@ export function createComfyuiProvider(opts = {}) {
       const externalId = typeof handleOrId === 'string' ? handleOrId : handleOrId?.externalId ?? handleOrId?.prompt_id;
       if (!externalId) throw perr('BAD_SPEC', 'artifacts 需要 externalId（prompt_id）');
       httpOf(ctx);
-      const recipe = recipeFor({ kind: 'image', id: recipeId });
+      // 配方身份（2026-12-09 P1-2）：handle.recipeId（submit 随任务交回的真身份，i2i 的 run
+      // 血缘就必须记 i2i）＞ opts.recipeId ＞ 规范配方（调用方什么上下文都没给时的确定性回落，
+      // 不 BAD_SPEC——bare-string 调用是判据/调试路径，生产工具线恒带 handle）。
+      const handleRid = typeof handleOrId === 'object' && handleOrId ? handleOrId.recipeId : null;
+      const recipe = recipeFor({ kind: 'image', id: handleRid || recipeId || canonicalImageRecipe().id });
       // 权重身份与 compile 同一口径（pickModel：选定模型在场且不同名 ⇒ 用选定的）——
       // manifest 装配吃 bits.lineage.modelSha，persist 闸门④拿它对 media_models 表。
       const sel = pickModel(ctx, registeredModel, registeredSha);

@@ -29,7 +29,13 @@
           remoteAdbServers: []
         poll:
           enabled: true
-          panelMs: 3000
+          # 面板轮询：3 秒一刷会把整排按钮反复 disabled，看起来就是"每两三秒闪一下"。
+          # 面板打开时 60 秒足够；要盯实时状态就手动点"刷新状态"。
+          # （2026-12-09 体检 P2-1：此段原停 3000，与包内 cordis.patch.yml 默认 60000
+          #  及 selftest.mjs:686 的钉死值脱节——插入段是部署模板，必须跟包内默认同源。）
+          panelMs: 60000
+          # 顶栏徽标（台数）的独立节奏，与面板解耦。
+          badgeMs: 30000
           backgroundMs: 30000
           staleAfterMs: 120000
           pruneAfter: 3

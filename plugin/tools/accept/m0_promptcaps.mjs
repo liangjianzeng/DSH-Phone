@@ -354,9 +354,11 @@ async function regenerateCapsManifest() {
         why: '盘上无权重 ⇒ 节点在 /object_info 里也不许宣称（"本来就没有"）；谁把它悄悄加进能力矩阵就是红',
       },
       {
-        id: 'comfyui-i2i', provider: 'comfyui', field: 'maxRefs', equals: 0,
-        source: 'dsh-media-core/src/providers/comfyui/provider.mjs:capability.maxRefs 注释',
-        why: 'i2i 参考图输入 M1 未 attest ⇒ 不声明就是不支持（源码注释原样）；maxRefs 变正数＝悄悄放了不支持的输入',
+        // 2026-12-09：与 capability_expected.json 同步（清单在 70dc02f 已修成 m5 口径，
+        // 但生成器默认值停在 M1 口径——--update-caps 一次就会把它冲回 equals:0 判红）。
+        id: 'comfyui-i2i', provider: 'comfyui', field: 'maxRefs', equals: 1,
+        source: 'dsh-media-core/src/providers/comfyui/provider.mjs:capability.maxRefs（i2i 单参考图，m5 attest）',
+        why: 'i2i 单参考图已 attest（docs/attest/m5-comfyui-i2i-2026-12-08.json，2026-12-08）⇒ maxRefs=1；越界双向都红：回 0＝悄悄丢掉已 attest 的能力，变 2+＝悄悄放了没 attest 的输入（2026-12-09 修：m5 落地后本判据未同步，absent 名单停在 M1 口径）',
       },
       {
         id: 'comfyui-ws-watch', provider: 'comfyui', field: 'watch', notEquals: 'ws',

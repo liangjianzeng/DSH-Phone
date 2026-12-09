@@ -41,25 +41,67 @@ const TOOLS_DIR = path.join(HERE, '..', '..', 'dsh-media-core', 'src', 'tools');
 const LEDGERS_DIR = path.join(HERE, '..', '..', 'dsh-media-core', 'src', 'ledgers');
 
 /**
- * 把 tools/index.mjs 的静态 import 闭包拷进 tmp（扁平布局）＋跨目录 import 改写为同目录。
- * 2026-12-08 修复：旧法 `cpSync(TOOLS_DIR)` 只拷 tools/ ⇒ 副本里 tools/index.mjs:16 与
- * schema.mjs:13 的 `from '../ledgers/vocab.mjs'`（P0-1/P1-7 接唯一词表之家）解析到
- * /tmp/ledgers/vocab.mjs（不存在）⇒ 变异副本加载即 ERR_MODULE_NOT_FOUND ⇒ 反证①②的
- * "前置"判红、而反证本体的 throwsAsync 吞掉加载错照样 pass（假绿形状）。
- * 闭包实测 6 文件（tools/ 5 件 + ledgers/vocab.mjs，vocab 零外部依赖）⇒ 拷齐 + 把
- * 两处 '../ledgers/vocab.mjs' 改写成 './vocab.mjs'（扁平进同目录）即自洽。
- * 闭包若将来长出第 7 件，这里会再炸 MODULE_NOT_FOUND——响亮失败好过静默假绿。
+ * 把 tools/index.mjs 的静态 import 闭包拷进 tmp（**镜像 src/ 的相对布局**）＋递归解析相对导入。
+ *
+ * 2026-12-09（体检 P1-2 连带修复）：旧法扁平拷 6 件 + 手工改写 '../ledgers/vocab.mjs'。
+ * 2026-12-08 起 tools/index.mjs:17 长出第 7 件依赖（'../providers/video-gen/provider.mjs'，
+ * i2v 首帧比例派生）⇒ 扁平布局把它解析到 /tmp/providers/...（不存在）⇒ 变异副本加载即
+ * ERR_MODULE_NOT_FOUND、反证①②的"前置"判红（当时 docstring 已预言"闭包长出第 7 件会再炸"）。
+ * 本次改动：① 布局镜像 src/——相对导入自然解析，不再手工改写任何 import；
+ * ② 闭包由递归解析算出（先剥注释，防 JSDoc 里 {import('./types.mjs')…} 这类类型引用误报），
+ * 闭包将来长出新成员自动跟拷——不再"炸了再手工加文件"。
  */
+const COPY_PREFIX = path.join('dsh-media-core', 'src');   // 副本镜像前缀：tmp/dsh-media-core/src/<rel>
+/** 副本里 tools/index.mjs 的位置（反证①②的读写/导入点都走它）。 */
+const copyToolsEntry = (tmp) => path.join(tmp, COPY_PREFIX, 'tools', 'index.mjs');
+
 async function copyToolClosure(tmp) {
-  const files = ['index.mjs', 'definitions.mjs', 'schema.mjs', 'guard.mjs', 'codes.mjs'];
-  for (const f of files) fs.copyFileSync(path.join(TOOLS_DIR, f), path.join(tmp, f));
-  fs.copyFileSync(path.join(LEDGERS_DIR, 'vocab.mjs'), path.join(tmp, 'vocab.mjs'));
-  for (const f of files) {
-    const p = path.join(tmp, f);
-    const src = fs.readFileSync(p, 'utf8');
-    const out = src.split("'../ledgers/vocab.mjs'").join("'./vocab.mjs'");
-    if (out !== src) fs.writeFileSync(p, out);
-  }
+  const CORE = path.join(HERE, '..', '..', 'dsh-media-core');          // dsh-media-core/
+  const SRC = path.join(CORE, 'src');                                  // dsh-media-core/src/
+  const REPO = path.resolve(HERE, '..', '..');                         // plugin 工作区根
+  const stripComments = (src) => src
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/^[ \t]*\/\/.*$/gm, ' ');
+  const seen = new Set();
+  const copiedRes = new Set();
+  const queue = ['tools/index.mjs'];
+  /** 把仓库内资源按"相对 plugin 根"的位置拷进副本（new URL 跟随用）。 */
+  const copyRepoFile = (absFrom) => {
+    const relRepo = path.relative(REPO, absFrom);
+    if (copiedRes.has(relRepo) || !fs.existsSync(absFrom)) return;
+    copiedRes.add(relRepo);
+    const to = path.join(tmp, relRepo);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(absFrom, to);
+  };
+  const copyRel = (rel) => {
+    if (seen.has(rel)) return;
+    seen.add(rel);
+    const from = path.join(SRC, rel);
+    if (!fs.existsSync(from)) throw new Error(`闭包成员不存在：src/${rel}（由 ${rel} 的相对导入牵出）`);
+    const to = path.join(tmp, COPY_PREFIX, rel);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, to);
+    const src = stripComments(fs.readFileSync(from, 'utf8'));
+    // 静态 import/export-from（含多行具名导入）＋动态 import()——只认相对路径。
+    for (const m of src.matchAll(/(?:^|\n)\s*(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"](\.[^'"]+)['"]/g)) {
+      queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[1])));
+    }
+    for (const m of src.matchAll(/\bimport\(\s*['"](\.[^'"]+)['"]\s*\)/g)) {
+      queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[1])));
+    }
+    // 模块级资源读取跟随：`new URL('<相对路径>', import.meta.url)` ＋ readFileSync。
+    // 现例：providers/video-gen/recipe.mjs:250 读 docs/attest/m4-ltx-i2v-graph.json
+    // （从 src/providers/video-gen 向上 4 层＝plugin 根）。副本镜像到
+    // tmp/dsh-media-core/src/… 后同一相对路径落在 tmp/ ⇒ 把资源按相对 plugin 根
+    // 的位置拷进 tmp/，副本里的模块相对解析就与真实布局一致。
+    for (const m of src.matchAll(/new URL\(\s*['"](\.[^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g)) {
+      const abs = path.resolve(path.dirname(from), m[1]);
+      if (abs.startsWith(REPO + path.sep)) copyRepoFile(abs);
+    }
+  };
+  while (queue.length) copyRel(queue.shift());
+  return [...seen];
 }
 
 async function boot({ home, argv, h }) {
@@ -150,14 +192,14 @@ async function caseExposure(h, ctx) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'm12-mut1-'));
     try {
       await copyToolClosure(tmp);
-      const src = fs.readFileSync(path.join(tmp, 'index.mjs'), 'utf8');
+      const src = fs.readFileSync(copyToolsEntry(tmp), 'utf8');
       // 变异点：只把去重守卫条件短路成 false（重复分支变死代码、首见分支永远走）
       // ＝ 回到"每次 get 都 emit"的修复前行为。注意不能整段替换 if/else 头，
       // 否则首见分支也会变死代码（0 条），那就不是"去重被摘"的形状了。
       const mutated = src.replace('cardShownSeen.has(shownKey)', 'false');
       ok(mutated !== src, '变异没生效（替换没命中）⇒ 反证是空跑，判红');
-      fs.writeFileSync(path.join(tmp, 'index.mjs'), mutated);
-      const mod = await import(path.join(tmp, 'index.mjs'));
+      fs.writeFileSync(copyToolsEntry(tmp), mutated);
+      const mod = await import(copyToolsEntry(tmp));
       ok(typeof mod.createToolSurface === 'function', '变异副本必须导出 createToolSurface');
       tmpKeep.push(tmp);
       return { detail: '变异副本加载成功（去重守卫已短路）' };
@@ -169,7 +211,7 @@ async function caseExposure(h, ctx) {
   await h.throwsAsync('反证①：变异副本（无写入侧去重）同卡 20 次 get ⇒ "恰好 1 条"断言必须转红', async () => {
     const tmp = tmpKeep[0];
     ok(tmp && fs.existsSync(tmp), '变异副本不在 ⇒ 前置没跑成');
-    const { createToolSurface } = await import(path.join(tmp, 'index.mjs'));
+    const { createToolSurface } = await import(copyToolsEntry(tmp));
     const events = [];
     const tables = {
       manifests: { get: async (id) => ({ mime: 'image/png', bytes: 1, width: 1, height: 1, id, truth: {}, compliance: null, runId: 'mr-mut1', lineage: { sessionId: 'ses_mut1' } }) },
@@ -185,7 +227,7 @@ async function caseExposure(h, ctx) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'm12-mut2-'));
     try {
       await copyToolClosure(tmp);
-      const src = fs.readFileSync(path.join(tmp, 'index.mjs'), 'utf8');
+      const src = fs.readFileSync(copyToolsEntry(tmp), 'utf8');
       // 变异点：键选择从"优先 runId"改成"永远 assetId"——同 assetId 不同 runId 的两张卡
       // 会被误并成一张（内容寻址下真库不会同 id 不同 run，替身表模拟这个形状）。
       const mutated = src.replace(
@@ -193,8 +235,8 @@ async function caseExposure(h, ctx) {
         'const shownKey = `asset:${id}`;',
       );
       ok(mutated !== src, '变异没生效（替换没命中）⇒ 反证是空跑，判红');
-      fs.writeFileSync(path.join(tmp, 'index.mjs'), mutated);
-      const mod = await import(path.join(tmp, 'index.mjs'));
+      fs.writeFileSync(copyToolsEntry(tmp), mutated);
+      const mod = await import(copyToolsEntry(tmp));
       ok(typeof mod.createToolSurface === 'function', '变异副本必须导出 createToolSurface');
       tmpKeep.push(tmp);
       return { detail: '变异副本加载成功' };
@@ -206,7 +248,7 @@ async function caseExposure(h, ctx) {
   await h.throwsAsync('反证②：变异副本（assetId 冒充 runId 键）同 id 不同 runId 两次 get ⇒ 断言必须转红', async () => {
     const tmp = tmpKeep[1];
     ok(tmp && fs.existsSync(tmp), '变异副本不在 ⇒ 前置没跑成');
-    const { createToolSurface } = await import(path.join(tmp, 'index.mjs'));
+    const { createToolSurface } = await import(copyToolsEntry(tmp));
     const events = [];
     let call = 0;
     const tables = {

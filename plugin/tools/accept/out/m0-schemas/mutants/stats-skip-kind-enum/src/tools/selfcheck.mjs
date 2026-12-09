@@ -25,6 +25,10 @@ import { fileURLToPath } from 'node:url';
 
 import { createToolSurface } from './index.mjs';
 import { createLedgers } from '../ledgers/index.mjs';
+// P1-1（2026-12-09 体检修复）：commit 2ee778a 给 tools/index.mjs 加了 requireDep(deps.admissionGate)，
+// 本夹具从未注入 ⇒ generate 第一条就 DEPENDENCY_MISSING，0/52 全灭。闸的**编排**走真
+// createSubmissionGate（kernel.mjs 注入的同一工厂），只有配额判定由夹具注入——不写第二套判定。
+import { createSubmissionGate } from '../core/submission-gate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..', '..');
@@ -36,7 +40,7 @@ const keep = process.argv.includes('--keep');
 import { createSelfcheckHarness } from './selfcheck_skeleton.mjs';
 const h = createSelfcheckHarness({
   script: 'src/tools/selfcheck.mjs',
-  expectedCases: Number(process.env.DSH_SELFCHECK_EXPECTED || 52),
+  expectedCases: Number(process.env.DSH_SELFCHECK_EXPECTED || 60),
   watchdogMs: Number(process.env.DSH_SELFCHECK_WATCHDOG || 120000),
   caseTimeoutMs: Number(process.env.DSH_SELFCHECK_CASE_TIMEOUT || 30000),
 });
@@ -79,6 +83,37 @@ L.seedModels && L.seedModels([]);
 await DOMAINS.models.table('refs').put(MODEL_SHA, { sha256: MODEL_SHA, model: 'fixture-image-1', present: true });
 
 const calls = { submits: 0, cancels: 0 };
+
+// ── 提交闸夹具（P1-1，2026-12-09）────────────────────────────────────────────
+// 真 createSubmissionGate ＋ 注入式配额判定（admit/markActive/markIdle/charge 四面，
+// 与 kernel.quota=QuotaGuard 的返回形状同构）。quotaState 是反证开关：
+// deny=配额拒、ask=1×~1.2× 要二次确认。组 13 靠它钉 2026-12-08 用户裁决（ask 去重）
+// 与"pre-submit 拒绝不进分母"。显存闸不注入（与生产未装配 fleet/admission 时同形）
+// ⇒ 闸内走 vramSkipped 明说跳过——那条路径本身就是被测面之一。
+const quotaState = { deny: false, ask: false };
+const quotaCalls = { admit: 0, markActive: 0, markIdle: 0, charge: 0 };
+const fakeKernel = {
+  quota: {
+    admit: async () => {
+      quotaCalls.admit++;
+      if (quotaState.deny) return { allowed: false, why: 'fixture-quota-exceeded', reasons: ['quota_exceeded'], options: [], nextAction: 'fixture' };
+      if (quotaState.ask) return { allowed: true, ask: true, why: 'fixture-quota-ask', projection: null };
+      return { allowed: true, ask: false, why: null };
+    },
+    markActive: async () => { quotaCalls.markActive++; },
+    markIdle: async () => { quotaCalls.markIdle++; },
+    charge: async () => { quotaCalls.charge++; return { charged: true }; },
+  },
+};
+const submissionGate = createSubmissionGate({ kernel: fakeKernel, log: () => {} });
+// kernel.mjs 给工具面的同一组注入（admissionGate 必选；其余三面工具线按可选件消费）。
+const GATE_DEPS = {
+  admissionGate: submissionGate.admissionGate,
+  chargeQuota: submissionGate.chargeSuccess,
+  markQuotaIdle: submissionGate.markIdle,
+  releaseGrant: submissionGate.releaseGrant,
+};
+
 function fakeProvider({ name, service, declaredParams, watch, externalId, failSubmit } = {}) {
   return {
     name,
@@ -136,6 +171,7 @@ function makeSurface(extra = {}) {
     log: () => {},
     tempDir: home.temp,
     crypto,
+    ...GATE_DEPS, // 提交闸（P1-1）：缺它 requireDep 当场拒，generate 一条都跑不了
     tables,
     persistArtifact: persist,
     assembleManifest,
@@ -177,6 +213,9 @@ try {
   ok('1 usage 走 per-field source 形状', run.usage?.gpuMs === 200 && run.usage?.source?.gpuMs === 'reported' && run.usage?.source?.vramPeakMiB === null, JSON.stringify(run.usage));
   ok('1 未观测的写 null 而不是 0', run.usage?.vramMs === null && run.usage?.vramPeakMiB === null, `vramMs=${run.usage?.vramMs} peak=${run.usage?.vramPeakMiB}`);
   ok('1 确认票先行：返回里带 ticketId + estimate', !!r1.summary?.ticketId && r1.summary?.estimate?.gpuMs > 0, JSON.stringify(r1.summary?.estimate));
+  ok('1 提交闸生命周期闭环：admit→markActive→成功扣费→finally markIdle（各至少一次）',
+    quotaCalls.admit >= 1 && quotaCalls.markActive >= 1 && quotaCalls.charge >= 1 && quotaCalls.markIdle >= 1,
+    JSON.stringify(quotaCalls));
 
   // ── 2. 确认票/审批未通过 → submit 一根不涨 ────────────────────────────
   calls.submits = 0;
@@ -303,7 +342,9 @@ try {
   });
   // `provider` 是**顶层参数**（§2.1 GenerationSpec 里没有它）：塞进 spec 会被 normalizeSpec
   // 当未知键 BAD_SPEC 拒掉 —— 这正是"未知键不静默丢"的体现，别为了让测试过而放宽。
-  const r10 = await s10.callHost('generate', { spec: baseSpec, provider: 'dirty', sessionId: 'ses_self' }, 'tool');
+  // prompt 必须独占：沿用 baseSpec 会撞上组 1 的同 idemKey run（succeeded+产物）⇒ 走 P0-5
+  // 幂等复用提前返回，withTimeout/submit 根本不被触达（2026-12-09 修 0/52 时实测撞过）。
+  const r10 = await s10.callHost('generate', { spec: { ...baseSpec, prompt: '脏能力反证：另一只柴犬' }, provider: 'dirty', sessionId: 'ses_self' }, 'tool');
   const est = r10.summary?.estimate || {};
   ok('10 脏能力值 → estimate.wallMs 仍是有限正数', Number.isFinite(est.wallMs) && est.wallMs > 0 && Number.isFinite(est.gpuMs) && est.gpuMs > 0, JSON.stringify(est));
   ok('10 喂给 withTimeout 的 ms 有限（NaN 会静默关掉提交超时）', seenMs.length === 1 && Number.isFinite(seenMs[0]) && seenMs[0] > 0, `ms=${seenMs[0]}`);
@@ -393,10 +434,78 @@ try {
       `code=${credErr?.code} httpCalls=${bagC.length}`);
   }
 
+  // ── 13. 提交闸（P2 2026-12-07 commit 2ee778a 接线）：钉死三条口径 ─────────
+  //    ① ask 去重（2026-12-08 用户裁决）：主票已含'第三方费用'⇒ 不重复弹同一动作；
+  //    ② ask ≠ 放行：主票未覆盖且审批拒 ⇒ QUOTA（fail-closed，不静默通过）；
+  //    ③ pre-submit 拒绝不进分母：闸拒 ⇒ 账本不落行、submit 不涨（m0_ledgers 同口径）。
+  //    闸编排走真 createSubmissionGate；配额判定由 quotaState 注入反证。
+  {
+    // ① ask 已由主票覆盖 ⇒ 第二道票不弹（留痕 quotaAskCoveredByMain），在途登记照做
+    quotaState.ask = true; quotaState.deny = false;
+    let askApprovalCalls = 0;
+    const maBefore = quotaCalls.markActive;
+    const gA = await submissionGate.admissionGate({
+      sessionId: 'ses_gate', spec: { kind: 'image' }, estimate: {}, provider: 'fixture',
+      runId: 'r-gate-a', idemKey: 'idem-gate-a', mainActions: ['出网', '第三方费用'],
+      requestApproval: async () => { askApprovalCalls++; return { approved: true }; },
+    });
+    ok('13 配额 ask 且主票含「第三方费用」⇒ 不重复弹第二道票（主票覆盖，留痕不静默）',
+      gA.quotaAsk === true && gA.quotaAskCoveredByMain === true && askApprovalCalls === 0,
+      `ask=${gA.quotaAsk} covered=${gA.quotaAskCoveredByMain} 加弹次数=${askApprovalCalls}`);
+    ok('13 ask 放行但在途登记不许少（markActive＝配额并发计数的事实源）',
+      quotaCalls.markActive === maBefore + 1, `markActive ${maBefore}→${quotaCalls.markActive}`);
+    // ② 主票未覆盖（voice 只'出网'）且审批拒 ⇒ QUOTA 原码，不借别的词
+    quotaState.ask = true;
+    let gBErr = null;
+    try {
+      await submissionGate.admissionGate({
+        sessionId: 'ses_gate', spec: { kind: 'voice' }, estimate: {}, provider: 'fixture',
+        runId: 'r-gate-b', idemKey: 'idem-gate-b', mainActions: ['出网'],
+        requestApproval: async () => ({ approved: false }),
+      });
+    } catch (e) { gBErr = e; }
+    ok('13 配额 ask 且主票未覆盖、审批拒 ⇒ QUOTA 原码（ask≠放行，不静默通过）',
+      gBErr?.code === 'QUOTA' && JSON.stringify(gBErr?.reasons || '').includes('quota_ask_denied'),
+      `code=${gBErr?.code} reasons=${JSON.stringify(gBErr?.reasons)}`);
+    // ③ e2e：配额拒 ⇒ QUOTA 透传到工具线；账本不落行（pre-submit 拒绝不进分母）、submit 不涨。
+    //    prompt/sessionId 都换掉：沿用 baseSpec 会撞上组 1 留下的同 idemKey run（succeeded+产物）
+    //    ⇒ 走幂等复用分支提前返回，验不到闸（2026-12-09 夹具实测撞过）。
+    quotaState.ask = false; quotaState.deny = true;
+    calls.submits = 0;
+    const s13 = makeSurface();
+    const runsBefore = (await tables.runs.entries()).length;
+    let gCErr = null;
+    try {
+      await s13.callHost('generate', { spec: { ...baseSpec, prompt: '配额闸反证：另一只柴犬' }, sessionId: 'ses_self_gate13' }, 'tool');
+    } catch (e) { gCErr = e; }
+    const runsAfter = (await tables.runs.entries()).length;
+    ok('13 配额闸拒 ⇒ QUOTA 原样透传，账本不落行（pre-submit 拒绝不进分母）',
+      gCErr?.code === 'QUOTA' && runsAfter === runsBefore, `code=${gCErr?.code} runs ${runsBefore}→${runsAfter}`);
+    ok('13 配额拒 ⇒ submit 不涨（无出网、不烧 GPU）', calls.submits === 0, `submits=${calls.submits}`);
+    quotaState.deny = false;
+  }
+
+  // ── 14. P0-5 幂等复用（2026-12-07）：同 idemKey 已产出 ⇒ 复用，不再烧一次 GPU ──
+  //    生产 runId 随机 ⇒ 按 idemKey 遍历 runs 表判定；这条路径 2026-12-09 修夹具时
+  //    刚咬过组 10（同 idemKey 静默走复用、submit 面全部没被触达）——覆盖必须钉死。
+  {
+    calls.submits = 0;
+    const s14 = makeSurface();
+    const runsBefore = (await tables.runs.entries()).length;
+    const r14 = await s14.callHost('generate', { spec: baseSpec, sessionId: 'ses_self' }, 'tool');
+    const runsAfter = (await tables.runs.entries()).length;
+    ok('14 同 idemKey 已产出 ⇒ 复用旧 run（deduped 明说，返回旧 runId/assetIds）',
+      r14.deduped === true && r14.runId === r1.runId && r14.assetIds?.length === 1 && runsAfter === runsBefore,
+      `deduped=${r14.deduped} runId 同=${r14.runId === r1.runId} runs ${runsBefore}→${runsAfter}`);
+    ok('14 复用不再烧 GPU（submit 零增量）且票照出照消费（ticketId 在票面上）',
+      calls.submits === 0 && typeof r14.summary?.ticketId === 'string', `submits=${calls.submits} ticket=${r14.summary?.ticketId}`);
+  }
+
   // ── 8. 没接账就拒绝"成功"（不落账的生成不算成功）──────────────────────
   const s8 = createToolSurface({
     providers: { fixture: fakeProvider({ name: 'fixture', service: 'fixture', declaredParams: [], watch: 'sse' }) },
     approval: { decide: async () => true },
+    ...GATE_DEPS, // 闸给了（否则 DEPENDENCY_MISSING 会从 admissionGate 出，本条就验不到 recordRun 缺件）
     tables,
     persistArtifact: persist,
     assembleManifest,

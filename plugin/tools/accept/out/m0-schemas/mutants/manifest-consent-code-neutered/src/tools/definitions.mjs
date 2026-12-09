@@ -144,6 +144,8 @@ export function toolDefinitions() {
         kind: 'string?',
         limit: 'number(1..500)?',
         reason: 'string?',
+        // 2026-12-09：面板 IN_USE 拒删后的强制删除入口（gc 原生 force；下游血缘断链标记）。
+        force: 'boolean?(delete：跳过引用计数拒删，下游血缘断链标记)',
         bytesBase64: 'string?（ingest：图像字节 base64）',
         mime: 'string?（ingest：image/*）',
         source: 'string?（ingest：upload|camera）',

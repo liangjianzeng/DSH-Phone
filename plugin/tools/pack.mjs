@@ -80,10 +80,15 @@ for (const dir of targets()) {
   rows.push({ name, version: pkg.version, files: files.length, bytes: statSync(out).size, sha256: sha256(out) });
 }
 
-writeFileSync(
-  join(DIST_DIR, 'SHA256SUMS.txt'),
-  rows.map((x) => `${x.sha256}  ${x.name}-${x.version}.tar.gz`).join('\n') + '\n',
-);
+// SHA256SUMS.txt ＝ dist/ 的**全量**清单（2026-12-09 体检 P2-2）：旧实现拿"本次打包
+// 列表"整文件覆写 ⇒ 部分打包（`pack.mjs <单个插件>`）会把目录里其它 tar 包的校验和
+// 截断掉（实测 dist/ 里 6 个 tar 包只剩 2 条）。改为打完后重扫 dist/ 全部 *.tar.gz
+// 再生成——清单与目录内容恒自洽，与本次打了哪个子集无关。
+const sums = readdirSync(DIST_DIR)
+  .filter((f) => f.endsWith('.tar.gz'))
+  .sort()
+  .map((f) => `${sha256(join(DIST_DIR, f))}  ${f}`);
+writeFileSync(join(DIST_DIR, 'SHA256SUMS.txt'), sums.join('\n') + '\n');
 for (const x of rows) {
   console.log(`${x.name}-${x.version}.tar.gz  ${x.files} 文件  ${x.bytes} B  ${x.sha256.slice(0, 12)}…`);
 }

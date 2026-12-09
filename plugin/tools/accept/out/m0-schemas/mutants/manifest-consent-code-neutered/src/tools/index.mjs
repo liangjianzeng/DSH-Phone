@@ -247,16 +247,29 @@ export function createToolSurface(deps = {}) {
     // ── P2（2026-12-07）：提交闸（配额准入 §11 + 显存准入 §12.4）——票批了才进闸；
     //    拒了**账本不落行**（pre-submit 拒绝不进分母，m0_ledgers 同口径）。
     //    grant 的 release 在下方 finally（提交失败/异常/取消都走到；TTL 只兜崩溃）。
-    const gateOut = requireDep(deps.admissionGate, '提交闸（admissionGate：配额+显存准入，kernel.submissionGate 注入）')({
-      sessionId, spec, estimate, provider: providerName, runId, idemKey, ticketId: ticket.id,
-      // 去重（2026-12-08 用户裁决）：把主票动作传给闸——主票已含'第三方费用'时闸不再重复弹。
-      mainActions: actions,
-      // ask:true（1×~1.2×/并发满）且主票未覆盖 ⇒ 第二道确认票（'第三方费用'）；通道缺席时闸内 fail-closed 拒。
-      // 本地免票（2026-12-09）：localExempt 在场 ⇒ 第二道票同样免（明说 local-exempt，不静默）。
-      requestApproval: localExempt
-        ? async () => ({ approved: true, actions: ['第三方费用'], decisionBy: 'local-exempt' })
-        : (detail) => requestApproval(deps, ['第三方费用'], { ...detail, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null }),
-    });
+    // 2026-12-09 P1-1 修复（commit 2ee778a 的漏 await）：admissionGate 是**异步**函数，
+    // 原写法 `const gateOut = requireDep(...)(...)` 拿到的是 Promise —— 闸的拒绝（QUOTA/
+    // VRAM_DENIED）成 unhandled rejection 传不到调用方，`gateOut?.grant` 恒 undefined，
+    // generateBody 照跑 ⇒ 闸名存实亡。补 await：拒了原码上抛、账本不落行（上方注释的口径
+    // 这才成立）。拒了但 markActive 可能已做（配额闸在显存闸之前）⇒ 就地销账，不等别人。
+    let gateOut = null;
+    try {
+      gateOut = await requireDep(deps.admissionGate, '提交闸（admissionGate：配额+显存准入，kernel.submissionGate 注入）')({
+        sessionId, spec, estimate, provider: providerName, runId, idemKey, ticketId: ticket.id,
+        // 去重（2026-12-08 用户裁决）：把主票动作传给闸——主票已含'第三方费用'时闸不再重复弹。
+        mainActions: actions,
+        // ask:true（1×~1.2×/并发满）且主票未覆盖 ⇒ 第二道确认票（'第三方费用'）；通道缺席时闸内 fail-closed 拒。
+        // 本地免票（2026-12-09）：localExempt 在场 ⇒ 第二道票同样免（明说 local-exempt，不静默）。
+        requestApproval: localExempt
+          ? async () => ({ approved: true, actions: ['第三方费用'], decisionBy: 'local-exempt' })
+          : (detail) => requestApproval(deps, ['第三方费用'], { ...detail, agent: meta.agent ?? null, callId: meta.callId ?? null, signal: meta.signal ?? null }),
+      });
+    } catch (e) {
+      if (typeof deps.markQuotaIdle === 'function') {
+        try { await deps.markQuotaIdle({ sessionId, runId }); } catch { /* 销账失败不推翻原拒绝 */ }
+      }
+      throw e;
+    }
     counters.admissionGates++;
 
     // P2：账本落行 + 提交 + 收尾整体包进 try/finally —— finally 里 grant release +
@@ -286,7 +299,10 @@ export function createToolSurface(deps = {}) {
   // generate 的主体（票批之后 → 返回 payload）。抽成内部函数只为让上面的 finally 罩住整段；
   // 参数全部显式传入，不闭包捕获可变状态（与 generate 同一作用域链，行为不变）。
   async function generateBody(a) {
-    const { args, meta, spec, provider, providerName, capability, runId, jobId, sessionId, estimate, idemKey, submit_hint, ticket, approved, gateOut } = a;
+    // 2026-12-09 修：defaultsApplied 在 266 行显式传入却漏了解构 ⇒ 自动补位分支（319 行
+    // push + 320 行 log）撞 ReferenceError 被裸 catch 静默吞——补位本体（318 行）成功、
+    // 明说（defaultsApplied/日志）静默丢失，正犯本仓防的"静默"病。补进解构即修。
+    const { args, meta, spec, provider, providerName, capability, runId, jobId, sessionId, estimate, idemKey, submit_hint, ticket, approved, gateOut, defaultsApplied } = a;
     const ctx = args.__ctx || requireDep(deps.makeProviderCtx, 'ProviderCtx 装配（makeProviderCtx）')({ runId, jobId, sessionId, spec, signal: args.signal });
     // ── 模型下拉对账（2026-12-07）：providerParams.model ⇒ 工具线解析选定模型的
     // media_models 登记（sha256）注入 ctx.modelSelection，provider 的 compile/artifacts

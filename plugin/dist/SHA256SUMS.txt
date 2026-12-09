@@ -1,2 +1,8 @@
+5c0ff64c1af0325f15fb2c235607fa7824c71c16cb73aac38fa44d15ac1183fe  dsh-device-manager-0.1.5.tar.gz
+eb34f362aac8bb4c11d4489733662d2a29f9190f0c45551dff098f90a1210ae9  dsh-device-manager-0.1.6.tar.gz
 27b94e821133ab429aa0339423c937a7eb12cbe0cedb86e109a0811b990ce009  dsh-media-core-0.0.0.tar.gz
+55acb2ffcf851d99bd3c44044dabb6acf84667d74632d7e276a3119a9fefab74  dsh-media-core-0.1.0.tar.gz
 2a00f1f40a6fc14ba669df0d3b191b5ccf1f2cb3c15474b7346bcc3e2ea95e5c  dsh-skill-media-studio-0.0.0.tar.gz
+a5265b8c5560a040d3fee9b9e35d107698046b7e17445f26fc8bbec8f1df46b3  dsh-usage-stats-0.1.0.tar.gz
+4b562e5cac00da433bf0d99cf8b1cb490b7696e324821e4190a0a4d8224ba323  web-search-localxng-0.1.0.tar.gz
+7e839924a5f15e3aa2dd1f860854f1c24960a07eb6722f3e90a11249dd4228fa  web-search-searxng-0.1.0.tar.gz

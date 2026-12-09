@@ -1,3 +1,8 @@
+// ── 出处（2026-12-09 体检 P2-3 如实声明）──────────────────────────────────
+// 本文件是收编入库时（commit c90a24a，2026-11-27）的 esbuild 捆绑产物：原始源码未随包
+// 入库（git 历史无 src/）。未压缩、注释保留 ⇒ 就地当作可读源码维护——改本文件即改源码。
+// former build：esbuild --format=esm --sourcemap（map 未随包提交，悬空引用本次移除）。
+// ──────────────────────────────────────────────────────────────────────────
 import z from "@deepseek-ai/schemastery";
 import { WebError } from "@deepseek-ai/dsh-web";
 //#region lib/types/types.js
@@ -1426,5 +1431,3 @@ function apply(ctx, config) {
 }
 //#endregion
 export { Config, DEFAULT_ENGINE_BUDGETS, DEFAULT_ENGINE_WEIGHTS, DIRECT_ENGINE_IDS, LOCALXNG_PROVIDER_ID, LocalXngSearchProvider, MultiEngineSearch, apply, inject, name };
-
-//# sourceMappingURL=index.mjs.map

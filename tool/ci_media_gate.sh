@@ -70,6 +70,13 @@ run_gate "deps_guard（零依赖纪律）" /tmp/gate_media_deps.log '✗|FAIL|fa
 run_gate "m0_schemas（seam schema 机检）" /tmp/gate_media_schemas.log '✗|FAIL|fail' \
   'node plugin/tools/accept/m0_schemas.mjs'
 
+# 4) 8 个 selfcheck（2026-12-09 体检 P1-3）：纯读盘 + git 已提交的回放夹具
+#    （tools/accept/out/**、docs/attest/** 全部在册），离线、CI 干净 checkout 可复现。
+#    此前硬门禁不跑任何 selfcheck —— tools/selfcheck（2ee778a 缺注入）与
+#    comfyui/selfcheck（4f81dd6 缺显式 recipeId）两条红一红两天没人发现，就是这个缺口。
+run_gate "selfchecks（8 个自检）" /tmp/gate_media_selfchecks.log 'FAIL|verdict:FAIL' \
+  'node plugin/tools/test_all.mjs --only selfchecks'
+
 note ""
 if (( fail == 0 )); then
   note "✓ media-core 验收门全部通过"
