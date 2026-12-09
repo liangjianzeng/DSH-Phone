@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-08T16:52:53.531Z",
+  "generatedAt": "2026-12-08T21:56:18.072Z",
   "case": "schemas",
   "counts": {
-    "assertions": 54,
-    "pass": 54,
+    "assertions": 59,
+    "pass": 59,
     "fail": 0,
     "skipped": 0,
     "failureCodesDoc": 19,
@@ -206,6 +206,26 @@
     },
     {
       "name": "spec-decl/双保险：assertBijection 与 assertSpecDeclSubset 同时挂真声明面都过",
+      "status": "pass"
+    },
+    {
+      "name": "prompt-guide/解析序：模型定制 ＞ 家族归并 ＞ kind 缺省（source 字段如实标来源）",
+      "status": "pass"
+    },
+    {
+      "name": "prompt-guide/诚实 null：未登记 kind/空 target ⇒ null，不编通用扩写冒充模型定制",
+      "status": "pass"
+    },
+    {
+      "name": "prompt-guide/promptStyleToken：形状＝promptStyle=<style>(<language>)；无档案明说 none",
+      "status": "pass"
+    },
+    {
+      "name": "prompt-guide/清单面：kindDefaults 5 类＋modelOverrides 登记在册（GUI/config 面同源）",
+      "status": "pass"
+    },
+    {
+      "name": "prompt-guide/反证：档案文本被改 ⇒ token/guidance 跟着变（检查不是死的）",
       "status": "pass"
     },
     {

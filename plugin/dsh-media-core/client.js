@@ -158,12 +158,23 @@ window.__ModuleLoader__.load({
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
         createParamsTitle: 'Provider parameters', createCompositionTitle: 'Composition (video)',
         createDuration: 'Duration (s)', createSeed: 'Seed',
-        createModeTitle: 'Mode & ref image', createModeHint: 'Available modes: {modes} — mode derives from kind + ref image + recipe, not hand-picked',
+        createModeTitle: 'Mode & recipe', createModeHint: 'Available modes: {modes} — mode derives from kind + ref image + recipe, not hand-picked',
+        // 2026-12-09 fusion control: mode segment labels + t-mode ref hint.
+        mode_t2v: 'Text→video', mode_i2v: 'Image→video', mode_t2i: 'Text→image', mode_i2i: 'Image→image', mode_r2v: 'Ref→video',
+        createRefModeHint: 'Current mode needs no ref image — switch to an image-ref mode to pick one',
         createRefLabel: 'Ref image (mode source)', createRefHint: 'Pick/upload an image ⇒ switches to a ref recipe; omitted W×H ⇒ derived from source aspect',
         createRefNone: 'No ref', createRefEmpty: 'Repo has no image assets — upload or capture one',
         createRefUnsupported: 'This backend declares no ref recipe (i2v/i2i not landed)', createR2vUnsupported: 'r2v: no engine declares it (maxRefs=1) — not opened',
         createRefUpload: 'Upload', createRefCamera: 'Camera', createRefReset: 'Reset', createRefRefresh: 'Refresh',
         createRefImageOnly: 'Image only (got {got})', createRefNoSeam: 'Ingest seam absent — remote media unavailable',
+        // 2026-12-09 user request: APK photo-bridge ingest arming hint (tap App camera/gallery; image goes to asset library, not composer).
+        createRefAppArmed: 'Ready: tap the App camera/gallery button — the image goes straight into the asset library and gets selected (not the composer)', createRefAppCancel: 'Cancel wait',
+        // 2026-12-09 user request: explicit ingest-success feedback (dims + source).
+        createRefIngested: '✓ Ingested & selected: {w}×{h} (source: {src})',
+        // 2026-12-09 delete-failed root cause: surface per-asset gc results honestly.
+        deleteInUse: 'Referenced by, delete denied — referrers: ', deleteForce: 'Force delete',
+        deleteSkipped_NOT_FOUND: 'Asset no longer in index (already deleted?)',
+        deleteSkipped_ALREADY_TOMBSTONED: 'In trash (physical purge after TTL)',
         createRefIngesting: 'Ingesting…', createRefDerived: 'Selected {w}×{h} ⇒ derived from source aspect on submit (long edge ≤1152, 32-grid)',
         createResDerived: 'Ref image {w}×{h} ⇒ omitted W×H derives from source aspect on submit; explicit W×H wins',
         createNoCaps: 'No provider registered yet — add one under Settings → Providers. Kinds shown are fallback candidates only.',
@@ -175,6 +186,8 @@ window.__ModuleLoader__.load({
         summaryPending: 'summary not fetched', truncated: 'list truncated',
         totalLabel: 'total: {n}', cachedLabel: 'cached: {v}',
         downloadLabel: 'Download', previewLabel: 'Preview', playbackNote: 'Online playback', noPreview: 'No preview',
+        // 2026-12-09 user request: asset deletion (two-step confirmation — first click shows confirm question, second click actually deletes).
+        deleteLabel: 'Delete', deleteConfirmQ: 'Delete?', deleteConfirmBtn: 'Confirm delete', deleteCancel: 'Cancel', deleteBusy: 'Deleting…',
         credentialSet: 'configured (value not shown)', credentialUnset: 'not configured',
         // 功能 B（2026-12-07）：图形化配置（provider/模型/凭据 CRUD）
         cfgProviders: 'Providers', cfgModels: 'Models', cfgCredentials: 'Credentials',
@@ -278,12 +291,23 @@ window.__ModuleLoader__.load({
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
         createParamsTitle: 'Provider 参数', createCompositionTitle: '构图（视频）',
         createDuration: '时长（秒）', createSeed: '种子',
-        createModeTitle: '模式与参考图', createModeHint: '可用模式：{modes}——模式由 类型+参考图+配方 派生，非手选',
+        createModeTitle: '模式与配方', createModeHint: '可用模式：{modes}——模式由 类型+参考图+配方 派生，非手选',
+        // 2026-12-09 融合控件：模式段标签＋t 模式参考图提示。
+        mode_t2v: '文生视频', mode_i2v: '图生视频', mode_t2i: '文生图', mode_i2i: '图生图', mode_r2v: '参考生视频',
+        createRefModeHint: '当前模式不需要参考图——切到图参考模式再选参考',
         createRefLabel: '参考图（模式来源）', createRefHint: '选图/上传 ⇒ 切参考图配方；不给分辨率 ⇒ 按原图比例派生',
         createRefNone: '无参考图', createRefEmpty: '仓库无图像资产——可上传或拍照',
         createRefUnsupported: '当前后端无参考图配方（i2v/i2i 未落地）', createR2vUnsupported: 'r2v：无引擎声明（maxRefs=1），未开放',
         createRefUpload: '上传', createRefCamera: '拍照', createRefReset: '重置', createRefRefresh: '重载',
         createRefImageOnly: '只收图像（实得 {got}）', createRefNoSeam: '入库缝缺席——remote media 不可用',
+        // 2026-12-09 用户要求：APK 照片桥接入库的等待提示（点 App 拍照/相册；图直接进资产库不进输入框）。
+        createRefAppArmed: '已就绪：点 App 的拍照/相册按钮选图——图片直接入资产库并选中（不进输入框）', createRefAppCancel: '取消等待',
+        // 2026-12-09 用户要求"上传后是否成功不知道"：入库成功态显式上屏（尺寸＋来源）。
+        createRefIngested: '✓ 已入库并选中：{w}×{h}（来源：{src}）',
+        // 2026-12-09 删除失败真根因：逐资产 gc 结果如实上屏（成功刷新/引用方/跳过原因）。
+        deleteInUse: '被以下资产引用，拒删——引用方：', deleteForce: '强制删除',
+        deleteSkipped_NOT_FOUND: '资产已不在索引（可能已被删除）',
+        deleteSkipped_ALREADY_TOMBSTONED: '已在回收站（TTL 后物理清除）',
         createRefIngesting: '入库中…', createRefDerived: '已选 {w}×{h} ⇒ 提交时按原图比例派生（长边≤1152、32 网格）',
         createResDerived: '参考图 {w}×{h} ⇒ 不给宽×高则提交时按原图比例派生；显式宽×高最优先',
         createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加；当前类型仅为兜底候选。',
@@ -295,6 +319,8 @@ window.__ModuleLoader__.load({
         summaryPending: '摘要未取回', truncated: '列表已截断',
         totalLabel: '总数：{n}', cachedLabel: '缓存：{v}',
         downloadLabel: '下载', previewLabel: '预览', playbackNote: '在线播放', noPreview: '无预览',
+        // 2026-12-09 用户要求：资产删除（两步确认——首点出确认问，再点才真删）。
+        deleteLabel: '删除', deleteConfirmQ: '确认删除？', deleteConfirmBtn: '确认删除', deleteCancel: '取消', deleteBusy: '删除中…',
         credentialSet: '已配置（不回显内容）', credentialUnset: '未配置',
         // 功能 B（2026-12-07）：图形化配置（provider/模型/凭据 CRUD）
         cfgProviders: 'Provider', cfgModels: '模型', cfgCredentials: '凭据',
@@ -820,7 +846,8 @@ window.__ModuleLoader__.load({
     // 纪律：纯客户端对已取回的 rows 做视图变换，**不新增数据通道**（取数仍走
     // fetchList/callHost 同一条路）；分页只隐藏不丢弃（total 对账不变）；
     // 搜索/筛选不碰 Host 侧概念（行内字段就是 Host 下发的全部字段）。
-    const LIST_PAGE_SIZE = 50;
+    // 2026-12-09 用户指定：分页模式 10 条每页（原 50——条数少时分页条不显，用户要可见的翻页节奏）。
+    const LIST_PAGE_SIZE = 10;
 
     /** 行的可搜索文本：所有自身字符串/数值字段拼合（小写）。 */
     function rowHaystack(row) {
@@ -910,15 +937,68 @@ window.__ModuleLoader__.load({
       return null;
     }
 
-    /** 分页条 UI：pageCount>1 才渲染；prev/next 夹边界，pageLabel 带 {a}/{b}。 */
+    /** 分页条 UI：prev/next 夹边界，pageLabel 带 {a}/{b}。
+     *  2026-12-09 用户反馈"资产没分页"：条数少 ⇒ pageCount=1 ⇒ 整条隐藏，用户以为
+     *  没有分页。alwaysShow ⇒ 单页也渲染分页条（页码＋总条数），"有分页"看得见。 */
     function ListPager(props) {
       const t = props && props.t;
-      if (!props || !props.pageCount || props.pageCount <= 1) return null;
+      if (!props) return null;
+      if (props.alwaysShow) {
+        if (!props.total) return null;
+      } else if (!props.pageCount || props.pageCount <= 1) return null;
       const go = (p) => { if (typeof props.onPage === 'function') props.onPage(p); };
+      const pages = Math.max(1, props.pageCount || 1);
       return h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'center' }, 'data-media-list-pager': true },
         h('button', { type: 'button', style: { ...PS.btn, opacity: props.page <= 1 ? 0.5 : 1 }, disabled: props.page <= 1, onClick: () => go(props.page - 1), 'data-media-list-prev': true }, tk(t, 'prevPage')),
-        h('span', { style: PS.meta }, tk(t, 'pageLabel').replace('{a}', String(props.page)).replace('{b}', String(props.pageCount))),
-        h('button', { type: 'button', style: { ...PS.btn, opacity: props.page >= props.pageCount ? 0.5 : 1 }, disabled: props.page >= props.pageCount, onClick: () => go(props.page + 1), 'data-media-list-next': true }, tk(t, 'nextPage')));
+        h('span', { style: PS.meta },
+          tk(t, 'pageLabel').replace('{a}', String(props.page)).replace('{b}', String(pages)),
+          props.total ? ` · ${tk(t, 'totalLabel').replace('{n}', String(props.total))}` : ''),
+        h('button', { type: 'button', style: { ...PS.btn, opacity: props.page >= pages ? 0.5 : 1 }, disabled: props.page >= pages, onClick: () => go(props.page + 1), 'data-media-list-next': true }, tk(t, 'nextPage')));
+    }
+
+    // 2026-12-09 用户要求：媒体面板入库走 DSH-Phone 选图桥（一键直选，无中间步骤）——
+    // 页面 callHandler('onMediaPickRequest', {source, requestId}) ⇒ App 开系统选图器
+    // ⇒ base64 经 window.__dshMediaPick.deliver(requestId, …) 回写 ⇒ Promise 以 File 兑现。
+    // 旧 APK 没有该 handler ⇒ callHandler 挂起或抛 ⇒ 超时/拒绝 ⇒ 面板落回旧桥等待路径
+    // （armed），不死路。PC 无 flutter 桥 ⇒ 调用方直接走 file input，不进本函数。
+    const MEDIA_PICK_TIMEOUT_MS = 2500;
+    function mediaPickRequest(source) {
+      return new Promise((resolve, reject) => {
+        try {
+          if (typeof window === 'undefined' || !window.flutter_inappwebview
+              || typeof window.flutter_inappwebview.callHandler !== 'function') {
+            reject(new Error('flutter bridge absent'));
+            return;
+          }
+          if (!window.__dshMediaPick) {
+            const waiters = {};
+            window.__dshMediaPickWaiters = waiters;
+            window.__dshMediaPick = {
+              deliver: (id, b64, name, mime) => {
+                const w = waiters[id];
+                if (!w) return; // 无等待者（超时已清/重复回写）⇒ 如实丢，不编结果
+                delete waiters[id];
+                try {
+                  const bin = atob(b64);
+                  const bytes = new Uint8Array(bin.length);
+                  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+                  w.resolve(new File([bytes], name || 'image.jpg', { type: mime || 'image/jpeg' }));
+                } catch (e) { w.reject(e); }
+              },
+            };
+          }
+          const waiters = window.__dshMediaPickWaiters;
+          const id = `mp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const timer = setTimeout(() => {
+            if (waiters[id]) { delete waiters[id]; reject(new Error('media pick timeout')); }
+          }, MEDIA_PICK_TIMEOUT_MS);
+          waiters[id] = {
+            resolve: (f) => { clearTimeout(timer); resolve(f); },
+            reject: (e) => { clearTimeout(timer); reject(e); },
+          };
+          window.flutter_inappwebview.callHandler('onMediaPickRequest', { source, requestId: id });
+        } catch (e) { reject(e); }
+      });
     }
 
     /** 刷新按钮：只调注入的 refresh 回调（apply 世界收口），不自拼 RPC。 */
@@ -1027,7 +1107,7 @@ window.__ModuleLoader__.load({
     // 功能 A（2026-12-07）：按 mime 选预览/播放元素。image→<img> 缩略；audio→<audio controls>；
 // video→<video controls>；其余→null（不编预览）。url 是内容寻址 /media/objects/<assetId>，
 // 浏览器经隧道带会话取字节（Host 侧 publishGate 自校验 visibility）。
-function assetPreview(item, t) {
+function assetPreview(item, t, onImageClick, altText) {
       const url = item && item.objectUrl;
       const mime = (item && item.mime) || '';
       if (!url) return null;
@@ -1035,7 +1115,10 @@ function assetPreview(item, t) {
       if (mime.indexOf('image/') === 0) {
         // 批次 G1：objectFit contain——maxWidth/maxHeight 夹取后盒比例与内容不符时
         // 默认 fill 会拉伸变形（用户截图实证 video 拉伸；img 同险同防）。
-        return h('img', { src: url, alt: tk(t, 'previewLabel'), loading: 'lazy', style: { ...mediaStyle, objectFit: 'contain' }, 'data-media-asset-preview': 'image' });
+        // 2026-12-09 用户要求：① 图片点击放大预览（onImageClick ⇒ 面板 lightbox 全屏）；
+        // ② alt 改资产标题——旧版 alt="预览" 在图加载失败时满屏显"预览"二字
+        //   （用户实证"不少预览字样没作用多余"），失败时至少显得出是哪个资产。
+        return h('img', { src: url, alt: altText || String((item && item.assetId) || ''), loading: 'lazy', style: { ...mediaStyle, objectFit: 'contain', cursor: onImageClick ? 'zoom-in' : 'default' }, onClick: onImageClick || undefined, 'data-media-asset-preview': 'image' });
       }
       if (mime.indexOf('audio/') === 0) {
         return h('audio', { src: url, controls: true, preload: 'metadata', style: { width: '100%' }, 'data-media-asset-preview': 'audio' });
@@ -1060,14 +1143,65 @@ function assetPreview(item, t) {
       const summaries = (props && props.summaries) || null;
       const ids = payload && Array.isArray(payload.assetIds) ? payload.assetIds : null;
       // 批次 A（2026-12-08）：列表工具状态（搜索/排序/筛选/分页——纯客户端视图变换）。
+      // 2026-12-09 用户要求：默认时间倒序（最新在前）；host list 也已按时间倒序下发，
+      // 客户端再排一次是稳态（旧数据/无 items 退回路径同序）。
       const [query, setQuery] = useState('');
-      const [sort, setSort] = useState('');
+      const [sort, setSort] = useState('timeDesc');
       const [filterVal, setFilterVal] = useState('');
       const [page, setPage] = useState(1);
+      // 2026-12-09 用户要求：删除（两步确认）。delState[id] = {confirming, busy, note}；
+      // 首点删除 ⇒ confirming（行内出"确认删除？/确认/取消"）；再点确认 ⇒ approve:true 走
+      // host gc 四步回收；结果如实上屏（usedBy>0 拒删回显占用者），成功 ⇒ 清行 + refresh。
+      const deleteAsset = props && typeof props.deleteAsset === 'function' ? props.deleteAsset : null;
+      const [delState, setDelState] = useState({});
+      // 2026-12-09 用户要求：图片点击放大预览——lightbox 全屏浮层（点任意处关闭）。
+      const [lightbox, setLightbox] = useState(null);
+      const doDelete = (id, force) => {
+        if (!deleteAsset) return;
+        setDelState((s) => ({ ...s, [id]: { ...(s[id] || {}), busy: true, note: null, inUse: false } }));
+        // 2026-12-09 修复"删除失败"真根因：host delete 回的是 gc 原生形态
+        // {results:[逐资产结果], approvalRequests}——顶层无 ok/error 字段。旧代码只看
+        // r.ok ⇒ 成功/拒删/跳过全报"delete failed"，且成功后不刷列表（行留在原地、
+        // 用户对着旧行反复点）。现按逐资产结果如实解析：deleted ⇒ 成功+刷新；
+        // IN_USE ⇒ 列出引用方＋给强制删除入口；其余 denied/skipped ⇒ 原因上屏。
+        Promise.resolve(deleteAsset({ action: 'delete', assetId: id, approve: true, approved: true, reason: 'panel-delete-confirm', force: !!force }))
+          .then((r) => {
+            const entry = r && Array.isArray(r.results) && r.results.length ? r.results[0] : null;
+            const ok = (r && r.ok === true) || (entry && entry.deleted === true);
+            if (ok) {
+              setDelState((s) => { const n = { ...s }; delete n[id]; return n; });
+              if (typeof props.refresh === 'function') props.refresh();
+              return;
+            }
+            let note = (r && (r.error ?? r.note ?? r.message)) || '';
+            let inUse = false;
+            if (!note && entry) {
+              if (entry.denied === 'IN_USE') {
+                inUse = true;
+                note = `${tk(t, 'deleteInUse')}${entry.usedBy}：${(entry.referrers || []).slice(0, 4).join('、') || '—'}`;
+              } else if (entry.denied) {
+                note = `${entry.denied}${entry.note ? `：${entry.note}` : ''}`;
+              } else if (entry.skipped) {
+                note = t[`deleteSkipped_${entry.skipped}`] || entry.skipped;
+              }
+            }
+            note = note || 'delete failed';
+            setDelState((s) => ({ ...s, [id]: { confirming: true, busy: false, note, inUse } }));
+          })
+          .catch((e) => {
+            setDelState((s) => ({ ...s, [id]: { confirming: true, busy: false, note: String((e && e.message) || e) } }));
+          });
+      };
       return h('div', { style: PS.root, 'data-media-panel': 'assets' },
         h('div', { style: PS.head },
           h('span', { style: PS.title }, tk(t, 'assetsTitle')),
           refreshButton(t, props && props.refresh)),
+        // 2026-12-09 用户要求：图片放大预览浮层——fixed 全屏（DOM 位置无关，紧跟头部即可）；
+        // 点任意处关闭；图加载失败时浮层内如实显 alt（不装"已放大"）。
+        lightbox ? h('div', {
+          style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'zoom-out', padding: 12, boxSizing: 'border-box' },
+          onClick: () => setLightbox(null), 'data-media-lightbox': 'true',
+        }, h('img', { src: lightbox.url, alt: lightbox.title || '', style: { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 6 }, 'data-media-lightbox-img': 'true' })) : null,
         ids === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : ids.length === 0
@@ -1121,9 +1255,37 @@ function assetPreview(item, t) {
                         }, shortHash(id)),
                         // 批次 G2：产出时间（createdAt 优先/updatedAt 兜底/都无显"时间未观测"）
                         h('span', { style: PS.meta, 'data-media-asset-time': id }, assetTimeText(vr, t))),
-                      url ? assetPreview(item, t) : null,
+                      // 2026-12-09 用户要求：图片点击放大——整图可点（zoom-in 光标），
+                      // lightbox 全屏看原图；alt 同步给资产标题（失败时不再满屏"预览"）。
+                      url ? assetPreview(item, t, () => setLightbox({ url, title: friendlyTitle(titleRec, t) }), friendlyTitle(titleRec, t)) : null,
                       h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
-                        url ? h('a', { href: url, download: id, style: PS.btn, 'data-media-asset-download': id }, tk(t, 'downloadLabel')) : null,
+                        // 2026-12-09 用户要求：下载与 DSH-Phone APK 劫持下载接线——
+                        // APK 桥（window.__dshArtifactBridge）认 data-file-path chip，title 放
+                        // 带扩展名导出链接（桥按扩展名判资源型 ⇒ 走 SFTP 下载分支，路径即真文件）；
+                        // 桌面浏览器无桥 ⇒ 同元素原生 <a download> HTTP 下载（download 属性给保存名）。
+                        url ? h('a', {
+                          href: url,
+                          download: (item && item.downloadName) || id,
+                          title: (item && item.exportPath) || url,
+                          'data-file-path': (item && item.exportPath) || '',
+                          style: PS.btn, 'data-media-asset-download': id,
+                        }, tk(t, 'downloadLabel')) : null,
+                        // 2026-12-09 用户要求：删除按钮＋行内两步确认（首点出确认问，再点才删）。
+                        // deleteAsset 句柄缺席 ⇒ 不渲染（判据/旧通道环境同 QueuePanel 降级纪律）。
+                        deleteAsset ? h('span', { style: { display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }, 'data-media-asset-del': id },
+                          (delState[id] && delState[id].confirming) ? h('span', { style: PS.meta, 'data-media-asset-del-q': id }, tk(t, 'deleteConfirmQ')) : null,
+                          (delState[id] && delState[id].confirming)
+                            ? h('button', { type: 'button', style: PS.btn, disabled: !!(delState[id] && delState[id].busy), onClick: () => doDelete(id), 'data-media-asset-del-confirm': id }, (delState[id] && delState[id].busy) ? tk(t, 'deleteBusy') : tk(t, 'deleteConfirmBtn'))
+                            : h('button', { type: 'button', style: PS.btn, onClick: () => setDelState((s) => ({ ...s, [id]: { confirming: true, busy: false, note: null } })), 'data-media-asset-del-btn': id }, tk(t, 'deleteLabel')),
+                          (delState[id] && delState[id].confirming)
+                            ? h('button', { type: 'button', style: PS.btn, disabled: !!(delState[id] && delState[id].busy), onClick: () => setDelState((s) => { const n = { ...s }; delete n[id]; return n; }), 'data-media-asset-del-cancel': id }, tk(t, 'deleteCancel'))
+                            : null,
+                          // 2026-12-09：IN_USE 拒删后给强制删除入口（gc 原生支持 force；
+                          // 下游血缘会被 gc 断链标记，引用方显"断链"不显假数据）。
+                          (delState[id] && delState[id].inUse)
+                            ? h('button', { type: 'button', style: PS.btn, disabled: !!(delState[id] && delState[id].busy), onClick: () => doDelete(id, true), 'data-media-asset-del-force': id }, tk(t, 'deleteForce'))
+                            : null,
+                          (delState[id] && delState[id].note) ? h('span', { style: PS.meta, 'data-media-asset-del-note': id }, delState[id].note) : null) : null,
                         url && isPlayable ? h('span', { style: PS.meta }, tk(t, 'playbackNote')) : null,
                         has ? null : h('span', { style: PS.meta }, tk(t, 'summaryPending'))),
                       has
@@ -1134,7 +1296,7 @@ function assetPreview(item, t) {
                         })
                         : null);
                   }),
-                h(ListPager, { t, page: tool.page, pageCount: tool.pageCount, onPage: setPage }));
+                h(ListPager, { t, page: tool.page, pageCount: tool.pageCount, onPage: setPage, total: tool.total, alwaysShow: true }));
             })(),
         messageLine(payload && payload.total, t, (v) => tk(t, 'totalLabel').replace('{n}', String(v))));
     }
@@ -1469,6 +1631,9 @@ function assetPreview(item, t) {
       const [refAssetId, setRefAssetId] = useState('');
       const [refItems, setRefItems] = useState(null); // null=未取/未接通（不装已有清单）
       const [refError, setRefError] = useState(null);
+      // 2026-12-09 用户要求"上传后是否成功不知道"：入库成功态显式上屏（绿条＋尺寸＋来源），
+      // 与失败红条、入库中灰条三态分明；手动改选后自动让位（条件带 id 比对）。
+      const [refIngestOk, setRefIngestOk] = useState(null);
       const [refReload, setRefReload] = useState(0); // 重载键：刷新/入库后 +1（effect 去重靠它）
       const [refIngesting, setRefIngesting] = useState(false);
       const fileRefInputRef = useRef(null);
@@ -1524,10 +1689,9 @@ function assetPreview(item, t) {
 
       // 上传/拍照入库（2026-12-08 用户要求）：FileReader ⇒ base64 ⇒ media_asset{ingest}
       // ⇒ 新资产进仓库清单并选中；入库失败如实上屏，不静默换路。
-      const onRefFile = (e, source) => {
-        const f = e.target.files && e.target.files[0];
-        e.target.value = '';
-        if (!f) return;
+      // 2026-12-09 拆分：ingestFile(f, source) 直接收 File——APK 照片桥的 drop 路径
+      // 与桌面 file input 路径共用同一入库体（桥那边没有 e.target，只有 File）。
+      const ingestFile = (f, source) => {
         const mime = /^image\//.test(f.type || '') ? f.type : null;
         if (!mime) { setRefError(tk(t, 'createRefImageOnly').replace('{got}', f.type || '?')); return; }
         const ingest = props && typeof props.ingestRef === 'function' ? props.ingestRef : null;
@@ -1543,6 +1707,7 @@ function assetPreview(item, t) {
               const id = out && out.assetId;
               if (!id) { setRefError(String((out && (out.error || out.code)) || 'ingest 没回 assetId')); return; }
               setRefAssetId(id);
+              setRefIngestOk({ id, source });
               if (refMode) {
                 const hit = kindCaps.find((c) => c && c.recipeModes && Object.values(c.recipeModes).includes(refMode));
                 const rid = hit ? Object.keys(hit.recipeModes).find((r) => hit.recipeModes[r] === refMode) : null;
@@ -1554,6 +1719,38 @@ function assetPreview(item, t) {
         };
         rd.readAsDataURL(f);
       };
+      const onRefFile = (e, source) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!f) return;
+        ingestFile(f, source);
+      };
+      // 2026-12-09 用户要求：APK 内上传/拍照接 DSH-Phone 已有图片桥（与下载劫持同纪律——
+      // 页面侧只标记与接收，App 侧负责选图与注入）。App 的 photoBridgeJs（webview_bridges.dart）
+      // 把选好的图以合成 drop 事件派发到 document；WebView 无 onShowFileChooser，面板自有
+      // file input 是死路（用户实证"上传失败"的根因）。接法：等待期注册 capture 阶段 drop
+      // 监听截住这次 drop（preventDefault+stopPropagation ⇒ 图不进输入框附件槽），直接进
+      // ingestFile ⇒ 资产库。3 分钟等待上限，超时自动解除防挂死。
+      const inAppBridge = typeof window !== 'undefined' && !!(window.__dshPhotoBridge);
+      const [armedRef, setArmedRef] = useState(null); // {source} | null
+      useEffect(() => {
+        if (!armedRef) return undefined;
+        const onDrop = (ev) => {
+          const files = ev && ev.dataTransfer && ev.dataTransfer.files;
+          if (!files || !files.length) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          const src = armedRef.source;
+          setArmedRef(null);
+          ingestFile(files[0], src);
+        };
+        // 2026-12-09 修正：挂 window capture 而非 document——桥的 drop 派发到 document（at-target），
+        // document 上的监听按注册序跑（composer 先于本面板注册 ⇒ document capture 截不住它）；
+        // window 在传播路径最上游，window capture 先于一切 document 监听 ⇒ stopPropagation 真截得住。
+        window.addEventListener('drop', onDrop, true);
+        const timer = setTimeout(() => setArmedRef(null), 180000);
+        return () => { window.removeEventListener('drop', onDrop, true); clearTimeout(timer); };
+      }, [armedRef]);
 
       const capList = caps && Array.isArray(caps.capabilities) ? caps.capabilities : [];
       const kindOptions = caps && Array.isArray(caps.kinds) && caps.kinds.length ? caps.kinds : CREATE_KINDS_FALLBACK;
@@ -1589,10 +1786,50 @@ function assetPreview(item, t) {
       const curCap = kindCaps.find((c) => c && (
         Array.isArray(c.recipes) ? c.recipes.includes(pparams.recipeId) : c.recipeId === pparams.recipeId
       )) || null;
-      // 模式芯片：有参考图 ⇒ i2v/i2i；无 ⇒ 当前配方（或能力组）的 t 模式。
-      const mode = refAssetId
-        ? (refMode || 'i2v')
-        : ((curCap && Array.isArray(curCap.modes) && curCap.modes[0]) || capModes.find((m) => m.startsWith('t')) || (kind === 'video' ? 't2v' : 't2i'));
+      // 2026-12-09 用户要求：配方 ID 选择与"模式与参考图"本是同一根轴的两个入口
+      // （配方＝引擎×模式；有无参考图决定 i 系模式）⇒ 融合为单一两级控件：
+      // 一级模式段（能力组 recipeModes 并集派生）→ 二级模式内引擎/配方芯片
+      // （标签＝引擎昵称，title＝完整配方 ID）；参考图宫格仅模式需要参考图时显示。
+      // 单一真源＝pparams.recipeId：模式段由它派生、点段反选配方，不设第二状态。
+      const modeRecipeGroups = {};
+      for (const c of kindCaps) {
+        if (c && c.recipeModes && typeof c.recipeModes === 'object') {
+          for (const [rid, m] of Object.entries(c.recipeModes)) {
+            if (!modeRecipeGroups[m]) modeRecipeGroups[m] = [];
+            if (!modeRecipeGroups[m].includes(rid)) modeRecipeGroups[m].push(rid);
+          }
+        } else if (c && Array.isArray(c.recipes) && c.recipes.length) {
+          // 旧服务端无 recipeModes：整组配方挂到首个 t 模式下（兼容，不猜数）
+          const m0 = (Array.isArray(c.modes) && c.modes[0]) || (kind === 'video' ? 't2v' : 't2i');
+          if (!modeRecipeGroups[m0]) modeRecipeGroups[m0] = [];
+          for (const rid of c.recipes) if (!modeRecipeGroups[m0].includes(rid)) modeRecipeGroups[m0].push(rid);
+        }
+      }
+      const modeOrder = Object.keys(modeRecipeGroups).sort((a, b) => ((a[0] === 't' ? 0 : 1) - (b[0] === 't' ? 0 : 1)) || a.localeCompare(b));
+      const engineOfRecipe = (rid) => {
+        if (/minimax/i.test(rid)) return 'MiniMax H3';
+        if (/ltx/i.test(rid)) return 'LTX 2.5';
+        if (/qwen/i.test(rid)) return 'Qwen-Image';
+        const seg = String(rid).split('.').filter((s) => s && !/^(fl2va|distilled|nvfp4|turbo|i2v|t2v|i2i|t2i|r2v)$/i.test(s));
+        return seg[1] || seg[0] || String(rid);
+      };
+      const curRecipe = typeof pparams.recipeId === 'string' ? pparams.recipeId.trim() : '';
+      const selMode = (() => {
+        for (const m of modeOrder) if ((modeRecipeGroups[m] || []).includes(curRecipe)) return m;
+        return modeOrder[0] || (kind === 'video' ? 't2v' : 't2i');
+      })();
+      const modeNeedsRef = ['i2v', 'i2i', 'r2v'].includes(selMode);
+      const pickMode = (m) => {
+        const rids = modeRecipeGroups[m] || [];
+        if (!rids.length) return;
+        let next = '';
+        if (rids.includes(curRecipe)) next = curRecipe;
+        else {
+          const curEng = curRecipe ? engineOfRecipe(curRecipe) : '';
+          next = rids.find((r) => engineOfRecipe(r) === curEng) || rids[0];
+        }
+        setPparams((prev) => ({ ...prev, recipeId: next }));
+      };
       // P1-1：providerParams 动态参数键（剔除 'model'——已有专用模型下拉，避免重复入口）。
       // 批次 B（2026-12-08）：分辨率键（width/height/preset）也摘出通用网格——
       // 进专用分辨率区块（用户点名的"最基础选择"不再埋没）。
@@ -1652,8 +1889,9 @@ function assetPreview(item, t) {
       // 2026-12-08 用户要求：空着没默认又不常用的折叠进"更多参数"；选择项（引擎/配方 ID/
       // preset）虽无默认值但是必需入口 ⇒ 常显。
       const PP_ALWAYS_KEYS = new Set(['engine', 'recipeId', 'preset']);
-      const ppPrimaryKeys = pparamKeys.filter((k) => PP_ALWAYS_KEYS.has(k) || ppDefault(k) != null);
-      const ppMoreKeys = pparamKeys.filter((k) => !ppPrimaryKeys.includes(k));
+      // 2026-12-09 融合：recipeId 不再进通用参数网格（上移"模式与配方"段控件），此处过滤。
+      const ppPrimaryKeys = pparamKeys.filter((k) => k !== 'recipeId' && (PP_ALWAYS_KEYS.has(k) || ppDefault(k) != null));
+      const ppMoreKeys = pparamKeys.filter((k) => k !== 'recipeId' && !ppPrimaryKeys.includes(k));
       // 清晰度档解析：家族 + 引擎（video 引擎不明回落 h3，与 resolveRecipe 兜底同序）。
       const resFamily = createProviderFamily(effProv);
       const resEngine = resFamily === 'video' ? ((videoEngineDefaults && videoEngineDefaults.engine) || 'h3') : null;
@@ -1745,7 +1983,8 @@ function assetPreview(item, t) {
         if (pp) spec.providerParams = pp;
         if (negative.trim()) spec.negative = negative.trim();
         // i2v 参考图（2026-12-08）：选了图才挂 refAssets；t2v 不挂。
-        if (refAssetId) spec.refAssets = [{ assetId: refAssetId, role: 'img2img' }];
+        // 2026-12-09 融合：t 系模式不挂参考图（旧 refAssetId 残留不再偷带进 spec）。
+        if (refAssetId && modeNeedsRef) spec.refAssets = [{ assetId: refAssetId, role: 'img2img' }];
         const comp = buildComposition();
         if (comp) spec.composition = comp;
         const render = {};
@@ -1981,32 +2220,73 @@ function assetPreview(item, t) {
         // 加载中/错误/空仓三态诚实分显，不拿"加载中"冒充一切。
         h('div', { style: PS.section, 'data-media-create-mode': true },
           h('div', { style: PS.sectionTitle }, tk(t, 'createModeTitle')),
-          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
-            h('span', { style: { ...PS.btn, background: 'var(--dsw-alias-state-business-primary)', color: 'var(--dsw-alias-bg-layer-0)', fontWeight: 600 } }, String(mode).toUpperCase()),
-            h('span', { style: PS.meta }, tk(t, 'createModeHint').replace('{modes}', capModes.join(', ') || '—')),
+          // 一级：模式段（2026-12-09 融合控件）。真源＝配方：段由配方派生、点段反选配方。
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }, 'data-media-create-mode-seg': true },
+            modeOrder.map((m) => h('button', { key: m, type: 'button', title: m, style: { ...PS.btn, background: selMode === m ? 'var(--dsw-alias-state-business-primary)' : undefined, color: selMode === m ? 'var(--dsw-alias-bg-layer-0)' : undefined, fontWeight: selMode === m ? 600 : 400 }, onClick: () => pickMode(m), 'data-media-create-mode': m }, t[`mode_${m}`] || m))),
+          // 二级：模式内引擎/配方芯片（标签＝引擎昵称，完整 ID 在 title）。
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }, 'data-media-create-recipe-seg': true },
+            (modeRecipeGroups[selMode] || []).map((rid) => h('button', { key: rid, type: 'button', title: rid, style: { ...PS.btn, background: curRecipe === rid ? 'var(--dsw-alias-state-business-primary)' : undefined, color: curRecipe === rid ? 'var(--dsw-alias-bg-layer-0)' : undefined, fontWeight: curRecipe === rid ? 600 : 400 }, onClick: () => setPparams((prev) => ({ ...prev, recipeId: rid })), 'data-media-create-recipe': rid }, engineOfRecipe(rid)))),
             refMode ? null : h('span', { style: PS.meta }, tk(t, 'createRefUnsupported')),
-            r2vSupported ? null : h('span', { style: PS.meta }, tk(t, 'createR2vUnsupported'))),
-          h('div', { style: fieldStyle, 'data-media-create-ref': true },
+            r2vSupported ? null : h('span', { style: PS.meta }, tk(t, 'createR2vUnsupported')),
+          // 参考图宫格仅"模式需要参考图"时显示（t 系模式隐藏整块，状态行给换模式提示）。
+          h('div', { style: { ...fieldStyle, display: modeNeedsRef ? undefined : 'none' }, 'data-media-create-ref': true },
             h('label', { style: labelStyle }, tk(t, 'createRefLabel')),
             h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
-              h('select', {
-                style: selectStyle, value: refAssetId, disabled: !refItems || refItems.length === 0,
-                onChange: (e) => onRefChange(e.target.value), 'data-media-create-ref-select': true,
-              },
-                h('option', { value: '' }, refItems === null ? tk(t, 'loadingLabel') : (refItems.length ? tk(t, 'createRefNone') : tk(t, 'createRefEmpty'))),
-                ...(refItems || []).map((it) => h('option', { key: it.assetId, value: it.assetId },
-                  `${String(it.assetId).slice(7, 19)}… ${it.width}×${it.height}`))),
-              h('button', { type: 'button', style: PS.btn, disabled: refIngesting, onClick: () => fileRefInputRef.current && fileRefInputRef.current.click(), 'data-media-create-ref-upload': true }, tk(t, 'createRefUpload')),
-              h('button', { type: 'button', style: PS.btn, disabled: refIngesting, onClick: () => camRefInputRef.current && camRefInputRef.current.click(), 'data-media-create-ref-camera': true }, tk(t, 'createRefCamera')),
+              // 2026-12-09 用户要求：参考图选择从下拉框（只有截断哈希文件名，"不知道
+              // 选择的是什么"）换成**缩略图宫格**——每格真图预览＋尺寸标签，选中态粗
+              // 边框一眼可辨；首格＝"不用参考图"。判据未钉死 select（regression 无引用），
+              // 替换安全；objectUrl 缺失的格退化为"无预览"文字格，不编图。
+              h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }, 'data-media-create-ref-grid': true },
+                h('button', { type: 'button', style: { ...PS.btn, minWidth: 76, height: 76, padding: 4, fontSize: 11, border: refAssetId === '' ? '2px solid var(--dsw-alias-state-business-primary)' : '1px solid var(--dsw-alias-border-l1)' }, onClick: () => onRefChange(''), 'data-media-create-ref-none': true },
+                  refItems === null ? tk(t, 'loadingLabel') : tk(t, 'createRefNone')),
+                ...(refItems || []).map((it) => h('button', { key: it.assetId, type: 'button', title: String(it.assetId), style: { ...PS.btn, padding: 4, width: 88, height: 76, display: 'inline-flex', flexDirection: 'column', gap: 2, alignItems: 'center', justifyContent: 'center', border: refAssetId === it.assetId ? '2px solid var(--dsw-alias-state-business-primary)' : '1px solid var(--dsw-alias-border-l1)' }, onClick: () => onRefChange(it.assetId), 'data-media-create-ref-tile': it.assetId },
+                  it.objectUrl
+                    ? h('img', { src: it.objectUrl, alt: `${it.width || '?'}×${it.height || '?'}`, loading: 'lazy', style: { width: 72, height: 50, objectFit: 'contain', borderRadius: 4 } })
+                    : h('span', { style: { fontSize: 10, opacity: 0.7 } }, tk(t, 'noPreview')),
+                  h('span', { style: { fontSize: 10, lineHeight: 1.2 } }, `${it.width || '?'}×${it.height || '?'}`)))),
+              // 2026-12-09：双端一键直选——APK（有 flutter 桥）走 onMediaPickRequest 选图桥
+              // （App 开系统选图器，图直接入库；旧 APK 无 handler ⇒ 超时落回 armed 等待路径）；
+              // PC（无桥）走原 file input。不再"多一步"。
+              h('button', { type: 'button', style: PS.btn, disabled: refIngesting, onClick: () => {
+                if (inAppBridge) {
+                  mediaPickRequest('upload').then(
+                    (f) => ingestFile(f, 'upload'),
+                    () => setArmedRef({ source: 'upload' }),
+                  );
+                  return;
+                }
+                fileRefInputRef.current && fileRefInputRef.current.click();
+              }, 'data-media-create-ref-upload': true }, tk(t, 'createRefUpload')),
+              h('button', { type: 'button', style: PS.btn, disabled: refIngesting, onClick: () => {
+                if (inAppBridge) {
+                  mediaPickRequest('camera').then(
+                    (f) => ingestFile(f, 'camera'),
+                    () => setArmedRef({ source: 'camera' }),
+                  );
+                  return;
+                }
+                camRefInputRef.current && camRefInputRef.current.click();
+              }, 'data-media-create-ref-camera': true }, tk(t, 'createRefCamera')),
+              armedRef ? h('span', { style: { display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 11, color: 'var(--dsw-alias-state-business-primary)' }, 'data-media-create-ref-armed': true },
+                tk(t, 'createRefAppArmed'),
+                h('button', { type: 'button', style: PS.btn, onClick: () => setArmedRef(null), 'data-media-create-ref-armed-cancel': true }, tk(t, 'createRefAppCancel'))) : null,
               h('button', { type: 'button', style: PS.btn, disabled: !refAssetId, onClick: () => { setRefAssetId(''); }, 'data-media-create-ref-reset': true }, tk(t, 'createRefReset')),
               h('button', { type: 'button', style: PS.btn, onClick: () => setRefReload((k) => k + 1), 'data-media-create-ref-refresh': true }, tk(t, 'createRefRefresh')),
               h('input', { ref: (el) => { fileRefInputRef.current = el; }, type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: (e) => onRefFile(e, 'upload') }),
               h('input', { ref: (el) => { camRefInputRef.current = el; }, type: 'file', accept: 'image/*', capture: 'environment', style: { display: 'none' }, onChange: (e) => onRefFile(e, 'camera') })),
             refError
               ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-error-primary)' }, 'data-media-create-ref-error': true }, refError)
-              : refIngesting
+              : !modeNeedsRef
+                ? h('span', { style: PS.meta }, tk(t, 'createRefModeHint'))
+                : refIngesting
                 ? h('span', { style: PS.meta }, tk(t, 'createRefIngesting'))
-                : refAssetId && (refItems || []).find((it) => it.assetId === refAssetId)
+                : refIngestOk && refIngestOk.id === refAssetId && (refItems || []).find((it) => it.assetId === refAssetId)
+                  ? h('span', { style: { fontSize: 11, fontWeight: 600, color: 'var(--dsw-alias-state-success-primary)' }, 'data-media-create-ref-ok': true },
+                    tk(t, 'createRefIngested')
+                      .replace('{w}', String((refItems || []).find((it) => it.assetId === refAssetId).width ?? '?'))
+                      .replace('{h}', String((refItems || []).find((it) => it.assetId === refAssetId).height ?? '?'))
+                      .replace('{src}', tk(t, refIngestOk.source === 'camera' ? 'createRefCamera' : 'createRefUpload')))
+                  : refAssetId && (refItems || []).find((it) => it.assetId === refAssetId)
                   ? h('span', { style: PS.meta }, tk(t, 'createRefDerived').replace('{w}', String((refItems || []).find((it) => it.assetId === refAssetId).width)).replace('{h}', String((refItems || []).find((it) => it.assetId === refAssetId).height)))
                   : refItems === null
                     ? h('span', { style: PS.meta }, tk(t, 'loadingLabel'))
@@ -2684,6 +2964,16 @@ function assetPreview(item, t) {
       // 唯一干净路径（旧版调 s.refresh() 而 panelInject 根本没有 refresh ⇒ 抛错）。
       const [nonce, setNonce] = useState(0);
       const refreshAll = () => setNonce((n) => n + 1);
+      // 2026-12-09 用户要求：队列/服务/模型三表不常用 ⇒ 默认折叠（创作/资产默认展开）。
+      // 折叠态是页内视图状态（与列表工具同纪律：纯客户端，不动数据缝）；点分区头切换。
+      const COLLAPSE_DEFAULT = { [TAB_QUEUE]: true, [TAB_SERVICES]: true, [TAB_MODELS]: true };
+      const [collapsed, setCollapsed] = useState(() => {
+        const m = {};
+        for (const s of sections) m[s.panel] = COLLAPSE_DEFAULT[s.panel] === true;
+        return m;
+      });
+      const toggleSection = (panel) => setCollapsed((m) => ({ ...m, [panel]: !m[panel] }));
+      const sectionTitleKey = (panel) => panel === TAB_QUEUE ? 'queueTitle' : panel === TAB_ASSETS ? 'assetsTitle' : panel === TAB_SERVICES ? 'servicesTitle' : panel === TAB_CREATE ? 'createTitle' : 'modelsTitle';
       return h('div', {
         style: { display: 'flex', flexDirection: 'column', gap: 12, padding: 16, height: '100%', overflow: 'auto', boxSizing: 'border-box', color: 'var(--dsw-alias-label-primary)' },
         'data-media-page': 'studio',
@@ -2699,11 +2989,24 @@ function assetPreview(item, t) {
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, alignItems: 'start' } },
             sections.map((s) => h('div', { key: `${s.panel}:${nonce}`, style: { border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-1)', minWidth: 0 } },
+              // 2026-12-09 用户要求：分区头＝折叠开关（队列/服务/模型默认折叠，只露头一行）。
+              h('div', {
+                style: { display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', cursor: 'pointer', userSelect: 'none', borderBottom: collapsed[s.panel] ? 'none' : '1px solid var(--dsw-alias-border-l1)' },
+                onClick: () => toggleSection(s.panel), 'data-media-section-head': s.panel,
+              },
+                h('span', { style: { fontSize: 11, opacity: 0.7, width: 12 }, 'data-media-section-caret': s.panel }, collapsed[s.panel] ? '▸' : '▾'),
+                h('span', { style: { fontSize: 13, fontWeight: 600 } }, tk(t, sectionTitleKey(s.panel)))),
               // load 必传：MediaTabBody 靠 props.load 取数（旧版漏传 ⇒ 左栏媒体页永不取数）。
               // loadCaps/send 同必传（2026-12-07）：旧版显式挑 props 把创作页签的
               // 能力清单句柄与会话 send 句柄丢掉 ⇒ 主区域创作"能力数据缝未接通"、
               // 提交必报"无活跃会话"。句柄原样透传，缺席由组件如实降级。
-              h(MediaTabBody, { panel: s.panel, data: s.data, load: s.load, loadCaps: s.loadCaps, send: s.send, refresh: s.refresh, svcAction: s.svcAction, t })))));
+              // 2026-12-09：cancelJob/deleteAsset 同批补透传（旧版漏 ⇒ 主区域队列取消
+              // 与资产删除按钮永不渲染；右栏页签路径本就走全量 props 不受扰）。
+              // 2026-12-09 修正"入库缝缺席"真根因：主区域 MediaPage 显式挑 props 透传，
+              // 漏了 loadRefs/ingestRef ⇒ 主区域创作页签 ingestFile 必走"无接缝"错误分支
+              // （用户实证反复报"入库缝缺席——remote media 不可用"）。句柄原样透传，
+              // 缺席由组件如实降级（与 cancelJob/deleteAsset 同款纪律）。
+              collapsed[s.panel] ? null : h(MediaTabBody, { panel: s.panel, data: s.data, load: s.load, loadCaps: s.loadCaps, send: s.send, refresh: s.refresh, svcAction: s.svcAction, cancelJob: s.cancelJob, deleteAsset: s.deleteAsset, loadRefs: s.loadRefs, ingestRef: s.ingestRef, t })))));
     }
 
     // ── 注册面 ────────────────────────────────────────────────────────────
@@ -2918,7 +3221,10 @@ function assetPreview(item, t) {
         function panelInject(panel, sessionId) {
           // 能力清单句柄（创作页签真值源）：kind/provider 下拉从注册表派生，
           // 客户端不写死类型清单（2026-12-07 去写死）。
-          const base = { panel, load: makeLoader(panel), loadCaps: () => fetchList('config', { action: 'capabilities' }), loadRefs: () => fetchList('asset', { action: 'list', kind: 'image' }), ingestRef: (args) => fetchList('asset', args) };
+          const base = { panel, load: makeLoader(panel), loadCaps: () => fetchList('config', { action: 'capabilities' }), loadRefs: () => fetchList('asset', { action: 'list', kind: 'image' }), ingestRef: (args) => fetchList('asset', args),
+            // 2026-12-09 用户要求：资产删除句柄——与列表同一条 fetchList 通道（remote 主、fetch 备）；
+            // host 侧 gc 只认 approve:true（UI 二次确认后带位），缺席 ⇒ 删除按钮不渲染、不抛错。
+            deleteAsset: (args) => fetchList('asset', args) };
           // 服务页签：probe/status 动作句柄（2026-12-07）——面板行内按钮走与
           // 列表同一条 remote 通道；结果如实呈现（fleet 缺席/未登记都上屏，不装）。
           if (panel === TAB_SERVICES) return { ...base, svcAction: (args) => fetchList('service', args) };

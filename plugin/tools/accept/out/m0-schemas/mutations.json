@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T16:52:53.531Z",
+  "generatedAt": "2026-12-08T21:56:18.072Z",
   "note": "每条变异＝对 dsh-media-core/src 单一文件的一处真实替换；替换没打上（命中≠1）时 buildMutant 直接抛＝反证无效。变异树保留在 mutants/<id>/src 供复核。",
   "mutants": [
     {

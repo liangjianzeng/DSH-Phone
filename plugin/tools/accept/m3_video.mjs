@@ -60,6 +60,11 @@ const ATTEST_M3 = 'm3-feasibility-2026-12-06.json';
 const FIXTURE_MP4 = 'test-fixtures/media-fixtures/minimal-1s-64x64.mp4';
 // Lane B 落地前 provider 依赖面的诚实降级 reason（落地后这些 reason 消失＝翻案信号，不许静默）。
 const NO_IMPL = 'skipped(no-video-provider)：provider-video 实现未落地（Lane B 2026-12-06 施工中）——缺实现不判绿';
+// 权重身份选定位（2026-12-09 权重身份修复后：compile 要求登记名或 ctx.modelSelection，
+// harness 的 provider 无登记名 ⇒ 判据注入与工具线 providerParams.model 等价的选定位）。
+// sha 形状合法即可（对账在工具线/persist 闸，不在 compile）。
+const SEL_H3 = Object.freeze({ model: 'minimax-h3-fl2va-int8', modelSha: 'sha256:' + 'c'.repeat(64) });
+const SEL_LTX = Object.freeze({ model: 'ltx-2.5-22b-distilled-nvfp4', modelSha: 'sha256:' + 'b'.repeat(64) });
 
 // ── 共用小件 ────────────────────────────────────────────────────────────────
 
@@ -198,7 +203,7 @@ async function caseShots(h, ctx) {
     let req = 0;
     const out = ctx.provider.compileShots(
       { kind: 'video', prompt: 'a cat', composition: { shots: 3 }, providerParams: { engine: 'h3', length: 39 } },
-      { http: { async request() { req++; throw new Error('no-net'); } }, log: () => {} });
+      { http: { async request() { req++; throw new Error('no-net'); } }, log: () => {}, modelSelection: SEL_H3 });
     eq(out.shots, 3, 'compileShots(3) 应报 shots=3');
     eq(out.tasks.length, 3, '三分镜应产 3 个 task');
     eq(req, 0, 'compileShots 是纯翻译，零出网');
@@ -508,7 +513,7 @@ async function casePixelCapSnap(h, ctx) {
   });
   await h.test('pixel-cap-snap compile 集成：吸附表真接入 compile（grid.length/grid.resolution 落结果，非死模块）', () => {
     ok(ctx.provider, 'ctx.provider 应存在（compile 集成用）');
-    const t = ctx.provider.compile({ kind: 'video', prompt: 'fox [day11 snap]', providerParams: { engine: 'h3', length: 40, steps: 4, seed: 1, fps: 24, width: 832, height: 480 } }, { log: () => {} });
+    const t = ctx.provider.compile({ kind: 'video', prompt: 'fox [day11 snap]', providerParams: { engine: 'h3', length: 40, steps: 4, seed: 1, fps: 24, width: 832, height: 480 } }, { log: () => {}, modelSelection: SEL_H3 });
     ok(t.grid && t.grid.length, 'compile 结果应带 grid.length（吸附表接入）');
     eq(t.grid.length.snapped, 39, 'length=40 应经吸附表落到 39');
     eq(t.grid.length.direction, 'down', 'grid.length 方向 down');
@@ -756,7 +761,7 @@ async function caseContract(h, ctx, argv) {
     return { detail: '三重锁的归因码在词表里（23 码版），不另立新码' };
   });
   await h.test('配方注册表事实：videoRecipeFor 解析 h3/ltx 两配方，锁位 sha16 两次取值确定', () => {
-    eq(listVideoRecipes().length, 3, '视频配方应恰为三条：h3 t2v / ltx t2v / ltx i2v（m4 2026-12-08 attest）');
+    eq(listVideoRecipes().length, 4, '视频配方应恰为四条：h3 t2v / h3 i2v（m6 2026-12-08 attest）/ ltx t2v / ltx i2v（m4 2026-12-08 attest）');
     const h3 = videoRecipeFor({ engine: 'h3' });
     const ltx = videoRecipeFor({ engine: 'ltx' });
     eq(h3.id, 'minimax.h3.fl2va.t2v', 'h3 配方 id');
@@ -771,12 +776,17 @@ async function caseContract(h, ctx, argv) {
     const refId = 'sha256:6b4a1d9740c2b6fcbb09bc6ed3ad565d4a295a6b7ae9849f6c01e73e055db940';
     const fake = { runId: 'mr-acc-i2v', sessionId: 'ses-acc' };
     const icspec = { kind: 'video', prompt: 'i2v probe', providerParams: { recipeId: 'ltx25.distilled.nvfp4.i2v', length: 121 }, refAssets: [{ assetId: refId, role: 'img2img' }] };
-    const t = ctx.provider.compile(icspec, fake);
+    const t = ctx.provider.compile(icspec, { ...fake, modelSelection: SEL_LTX });
     eq(t.mode, 'i2v', 'mode 应是 i2v');
     eq(t.body.prompt.IMG.inputs.image, t.refImageName, 'refImage 绑定应落 IMG.image（与上传同名）');
     ok(/^dsh_i2v_/.test(t.refImageName), `上传名应有确定性前缀，实得 ${t.refImageName}`);
-    let g1 = null; try { ctx.provider.compile({ kind: 'video', prompt: 'x', providerParams: { engine: 'ltx', length: 121 }, refAssets: [{ assetId: refId }] }, fake); } catch (e) { g1 = e.code; }
-    eq(g1, 'BAD_SPEC', 't2v 配方 + refs 应拒（不静默换图）');
+    // 2026-12-09 修后口径：t2v 拒 refs 的判据改为**显式钉 t2v recipeId**＋refs（engine-only＋refs
+    // 会按参考图自动选同引擎 i2v 配方，不再落 t2v 被拒）。
+    let g1 = null; try { ctx.provider.compile({ kind: 'video', prompt: 'x', providerParams: { recipeId: 'ltx25.distilled.nvfp4.t2v', length: 121 }, refAssets: [{ assetId: refId }] }, fake); } catch (e) { g1 = e.code; }
+    eq(g1, 'BAD_SPEC', 't2v 配方（显式 recipeId）+ refs 应拒（不静默换图）');
+    const tAuto = ctx.provider.compile({ kind: 'video', prompt: 'x', providerParams: { engine: 'ltx', length: 121 }, refAssets: [{ assetId: refId }] }, { ...fake, modelSelection: { model: 'ltx-2.5-22b-distilled-nvfp4', modelSha: 'sha256:4b94231e734c1950f8f6826cb8bd8715d94be5b3e04f8256ee060c5bc3886c30' } });
+    eq(tAuto.mode, 'i2v', 'engine-only＋refs 应自动选同引擎 i2v 配方（2026-12-09 修复）');
+    eq(tAuto.recipe.id, 'ltx25.distilled.nvfp4.i2v', '自动选中的应是 ltx i2v 配方');
     let g2 = null; try { ctx.provider.compile({ kind: 'video', prompt: 'x', providerParams: { recipeId: 'ltx25.distilled.nvfp4.i2v', length: 121 } }, fake); } catch (e) { g2 = e.code; }
     eq(g2, 'BAD_SPEC', 'i2v 配方无 refs 应拒（不静默降档）');
     const tSel = ctx.provider.compile({ ...icspec, providerParams: { recipeId: 'ltx25.distilled.nvfp4.i2v', length: 121, model: 'ltx-2.5-22b-distilled-nvfp4' } }, { ...fake, modelSelection: { model: 'ltx-2.5-22b-distilled-nvfp4', modelSha: 'sha256:4b94231e734c1950f8f6826cb8bd8715d94be5b3e04f8256ee060c5bc3886c30' } });
@@ -800,9 +810,9 @@ async function caseContract(h, ctx, argv) {
   });
   await h.test('length 留空 ⇒ 回落配方 defaultLength（attest 档，2026-12-08 裁决），grid 记回落旗', () => {
     const ref = { assetId: 'sha256:6b4a1d9740c2b6fcbb09bc6ed3ad565d4a295a6b7ae9849f6c01e73e055db940' };
-    const t = ctx.provider.compile({ kind: 'video', prompt: 'x', providerParams: { recipeId: 'ltx25.distilled.nvfp4.i2v' }, refAssets: [ref] }, { runId: 'mr-dflt', sessionId: 'ses-dflt' });
+    const t = ctx.provider.compile({ kind: 'video', prompt: 'x', providerParams: { recipeId: 'ltx25.distilled.nvfp4.i2v' }, refAssets: [ref] }, { runId: 'mr-dflt', sessionId: 'ses-dflt', modelSelection: SEL_LTX });
     eq(t.grid.lengthDefaulted?.frames, 121, '留空应回落 i2v attest 档 121 帧');
-    const t2 = ctx.provider.compile({ kind: 'video', prompt: 'fox', providerParams: { engine: 'ltx', length: 49 } }, { runId: 'mr-dflt2', sessionId: 's' });
+    const t2 = ctx.provider.compile({ kind: 'video', prompt: 'fox', providerParams: { engine: 'ltx', length: 49 } }, { runId: 'mr-dflt2', sessionId: 's', modelSelection: SEL_LTX });
     eq(t2.grid.lengthDefaulted, null, '显式给 length 不应带回落旗');
     return { detail: '留空=attest 档默认；显式=不带旗；票面预算仍是安全阀' };
   });
@@ -892,7 +902,7 @@ async function caseContract(h, ctx, argv) {
   }
   await h.test('contract compile 纯翻译零出网：假 http 计数器 == 0 + 产物结构齐全', () => {
     let req = 0;
-    const fakeCtx = { http: { async request() { req++; throw new Error('no-net'); } }, log: () => {} };
+    const fakeCtx = { http: { async request() { req++; throw new Error('no-net'); } }, log: () => {}, modelSelection: SEL_H3 };
     const out = ctx.provider.compile({ kind: 'video', prompt: 'a drone shot over a neon city', providerParams: { engine: 'h3', length: 39 } }, fakeCtx);
     eq(req, 0, 'compile 是纯翻译，假 http 计数器必须 == 0（出网唯一口在 submit，不在 compile）');
     ok(out.body && out.body.prompt, 'compile 产物应有 body.prompt（API-format 图）');
@@ -903,7 +913,7 @@ async function caseContract(h, ctx, argv) {
     return { detail: `compile 零出网（req=${req}）；模板锁 ${out.submittedSha16}；结构锁 ${String(out.graphStructureSha16).slice(0, 12)}…` };
   });
   await h.test('contract compile 浮点保真：attest 的 1.0/24.0 字面量不被 JSON.stringify 压成 1/24', () => {
-    const fakeCtx = { http: { async request() { throw new Error('no-net'); } }, log: () => {} };
+    const fakeCtx = { http: { async request() { throw new Error('no-net'); } }, log: () => {}, modelSelection: SEL_H3 };
     // fps:24（整数，== H3_FLOAT_LITERALS.fps '24.0' 数值）⇒ bodyText 应保 24.0；denoise:1 ⇒ 保 1.0。
     const out = ctx.provider.compile({ kind: 'video', prompt: 't', providerParams: { engine: 'h3', fps: 24, denoise: 1, length: 39 } }, fakeCtx);
     ok(out.bodyText.includes('24.0'), `bodyText 应保 fps 的 attest 字面量 24.0（H3_FLOAT_LITERALS.fps=${H3_FLOAT_LITERALS.fps}），实得含裸 24？${!out.bodyText.includes('24.0')}`);
@@ -914,7 +924,7 @@ async function caseContract(h, ctx, argv) {
     return { detail: '浮点字面量保真：24.0/1.0 原样；真改档 30 不套模板值（配方锁字节一致性前提）' };
   });
   await h.test('contract compile LTX prompt 落 text 键：bindingTarget 解析 nodeId.inputKey（回归锁）', () => {
-    const fakeCtx = { http: { async request() { throw new Error('no-net'); } }, log: () => {} };
+    const fakeCtx = { http: { async request() { throw new Error('no-net'); } }, log: () => {}, modelSelection: SEL_LTX };
     // LTX 图 prompt 键是 'text'（CLIPTextEncode，节点 5），不是 'prompt'。旧 findInputNode(graph,'prompt') 找不到 ⇒ BAD_SPEC 误杀。
     // 修复：prompt/negative 优先走 ARG_BINDINGS（'5.text'），bindingTarget 解析 nodeId.inputKey。
     const out = ctx.provider.compile({ kind: 'video', prompt: 'LTXPROMPT', providerParams: { engine: 'ltx', length: 97 } }, fakeCtx);
@@ -935,7 +945,7 @@ async function caseContract(h, ctx, argv) {
       const tempDir = ctx.home.temp;
       fs.mkdirSync(tempDir, { recursive: true });
       // 活体 provider 须真出网新实例（bootVideo 的 noNet 实例只供 compile 零出网判）；observationOnly=false（要提交生成）。
-      const liveCtx = { http: makeLiveHttp('http://127.0.0.1:8188', tempDir), readTemp: (p) => fs.readFileSync(p), log: () => {}, service: { observationOnly: false } };
+      const liveCtx = { http: makeLiveHttp('http://127.0.0.1:8188', tempDir), readTemp: (p) => fs.readFileSync(p), log: () => {}, service: { observationOnly: false }, modelSelection: SEL_H3 };
       const liveProvider = createVideoProvider({ baseUrl: 'http://127.0.0.1:8188' });
       // Day 0 对齐配置（attest Q1：832×480/39 帧/fps24/steps4，wallMs 167410）。engine 是 compile 特选取配方器（非声明键，contract 案已证可用）。
       // seed 用 Date.now() 派生（每次 --live 都是真新生成）：固定 seed 重提会命中 ComfyUI 节点缓存
@@ -1083,7 +1093,7 @@ async function caseMV(h, ctx, argv) {
   }
   const tempDir = ctx.home.temp;
   fs.mkdirSync(tempDir, { recursive: true });
-  const liveCtx = { http: makeLiveHttp('http://127.0.0.1:8188', tempDir), readTemp: (p) => fs.readFileSync(p), log: () => {}, service: { observationOnly: false } };
+  const liveCtx = { http: makeLiveHttp('http://127.0.0.1:8188', tempDir), readTemp: (p) => fs.readFileSync(p), log: () => {}, service: { observationOnly: false }, modelSelection: SEL_H3 };
   // ffmpeg 配置供 composeVideos（concat + ffprobe 实测片长）；本机 ffmpeg 在 PATH（B4 已验）。
   const liveProvider = createVideoProvider({ baseUrl: 'http://127.0.0.1:8188', ffmpeg: { path: 'ffmpeg' } });
   // 3 镜 MV：每镜 124 帧@24fps=5.17s（124%17=5 ✓；in-training-range）。seed 用 Date.now()+镜序派生（真新生成非缓存回放）。

@@ -316,6 +316,44 @@ export async function apply(ctx, config = {}) {
       };
     },
     /**
+     * 生成偏好（默认优先）读（2026-12-09 主动设置入口）：与被动记忆同一真值源
+     * （media_config entries 表 gen-prefs 行，键形 prefs:ses:<id>:<kind> / prefs:global:<kind>）。
+     */
+    async prefsGet({ kind, sessionId = null } = {}) {
+      if (!kernel.prefs) throw Object.assign(new Error('DEPENDENCY_MISSING: prefs 表缺席（media_config 域未注入）'), { code: 'DEPENDENCY_MISSING' });
+      const hit = await kernel.prefs.resolve({ sessionId: sessionId || null, kind: kind ? String(kind) : undefined });
+      return { kind: kind ?? null, hit };
+    },
+    /**
+     * 生成偏好（默认优先）写：主动设置默认，不依赖「先显式跑一次」。
+     * 纪律：provider 归一成注册表键（内部名也认）；model 须在 media_models 登记；
+     * 块体大小上限由 prefs store 把守；null 字段不覆盖旧值（合并语义）。
+     */
+    async prefsSet({ kind, sessionId = null, provider = null, model = null, providerParams = null, render = null, delivery = null } = {}) {
+      if (!kernel.prefs) throw Object.assign(new Error('DEPENDENCY_MISSING: prefs 表缺席（media_config 域未注入）'), { code: 'DEPENDENCY_MISSING' });
+      const k = String(kind ?? '').trim();
+      if (!k) throw Object.assign(new Error('BAD_SPEC: prefsSet 需要 kind（video/image/music/voice/train）'), { code: 'BAD_SPEC' });
+      let prov = provider == null ? null : String(provider).trim();
+      if (prov) {
+        let canonical = null;
+        for (const [key, p] of kernel.providers.entries()) {
+          if (key === prov || p?.provider?.name === prov || p?.name === prov) { canonical = key; break; }
+        }
+        if (!canonical) throw Object.assign(new Error(`BAD_SPEC: provider「${prov}」不在注册表（现有：${[...kernel.providers.keys()].join(', ')}）`), { code: 'BAD_SPEC' });
+        prov = canonical;
+      }
+      if (model != null) {
+        const want = String(model).trim();
+        const rows = (await kernel.store.modelsTable().entries()).map(([, v]) => v);
+        if (!rows.some((x) => x && (x.model === want || x.name === want))) {
+          throw Object.assign(new Error(`BAD_SPEC: model「${want}」不在 media_models 登记（候选：${rows.map((x) => x?.model).filter(Boolean).join(', ')}）`), { code: 'BAD_SPEC' });
+        }
+        model = want;
+      }
+      const saved = await kernel.prefs.remember({ sessionId: sessionId || null, kind: k, provider: prov, model, providerParams, render, delivery });
+      return { saved, key: sessionId ? `prefs:ses:${sessionId}:${k}` : `prefs:global:${k}`, provider: prov, model };
+    },
+    /**
      * 保存 provider 登记：写域＋当场 import()+registerProvider（免重启）。
      * 形状不合响亮拒（BAD_SPEC）；import/工厂失败如实报 error，域里**不落**半条登记
      * （先判后动：注册成功才写域，与 persist/publish 闸门同一纪律）。
@@ -482,6 +520,16 @@ export async function apply(ctx, config = {}) {
         peakHonesty: ceiling == null ? '本会话未设 gpuMs 上限' : `真实峰值 ≈ ${kernel.quota.pauseFactor}× 配额（${ceiling} ms）＋ 一个最大 job 的用量：在途作业不做 hard cancel，跑完当前这一个再停`,
         limits,
       };
+    },
+    /**
+     * 提示词理解档案（2026-12-09）：带 target（provider/model/kind）⇒ 单条解析结果；
+     * 不带 ⇒ 全量清单。只读不出站。无档案 ⇒ 如实回 null（不编通用扩写冒充模型定制）。
+     */
+    promptGuides({ provider = null, model = null, kind = null } = {}) {
+      const hasTarget = provider != null || model != null || kind != null;
+      if (!hasTarget) return { guides: kernel.promptGuides.listGuides() };
+      const guide = kernel.promptGuides.guideFor({ provider, model, kind });
+      return { target: { provider, model, kind }, guide };
     },
   };
 
@@ -713,6 +761,8 @@ export async function apply(ctx, config = {}) {
       switch (action) {
         case 'list': return api.list();
         case 'capabilities': return api.capabilities();
+        case 'prefsGet': return api.prefsGet(rest);
+        case 'prefsSet': return api.prefsSet(rest);
         case 'saveProvider': return api.saveProvider(rest);
         case 'removeProvider': return api.removeProvider(rest);
         case 'saveModel': return api.saveModel(rest);
@@ -724,6 +774,7 @@ export async function apply(ctx, config = {}) {
         // 复用既有 list/job 面，不需新 action）。
         case 'fleet': return api.fleet(rest);
         case 'quota': return api.quota(rest);
+        case 'promptGuides': return api.promptGuides(rest);
         default: throw new Error(`BAD_SPEC: 未知 config action「${action}」`);
       }
     },
@@ -892,6 +943,13 @@ export async function apply(ctx, config = {}) {
       '## 媒体生成（dsh-media-core）',
       kernel.capabilitiesPrompt(),
       '纪律：出网/第三方费用/删模型/起服务四类动作走确认票；不静默降级、不换后端、不静默丢参数；未观测的量报 null 不报 0。',
+      // 2026-12-09：首次提示词扩写纪律（与能力行的 promptStyle token 配套）。
+      // 全文档案不进常驻提示词（token 纪律）：这里只给分流规则，全文走 config{action:'promptGuides'}。
+      '首次提示词扩写：用户首条提示词进 media_generate 前，按目标能力行的 promptStyle 扩写——' +
+      'tags＝英文逗号标签式（主体→风格→构图→光线→质量，negative 同步给）；prose＝自然语言段落式（主体＋场景＋镜头运动＋氛围，i2v 只写运动变化）；' +
+      'structured＝风格标签行＋氛围描述（人声语言走参数）；prose-plain＝口语纯文本（短句，标点控语气）；none＝无档案按用户原文直提。' +
+      '扩写只改表达形式不改意图：专名/品牌保留不硬译，语言按档案 language 位。' +
+      '原文＋所用档案记入 spec.composition.promptExpansion={original, guide, style}（审计位）；完整档案走 config{action:"promptGuides"}（只读）。',
     ].join('\n'),
   });
 

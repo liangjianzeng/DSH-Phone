@@ -169,7 +169,11 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
     }
   }
 
-  return { persistArtifact, measure, counters, objectPath: (assetId) => path.join(home.objects, assetId.slice(7, 9), assetId) };
+  // 2026-12-09：objectPath 归一冒号形——manifests 表键是 sanitizeKey 后的横杠形
+  // （sha256-<hex>），而磁盘对象文件名是冒号形（sha256:<hex>，assetIdOf 原样）。
+  // 旧版拿横杠形 id 直拼路径 ⇒ gc 的 bytes 步 rmSync(force) 空转"成功"、对象字节
+  // 泄漏成孤儿；route 侧靠调用方先转冒号才没炸。单点归一，两种形态都收。
+  return { persistArtifact, measure, counters, objectPath: (assetId) => { const cid = String(assetId).startsWith('sha256-') ? `sha256:${String(assetId).slice(7)}` : String(assetId); return path.join(home.objects, cid.slice(7, 9), cid); } };
 }
 
 /** 自报 vs 实测：三条都对账（bytes / dims / duration），以 core 为准。 */

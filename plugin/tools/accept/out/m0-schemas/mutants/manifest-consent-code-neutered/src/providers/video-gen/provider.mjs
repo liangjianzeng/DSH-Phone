@@ -276,12 +276,25 @@ export function createVideoProvider(opts = {}) {
   ])]);
 
   // ── compile 的纯翻译件 ─────────────────────────────────────────────────────
-  /** 解析选中引擎与配方（spec.providerParams.engine / spec.providerParams.recipeId 优先，否则 opts.engine，默认 h3）。 */
+  /** 解析选中引擎与配方（spec.providerParams.engine / spec.providerParams.recipeId 优先，否则 opts.engine，默认 h3）。
+   *  **带 refAssets 且未显式给 recipeId 时模式由参考图定（i2v）**：2026-12-09 修——旧路径
+   *  videoRecipeFor({engine}) 取 found[0]=t2v，i2v 检查再拿旧提示（只指 ltx i2v）拒掉 h3 ref，
+   *  h3 i2v 配方（attest m6）在位却永远解析不到。这里按引擎确定选 i2v 配方（每引擎恰一条 i2v）；
+   *  引擎无 i2v 配方⇒BAD_SPEC 列候选，不替用户挑。显式 recipeId/engine 优先级不变。 */
   function resolveRecipe(spec) {
     const pp = spec?.providerParams || {};
     if (pp.recipeId) return videoRecipeFor({ id: pp.recipeId });
     const engine = pp.engine || opts.engine || 'h3';
     if (engine !== 'h3' && engine !== 'ltx') throw perrVideo('BAD_SPEC', `未知 engine=${engine}（只有 h3 / ltx）→ 不借别的图`);
+    const refs = Array.isArray(spec?.refAssets) ? spec.refAssets : [];
+    if (refs.length) {
+      const i2v = listVideoRecipes()
+        .map((rid) => { try { return videoRecipeFor({ id: rid }); } catch { return null; } })
+        .filter((r) => r && r.engine === engine && r.mode === 'i2v');
+      if (i2v.length === 1) return i2v[0];
+      if (!i2v.length) throw perrVideo('BAD_SPEC', `engine=${engine} 没有 i2v 配方（现有视频配方：${listVideoRecipes().join(', ')}）→ 不借别的图`);
+      throw perrVideo('BAD_SPEC', `engine=${engine} 有多条 i2v 配方（${i2v.map((r) => r.id).join(', ')}）→ 必须显式给 recipeId，不替用户挑`);
+    }
     return videoRecipeFor({ engine });
   }
 
@@ -344,7 +357,11 @@ export function createVideoProvider(opts = {}) {
     // ①b i2v 参考图（2026-12-08 attest m4）：ref↔配方两头显式判，不静默换图、不拿占位 ref 冒充。
     const refs = Array.isArray(spec.refAssets) ? spec.refAssets : [];
     const isI2vRecipe = recipe.mode === 'i2v' || recipe.id.endsWith('.i2v');
-    if (refs.length && !isI2vRecipe) throw perrVideo('BAD_SPEC', `带 refAssets 但配方 ${recipe.id} 是 t2v（图里没有参考图节点）⇒ 拒提交、不静默换图；i2v 要显式给 providerParams.recipeId=ltx25.distilled.nvfp4.i2v`);
+    // 2026-12-09 修：候选 i2v 配方从注册表动态枚举（旧文案写死 ltx，h3 i2v 在位时提示误导）。
+    if (refs.length && !isI2vRecipe) {
+      const i2vCandidates = listVideoRecipes().filter((rid) => { try { return videoRecipeFor({ id: rid }).mode === 'i2v'; } catch { return false; } });
+      throw perrVideo('BAD_SPEC', `带 refAssets 但配方 ${recipe.id} 是 t2v（图里没有参考图节点）⇒ 拒提交、不静默换图；i2v 要显式给 providerParams.recipeId=${i2vCandidates.join(' 或 ')}（或省略 recipeId 让工具线按参考图自动选同引擎 i2v 配方）`);
+    }
     if (isI2vRecipe && !refs.length) throw perrVideo('BAD_SPEC', `配方 ${recipe.id} 是 i2v 但 refAssets 为空 ⇒ 拒（不静默降档成 t2v，也不编字节冒充 ref）`);
     if (refs.length > 1) throw perrVideo('BAD_SPEC', `i2v 只接一张参考图（maxRefs=1，收到 ${refs.length}）⇒ 拒不替用户挑`);
     let refImageName = null;

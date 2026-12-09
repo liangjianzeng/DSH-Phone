@@ -67,13 +67,18 @@ export function toolDefinitions() {
         '【出网】+【第三方费用】：先出确认票（预计 gpuMs / queueWaitMs 与对端），用户确认后才提交，未确认不产生任何出站。' +
         `kind ∈ ${M0_REGISTERED_KINDS.join('|')}（M4 才加 asr/vision-eval/dataset）；` +
         'providerParams 只在 provider 显式声明的键内接受，未声明键直接 BAD_SPEC。' +
-        'i2v：providerParams.recipeId=ltx25.distilled.nvfp4.i2v ＋ refAssets[].assetId（库内图像资产）；' +
-        'width/height 不给 ⇒ 按参考图实测 dims 保原图比例派生；h3 只有 t2v（带 ref 拒）。' +
+        'i2v：refAssets[].assetId（库内图像资产）＋ 配方按引擎取 i2v（h3=minimax.h3.fl2va.i2v、ltx=ltx25.distilled.nvfp4.i2v；' +
+        '省略 providerParams.recipeId 时工具线按参考图自动选同引擎 i2v 配方，显式 recipeId 优先）；' +
+        'width/height 不给 ⇒ 按参考图实测 dims 保原图比例派生。' +
         NO_SILENT_FALLBACK +
         // 2026-12-08 会话内轻量版：合并提问纪律＋偏好回写说明（只追加，不动既有【动作】标记——判据逐条 grep 它们）。
         '协作纪律：待决点（provider 歧义、参数/分辨率选择、配额确认、服务未起等）须在提交前**合并成一次提问**交给用户，' +
         '禁止拆成多轮逐条追问；用户显式选定的 provider/参数块由本工具记住（会话级优先、全局兜底），' +
-        '同类生成下次只补缺失字段并在 summary.defaultsApplied 回显来源——已回显的字段不要再问一遍。',
+        '同类生成下次只补缺失字段并在 summary.defaultsApplied 回显来源——已回显的字段不要再问一遍。' +
+        // 2026-12-09：首次提示词扩写（与系统提示词段/能力行 promptStyle token 同口径）。
+        '首次提示词扩写：按目标模型的 promptStyle 档案扩写用户首条提示词（tags/prose/structured/prose-plain/none 分流见系统提示词段），' +
+        '只改表达形式不改意图、专名不硬译；原文＋档案记入 spec.composition.promptExpansion={original, guide, style} 留审计位；' +
+        '完整档案走 config{action:"promptGuides"} 只读查询（带 provider/model/kind 解析单条，缺省回全量）。',
       input: {
         spec: {
           kind: MEDIA_KINDS,
@@ -194,7 +199,7 @@ const SPEC_SCHEMA = {
     styleRefs: { type: 'array', items: { type: 'string' } },
     refAssets: {
       type: 'array',
-      description: 'i2v 参考图（仅 video i2v 配方消费；h3 只有 t2v）。assetId＝资产库图像资产内容寻址 id（media_asset{action:"list",kind:"image"} 可列；video i2v 不接 attachmentId）。width/height 不给 ⇒ 工具线按参考图 manifest 实测 dims 保原图比例派生（长边≤1152、落 32 网格）；ref 缺实测 ⇒ 响亮拒不编数。',
+      description: 'i2v 参考图（仅 video i2v 配方消费：h3=minimax.h3.fl2va.i2v、ltx=ltx25.distilled.nvfp4.i2v；带 ref 且未显式给 recipeId 时自动选同引擎 i2v 配方）。assetId＝资产库图像资产内容寻址 id（media_asset{action:"list",kind:"image"} 可列；video i2v 不接 attachmentId）。width/height 不给 ⇒ 工具线按参考图 manifest 实测 dims 保原图比例派生（长边≤1152、落 32 网格）；ref 缺实测 ⇒ 响亮拒不编数。',
       items: {
         type: 'object',
         properties: { attachmentId: { type: 'string' }, assetId: { type: 'string' }, role: { type: 'string', enum: [...REF_ROLES] } },

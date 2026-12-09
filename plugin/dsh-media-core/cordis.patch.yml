@@ -79,6 +79,12 @@
         # decisionBy='local-exempt' 明说、日志留痕）；非 loopback / 端点解析不到 ⇒ fail-closed
         # 照走人工审批。改此开关需重启 dsh-web。
         exemptLocal: true
+        # 2026-12-09 用户实证"下载无响应/删除失败"后钉死 media 根目录——resolveHome 旧兜底链
+        # （ctx.storage.rootDir → DSH_HOME → ~/.deepseek-harness）在现网解析到了 legacy store
+        # （~/.deepseek-harness/media），对象字节劈在 ~/.dsh/media 与 ~/.deepseek-harness/media
+        # 两处：导出链接/mtime 兜底/SFTP 路径全找不到文件。钉到 ~/.dsh/media，与存储域
+        # （~/.dsh/storages）同根。切换需：重启 dsh-web + 先迁移对象（cp -rn 旧 objects → 新 objects）。
+        mediaRoot: ~/.dsh/media
         quota:
           # 配额护栏系数：累计用量 > 会话配额 ×1.2 → 挂起调度 + 新提交直接 QUOTA（§2.10）。
           # 已 in-flight 的 job 跑完当前这一个再停，**不做 hard cancel**。

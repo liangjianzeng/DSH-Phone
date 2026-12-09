@@ -29,6 +29,56 @@ const SERVICE_ACTIONS = ['list', 'status', 'start', 'stop', 'models', 'probe', '
 const JOB_POLL_PANEL_MS = 60_000;
 const JOB_POLL_BADGE_MS = 30_000;
 
+// ── 2026-12-09 用户要求：资产下载与 DSH-Phone APK 劫持下载接线 ──────────────
+// APK 桥（lib/webview_bridges.dart artifactBridgeJs）认「带 data-file-path/title
+// 完整路径的 chip」，且按**扩展名**判资源型（resourceRe：.png/.mp4/… 才走
+// SFTP 下载分支；判不出后缀 ⇒ 当文本走 SSH 查看，8MB 上限且不是下载）。
+// 对象库文件名是内容寻址 `sha256:<hex>`，**无扩展名** ⇒ 桥必然判成文本。
+// 解法：objects 同级 media/exports/ 放**带扩展名的相对符号链接**——
+// SFTP 沿链接读真字节（OpenSSH 默认跟随），DownloadManager 取 basename 当
+// 保存文件名。惰性建链（list/get 时），best-effort：建链失败不挡列表，
+// 面板回退 HTTP 下载（桌面浏览器 <a download> 原样可用）。
+const MIME_EXT = {
+  'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
+  'image/svg+xml': '.svg', 'image/avif': '.avif', 'image/bmp': '.bmp', 'image/tiff': '.tiff',
+  'video/mp4': '.mp4', 'video/quicktime': '.mov', 'video/webm': '.webm', 'video/x-matroska': '.mkv',
+  'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/ogg': '.ogg', 'audio/flac': '.flac',
+  'audio/mp4': '.m4a', 'audio/aac': '.aac',
+};
+function extForMime(mime) {
+  const m = String(mime || '').toLowerCase();
+  if (MIME_EXT[m]) return MIME_EXT[m];
+  const sub = m.split('/')[1] || '';
+  const base = sub.split(';')[0].split('+')[0].replace(/[^a-z0-9]/g, '');
+  return base ? `.${base}` : '.bin';
+}
+function exportLinkName(id, mime) {
+  return `${String(id).replace(/^sha256:/, 'sha256-')}${extForMime(mime)}`;
+}
+// 2026-12-09 修复：manifests 表键是 sanitizeKey 后的横杠形（sha256-<hex>），磁盘对象
+// 文件名是冒号形（sha256:<hex>）。凡拿 id 拼磁盘路径处一律先归一冒号形，否则
+// existsSync/stat 永远落空（exportPath:null、mtime 兜底静默死、fsPath 指错）。
+function colonIdOf(id) {
+  const s = String(id);
+  return s.startsWith('sha256-') ? `sha256:${s.slice(7)}` : s;
+}
+function ensureExportLink(objectsDir, id, mime) {
+  if (!objectsDir) return null;
+  try {
+    const cid = colonIdOf(id);
+    const exportsDir = path.join(path.dirname(objectsDir), 'exports');
+    fs.mkdirSync(exportsDir, { recursive: true });
+    const target = path.join(objectsDir, cid.slice(7, 9), cid);
+    if (!fs.existsSync(target)) return null; // 对象不在 ⇒ 不建悬空链
+    const linkPath = path.join(exportsDir, exportLinkName(id, mime));
+    if (!fs.existsSync(linkPath) && !fs.lstatSync(linkPath, { throwIfNoEntry: false })) {
+      // 相对链：exports/../objects/<2>/<id> —— media 整目录搬迁不断链。
+      fs.symlinkSync(path.join('..', 'objects', cid.slice(7, 9), cid), linkPath);
+    }
+    return fs.existsSync(linkPath) ? linkPath : null;
+  } catch { return null; } // best-effort：失败 ⇒ 面板回退 HTTP 下载
+}
+
 /**
  * @param {object} deps core 注入面（缺项即 DEPENDENCY_MISSING，不静默兜底）
  * @param {Record<string,any>|Map} deps.providers         name → MediaProvider
@@ -119,12 +169,22 @@ export function createToolSurface(deps = {}) {
     }
     const explicitProvider = raw.provider || args.provider || null;
     let prefProviderUsable = false;
+    let prefProviderCanonical = null;
     if (!explicitProvider && prefHit?.provider) {
-      try { prefProviderUsable = deps.providers?.has?.(prefHit.provider) === true; } catch { prefProviderUsable = false; }
+      // 2026-12-09：prefs 回写的是调用方原话（可能是内部名 video），注册表键是 video-gen——
+      // has() 单键匹配会把可用偏好判死（实测 prefs 行 provider:"video" 补位静默失效）。
+      // 两种写法都认；命中后归一成注册表键，下游 selectProvider/blocks 对账全用归一名。
+      try {
+        for (const [k, p] of deps.providers?.entries?.() ?? []) {
+          if (k === prefHit.provider || p?.provider?.name === prefHit.provider || p?.name === prefHit.provider) {
+            prefProviderUsable = true; prefProviderCanonical = k; break;
+          }
+        }
+      } catch { prefProviderUsable = false; }
       if (!prefProviderUsable) log('warn', `偏好里的 provider「${prefHit.provider}」不在注册表 ⇒ 不补位（selectProvider 照旧判，不偷换后端）：kind=${spec.kind}`);
     }
     // 第二段：provider 选取 —— **无后端偷换**（未注册/多候选/能力不覆盖一律拒）
-    const { provider, providerName, capability } = selectProvider({ ...deps, providers: deps.providers }, { ...spec, provider: explicitProvider || (prefProviderUsable ? prefHit.provider : null) });
+    const { provider, providerName, capability } = selectProvider({ ...deps, providers: deps.providers }, { ...spec, provider: explicitProvider || prefProviderCanonical });
     // 第三段：`providerParams` 只在 provider 显式声明的键内接受（未声明 → BAD_SPEC，不静默丢）
     spec = normalizeSpec(raw, {
       registeredKinds: deps.registeredKinds || M0_REGISTERED_KINDS,
@@ -135,12 +195,19 @@ export function createToolSurface(deps = {}) {
     // 只补缺、返回里明说 defaultsApplied，不做无声明的自动套用。
     const defaultsApplied = [];
     if (prefProviderUsable) defaultsApplied.push('provider');
-    if (prefHit && prefHit.provider === providerName) {
+    if (prefHit && prefProviderCanonical && prefProviderCanonical === providerName) {
       for (const block of ['providerParams', 'render', 'delivery']) {
         if (!spec[block] && prefHit[block] && typeof prefHit[block] === 'object') {
           spec[block] = prefHit[block];
           defaultsApplied.push(block);
         }
+      }
+      // 2026-12-09：prefs 记的 model 曾是死字段（存了没人消费）。未显式给 model 时注入
+      // providerParams.model——工具线的登记对账/能力自动补位接管（模型默认优先）。
+      // 与配方引擎不一致时由 compile 响亮拒（别引擎权重身份不进血缘），不静默混用。
+      if (prefHit.model && !spec.providerParams?.model) {
+        spec.providerParams = { ...(spec.providerParams || {}), model: prefHit.model };
+        defaultsApplied.push('providerParams.model(prefs)');
       }
     }
 
@@ -489,8 +556,16 @@ export function createToolSurface(deps = {}) {
     if (Array.isArray(a.defaultsApplied) && a.defaultsApplied.length) summary.defaultsApplied = a.defaultsApplied;
     if (typeof deps.prefs?.remember === 'function') {
       try {
+        // 2026-12-09：回写归一成注册表键（调用方可能传内部名 video；不归一 ⇒ 下次 resolve
+        // 的 entries 对不上，存了也白存——2026-12-09 实测 prefs 行 provider:"video"）。
+        let canonicalProvider = providerName;
+        try {
+          for (const [k, p] of deps.providers?.entries?.() ?? []) {
+            if (k === providerName || p?.provider?.name === providerName || p?.name === providerName) { canonicalProvider = k; break; }
+          }
+        } catch { /* 注册表缺席 ⇒ 原样回写 */ }
         const saved = await deps.prefs.remember({
-          sessionId, kind: spec.kind, provider: providerName, model: capability.model ?? null,
+          sessionId, kind: spec.kind, provider: canonicalProvider, model: capability.model ?? null,
           providerParams: spec.providerParams ?? null, render: spec.render ?? null, delivery: spec.delivery ?? null,
         });
         if (saved) summary.prefsSaved = true;
@@ -697,7 +772,11 @@ export function createToolSurface(deps = {}) {
         await emit({ kind: 'card_shown', ts, actor: meta.caller || 'tool', sessionId: m.lineage?.sessionId ?? null, runId: m.runId ?? null });
       }
       return boundReturn(
-        { tool: 'media_asset', action, ok: true, assetId: id, summary: { mime: m.mime, bytes: m.bytes, width: m.width, height: m.height, durationS: m.durationS ?? null, sha256: String(m.id).replace(/^sha256:/, ''), truth: m.truth, compliance: m.compliance ? { aiLabel: m.compliance.aiLabel, watermark: m.compliance.watermark, visibility: m.compliance.visibility } : null } },
+        { tool: 'media_asset', action, ok: true, assetId: id, summary: { mime: m.mime, bytes: m.bytes, width: m.width, height: m.height, durationS: m.durationS ?? null, sha256: String(m.id).replace(/^sha256:/, ''), truth: m.truth, compliance: m.compliance ? { aiLabel: m.compliance.aiLabel, watermark: m.compliance.watermark, visibility: m.compliance.visibility } : null,
+          // 2026-12-09 APK 劫持下载接线：与 list items 同三字段（get 单件同权）。
+          fsPath: deps.objectsDir ? path.join(deps.objectsDir, colonIdOf(id).slice(7, 9), colonIdOf(id)) : null,
+          exportPath: ensureExportLink(deps.objectsDir, id, m.mime),
+          downloadName: exportLinkName(id, m.mime) } },
         { limit: RETURN_LIMIT_BYTES, tempDir: deps.tempDir, crypto: deps.crypto, log },
       ).value;
     }
@@ -720,7 +799,8 @@ export function createToolSurface(deps = {}) {
         let createdAtMs = Number.isFinite(m.createdAt) ? m.createdAt : null;
         if (createdAtMs == null && deps.objectsDir) {
           try {
-            const st = fs.statSync(path.join(deps.objectsDir, id.slice(7, 9), id));
+            const cid = colonIdOf(id);
+            const st = fs.statSync(path.join(deps.objectsDir, cid.slice(7, 9), cid));
             if (Number.isFinite(st.mtimeMs)) createdAtMs = Math.round(st.mtimeMs);
           } catch { /* 文件缺/不可读 ⇒ 留 null，不猜 */ }
         }
@@ -737,11 +817,26 @@ export function createToolSurface(deps = {}) {
           createdAt: createdAtMs,
           updatedAt: Number.isFinite(m.updatedAt) ? m.updatedAt : null,
           objectUrl: `/media/objects/${encodeURIComponent(id)}`,
+          // 2026-12-09 APK 劫持下载接线：fsPath＝对象真路径（SFTP 兜底）；
+          // exportPath＝带扩展名导出链接（APK 桥按扩展名判资源型 ⇒ 走下载分支）；
+          // downloadName＝带扩展名保存名。三者皆 best-effort（缺 ⇒ null，面板回退）。
+          fsPath: deps.objectsDir ? path.join(deps.objectsDir, colonIdOf(id).slice(7, 9), colonIdOf(id)) : null,
+          exportPath: ensureExportLink(deps.objectsDir, id, m.mime),
+          downloadName: exportLinkName(id, m.mime),
         });
       }
-      const page = out.slice(0, args.limit ?? 100);
-      const itemPage = items.slice(0, args.limit ?? 100);
-      return { tool: 'media_asset', action, ok: true, assetIds: page, total: out.length, items: itemPage };
+      // 2026-12-09 用户要求：按时间倒序（最新在前；无时间的排最后，不编数）＋ offset 分页。
+      // assetIds 与 items 同序切页（两数组按位置配对的原契约不变）；offset/limit/hasMore
+      // 是增量字段（m1_ui field-contract 钉死的 assetIds/total 语义不动）。
+      const timeOf = (it) => (Number.isFinite(it.createdAt) ? it.createdAt : (Number.isFinite(it.updatedAt) ? it.updatedAt : -1));
+      const order = items.map((it, i) => i).sort((a, b) => timeOf(items[b]) - timeOf(items[a]));
+      const sortedItems = order.map((i) => items[i]);
+      const sortedIds = order.map((i) => out[i]);
+      const limit = Number.isInteger(args.limit) && args.limit > 0 ? args.limit : 100;
+      const offset = Number.isInteger(args.offset) && args.offset > 0 ? args.offset : 0;
+      const page = sortedIds.slice(offset, offset + limit);
+      const itemPage = sortedItems.slice(offset, offset + limit);
+      return { tool: 'media_asset', action, ok: true, assetIds: page, total: sortedIds.length, items: itemPage, offset, limit, hasMore: offset + limit < sortedIds.length };
     }
     if (action === 'favorite') {
       const id = args.assetId;

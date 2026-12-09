@@ -50,6 +50,9 @@ import { createSubmissionGate } from './submission-gate.mjs';
 // 真值源＝media_config 域 entries 表（kind='gen-prefs' 行，configApi.list 天然忽略）；
 // 缺席 ⇒ 工具线明说跳过，偏好永远不拦生成。
 import { createPrefsStore } from './prefs.mjs';
+// 2026-12-09：提示词理解档案（首次提示词按目标模型的理解方式扩写的单一事实源）。
+// 纯数据＋解析（prompt-guides.mjs）；扩写者＝会话 agent，本模块只供档案与 token。
+import { guideFor, listGuides, promptStyleToken } from './prompt-guides.mjs';
 
 // 注入壳的成员检查在 `store.mjs:createStore()` 里做（那里同时补 core 自己的四张辅助域表）。
 
@@ -157,6 +160,9 @@ export function createMediaKernel(opts = {}) {
     submissionGate,
     // 2026-12-08 会话内轻量版：偏好库（工具线经 deps 消费；缺席明说跳过）。
     prefs,
+    // 2026-12-09：提示词理解档案面（config action 'promptGuides' 与系统提示词段共用；
+    // 纯函数转发，不复制档案——单一事实源在 src/core/prompt-guides.mjs）。
+    promptGuides: { guideFor, listGuides },
     setAdmission(a) { admissionRef = a ?? null; },
     newRunId: () => randomId('mr'),
     idemKeyFor: ({ spec, providerName, capability }) => computeIdemKey({
@@ -383,7 +389,9 @@ export function createMediaKernel(opts = {}) {
       const lines = [];
       for (const [name, h] of registry) {
         for (const c of safeCaps(h.provider)) {
-          lines.push(`- ${name} · ${c.kind}/${c.model}：modes=${(c.modes || []).join('|') || 'n/a'}，maxRefs=${c.maxRefs ?? 0}，maxVariants=${c.maxVariants ?? 1}，watch=${c.watch || 'none'}，cancel=${(c.cancelModes || []).join('|') || 'hard(默认)'}，vram=${c.vramProfile ? `${c.vramProfile.peakMiB}MiB/${c.vramProfile.wallMs ?? '?'}ms` : '未观测'}`);
+          // 2026-12-09：能力行尾挂提示词风格 token（首次提示词扩写按此分流；
+          // 完整 guidance 走 config{action:'promptGuides'}，token 纪律：全文不进常驻提示词）。
+          lines.push(`- ${name} · ${c.kind}/${c.model}：modes=${(c.modes || []).join('|') || 'n/a'}，maxRefs=${c.maxRefs ?? 0}，maxVariants=${c.maxVariants ?? 1}，watch=${c.watch || 'none'}，cancel=${(c.cancelModes || []).join('|') || 'hard(默认)'}，vram=${c.vramProfile ? `${c.vramProfile.peakMiB}MiB/${c.vramProfile.wallMs ?? '?'}ms` : '未观测'}，${promptStyleToken({ provider: name, model: c.model ?? null, kind: c.kind ?? null })}`);
         }
       }
       const [dev] = compute.snapshot();

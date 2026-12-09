@@ -1,0 +1,75 @@
+{
+  "id": "artifacts-mp4-provenance",
+  "declaredAt": "2026-12-09T05:55:34+08:00",
+  "purpose": "闸门「落盘规则」UNDECLARED_REGEN 的再生器申报证据：artifacts/ 下五枚成片 mp4 是 2026-12-08/09 会话活体 i2v 发布的产物；同配方重跑 ComfyUI :8188 可再生（recipeId/参考图/分辨率见逐条 note 与 media_runs 账本）。",
+  "method": "逐文件 sha256 实算 + media_runs 账本 artifacts sha 反查 + ~/ComfyUI/output 字节反查；反查不到的如实记 null，不编血缘。",
+  "files": [
+    {
+      "path": "artifacts/beauty-red-dress-i2v-orbit-512x1152.mp4",
+      "sha256": "b2636bbc41870e0a319dae1c7beed15359d796398dbd1b4cbb51d8520ffd6359",
+      "bytes": 2584503,
+      "mtime": "2026-12-08T19:46:20+08:00",
+      "source": {
+        "kind": "ledger-run",
+        "runId": "mr-960tq9",
+        "recipeId": "ltx25.distilled.nvfp4.i2v",
+        "state": "succeeded"
+      },
+      "note": "资产库发布副本（~/.dsh/media/exports/sha256-b2636bbc….mp4 同字节）；i2v 首帧条件化红裙图 512×1152 档。"
+    },
+    {
+      "path": "artifacts/beauty-with-shiba-i2v-512x512.mp4",
+      "sha256": "970108dfa4c18ff163468de0eb7434a168794fcd0971257fd943ca27d3ae935f",
+      "bytes": 754300,
+      "mtime": "2026-12-08T12:07:46+08:00",
+      "source": {
+        "kind": "comfyui-output-copy",
+        "comfyuiPath": "/home/jianzengliang/ComfyUI/output/dsh/beauty_shiba_i2v_00001_.mp4",
+        "runId": null,
+        "note": "账本无此 sha 反查（发布时未回挂 runId）⇒ 如实 null；字节源为 ComfyUI :8188 output/dsh 目录同名文件。"
+      },
+      "note": "会话直接拷贝的引擎成片，非资产库发布路径。"
+    },
+    {
+      "path": "artifacts/beauty-with-shiba-i2v-formal-512x512.mp4",
+      "sha256": "f38b0b31a74299954efbcc336dd45c8971342fa5f021eddd0659c56a82b5e310",
+      "bytes": 859383,
+      "mtime": "2026-12-08T17:46:51+08:00",
+      "source": {
+        "kind": "ledger-run",
+        "runId": "mr-6rp26e",
+        "recipeId": "ltx25.distilled.nvfp4.i2v",
+        "state": "succeeded"
+      },
+      "note": "资产库发布副本（~/.dsh/media/exports/sha256-f38b0b31….mp4 同字节）。"
+    },
+    {
+      "path": "artifacts/beauty-with-shiba-i2v-hd-1024x1024.mp4",
+      "sha256": "6188fd7a947b7b98ef4beadb073c1b5d04a1eb0f7d9f9bb460e847f21a9f034e",
+      "bytes": 1543197,
+      "mtime": "2026-12-08T18:54:59+08:00",
+      "source": {
+        "kind": "ledger-run",
+        "runId": "mr-srvdgs",
+        "recipeId": "ltx25.distilled.nvfp4.i2v",
+        "state": "succeeded"
+      },
+      "note": "资产库发布副本（~/.dsh/media/exports/sha256-6188fd7a….mp4 同字节）；1024×1024 档。"
+    },
+    {
+      "path": "artifacts/i2v_3950c786_5s.mp4",
+      "sha256": "3d626fbb85c386b3322522227e731c0c5e0bf127e11441851f27a84ad72cabb7",
+      "bytes": 909375,
+      "mtime": "2026-12-09T00:25:53+08:00",
+      "source": {
+        "kind": "comfyui-output-copy",
+        "comfyuiPath": "/home/jianzengliang/ComfyUI/output/dsh/beauty_shiba_i2v_00009_.mp4",
+        "runId": null,
+        "note": "账本无此 sha 反查 ⇒ null；字节源为 ComfyUI output/dsh 同名文件。文件名带 3950c786（参考图资产 sha 前缀）但字节源目录命名是 beauty_shiba ⇒ 命名与字节源不一致如实记录，不洗。"
+      },
+      "note": "5 秒 i2v 成片（参考图 sha256:3950c786… 即本会话上传图）；会话直接拷贝的引擎成片。"
+    }
+  ],
+  "regeneration": "同配方重跑：ltx25.distilled.nvfp4.i2v / minimax.h3.fl2va.i2v ＋ 同参考图资产 ＋ 同分辨率档位（ComfyUI :8188，/upload/image → /prompt → /history）；seed 不同则 sha256 变（视频编码非逐字节确定，同 test-fixtures/media-fixtures/manifest.json 口径）。",
+  "source": "measured（sha256 实算 + 账本/输出目录字节反查，2026-12-09）"
+}

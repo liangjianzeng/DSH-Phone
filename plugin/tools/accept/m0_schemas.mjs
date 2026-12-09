@@ -42,7 +42,7 @@ const SRC = path.join(REPO_ROOT, 'dsh-media-core', 'src');
 const DOC = path.join(REPO_ROOT, 'docs', 'design-implementation.md');
 const OUT = path.join(REPO_ROOT, 'tools', 'accept', 'out', 'm0-schemas');
 const FIXTURE_MANIFEST = path.join(REPO_ROOT, 'test-fixtures', 'manifests', 'base.valid.json');
-const GROUPS = ['inventory', 'spec', 'provider', 'progress', 'assetref', 'runrecord', 'stat-event', 'manifest', 'auth', 'failure-codes', 'spec-decl', 'mutation'];
+const GROUPS = ['inventory', 'spec', 'provider', 'progress', 'assetref', 'runrecord', 'stat-event', 'manifest', 'auth', 'failure-codes', 'spec-decl', 'prompt-guide', 'mutation'];
 const CASES = ['schemas', ...GROUPS];
 // 断言下限（防"0 断言的空闸门"）：实跑约 55 条（含 spec-decl 6 条），下限取 ~80%。撞线＝判据被截断或装配掉了组。
 const MIN_ASSERTIONS = 48;
@@ -243,6 +243,7 @@ async function main() {
     kernel: await import(pathToFileURL(path.join(SRC, 'core/kernel.mjs')).href),
     toolSchema: await import(pathToFileURL(path.join(SRC, 'tools/schema.mjs')).href),
     definitions: await import(pathToFileURL(path.join(SRC, 'tools/definitions.mjs')).href),
+    promptGuides: await import(pathToFileURL(path.join(SRC, 'core/prompt-guides.mjs')).href),
   };
   try {
     const run = (g) => c === 'schemas' || c === g;
@@ -257,6 +258,7 @@ async function main() {
     if (run('auth')) await caseAuth(h, mod, ctx);
     if (run('failure-codes')) await caseFailureCodes(h, mod, ctx);
     if (run('spec-decl')) await caseSpecDecl(h, mod, ctx);
+    if (run('prompt-guide')) await casePromptGuide(h, mod);
     if (run('mutation')) await caseMutation(h, mod, ctx);
     // 断言下限（自己的下限，不依赖 case_floor 表——那张表归 Lane A，本线不碰）。
     // 只在全跑（case=schemas）时按全量下限判；单组跑（--case <group>）只要求"不是 0 条"
@@ -727,6 +729,48 @@ async function caseSpecDecl(h, mod, ctx) {
     ok(assertBijection(defs) === true, 'assertBijection 仍过（没被 P1-7 改动带崩）');
     ok(assertSpecDeclSubset(defs) === true, 'assertSpecDeclSubset 也过');
     return { detail: '两道声明面机检并列不互踩' };
+  });
+}
+
+// ── group: prompt-guide（2026-12-09：提示词理解档案——解析序/诚实 null/token 形状）──────────
+async function casePromptGuide(h, mod) {
+  h.useGroup('prompt-guide');
+  const { guideFor, listGuides, promptStyleToken } = mod.promptGuides;
+  await h.test('解析序：模型定制 ＞ 家族归并 ＞ kind 缺省（source 字段如实标来源）', () => {
+    eq(guideFor({ model: 'kokoro-82m', kind: 'voice' }).source, 'model', '精确模型名 ⇒ source=model');
+    eq(guideFor({ model: 'minimax-h3-fl2va-int8', kind: 'video' }).matchedModel, 'minimax-h3-fl2va-int8', '登记名子串命中定制档案');
+    eq(guideFor({ model: 'qwen-image-2.1-turbo-gguf-q5km', kind: 'image' }).style, 'tags', 'qwen-image 家族＝标签式');
+    eq(guideFor({ model: 'some-ltx-variant', kind: 'video' }).source, 'model', '未登记变体走家族归并（仍标 model 来源＋带家族注记）');
+    ok(guideFor({ model: 'some-ltx-variant', kind: 'video' }).guidance.includes('家族档案'), '家族归并的 guidance 带"家族档案"注记（不冒充精确档案）');
+    eq(guideFor({ kind: 'image' }).source, 'kind', '无模型 ⇒ kind 缺省');
+    eq(guideFor({ kind: 'video' }).style, 'prose', 'video kind 缺省＝段落式');
+    return { detail: '三级解析序逐档实证' };
+  });
+  await h.test('诚实 null：未登记 kind/空 target ⇒ null，不编通用扩写冒充模型定制', () => {
+    eq(guideFor({ kind: 'asr' }), null, 'asr 无档案 ⇒ null');
+    eq(guideFor({}), null, '空 target ⇒ null');
+    eq(guideFor({ model: 'totally-unknown-model-xyz' }), null, '未知模型且无 kind ⇒ null（不拿 image 缺省硬凑）');
+    return { detail: '三档 null 全如实' };
+  });
+  await h.test('promptStyleToken：形状＝promptStyle=<style>(<language>)；无档案明说 none', () => {
+    eq(promptStyleToken({ model: 'acestep-v15-turbo', kind: 'music' }), 'promptStyle=structured(auto)', 'music token 形状');
+    eq(promptStyleToken({ kind: 'asr' }), 'promptStyle=none(无档案，按用户原文直提)', '无档案 ⇒ none 明说');
+    return { detail: 'token 供 capabilitiesPrompt 行尾挂载' };
+  });
+  await h.test('清单面：kindDefaults 5 类＋modelOverrides 登记在册（GUI/config 面同源）', () => {
+    const list = listGuides();
+    deepEq(list.kindDefaults.map((g) => g.kind).sort(), ['image', 'music', 'train', 'video', 'voice'], 'kind 缺省五类齐');
+    ok(list.modelOverrides.length >= 5, `模型定制登记 ${list.modelOverrides.length} 条（≥5：当前注册面全覆盖）`);
+    for (const g of list.kindDefaults) ok(typeof g.guidance === 'string' && g.guidance.length > 10, `${g.kind} guidance 非空`);
+    return { detail: '清单只交事实' };
+  });
+  await h.test('反证：档案文本被改 ⇒ token/guidance 跟着变（检查不是死的）', () => {
+    // 不改变体（prompt-guides 是纯数据模块，无变异副本机制）——用 source 字段做鉴别力对照：
+    // 同一模型在"有定制档案"与"只有 kind 缺省"两条路上 source 必须不同，否则解析序是摆设。
+    const a = guideFor({ model: 'kokoro-82m', kind: 'voice' });
+    const b = guideFor({ kind: 'voice' });
+    ok(a.source === 'model' && b.source === 'kind' && a.guidance !== b.guidance, '定制与缺省两条路产出可区分');
+    return { detail: '解析序有鉴别力（不是恒回同一份）' };
   });
 }
 

@@ -1527,6 +1527,49 @@ class _WebViewScreenState extends State<WebViewScreen>
     controller.evaluateJavascript(source: photoBridgeJs);
   }
 
+  /// 媒体面板入库桥（2026-12-09 用户要求：DSH-Phone 内一键选图，与下载劫持同纪律——
+  /// 页面侧只发请求与收结果，App 侧负责选图与字节回写）：
+  /// 页面 callHandler('onMediaPickRequest', {source, requestId}) ⇒ App 开系统选图器
+  /// （拍照/相册）⇒ 选完 base64 经 window.__dshMediaPick.deliver(requestId, …) 回写页面。
+  /// 页面侧 Promise 以 File 兑现 ⇒ 直接入资产库（不进输入框附件槽、无中间步骤）。
+  /// 旧页面版本没有 deliver 钩子 ⇒ 本 handler 回 null 即可；页面侧超时自落回旧桥等待路径。
+  void _setupMediaPickBridge(InAppWebViewController controller) {
+    controller.addJavaScriptHandler(
+      handlerName: 'onMediaPickRequest',
+      callback: (List<Object?> args) async {
+        if (args.isEmpty || !mounted) return null;
+        // origin 校验与成果桥同款：requestId/base64 直接回页面，非隧道页调用视为伪造。
+        if (!await _bridgeOriginOk(controller)) return null;
+        final raw = args.first;
+        if (raw is! Map) return null;
+        final source = raw['source'] == 'camera' ? ImageSource.camera : ImageSource.gallery;
+        final requestId = raw['requestId']?.toString() ?? '';
+        if (requestId.isEmpty) return null;
+        final picker = ImagePicker();
+        // 尺寸/质量限制与 composer 拍照路径同款：手机照片通常远小于 DSH 单图 20MB 上限。
+        final file = await picker.pickImage(
+          source: source,
+          maxWidth: 4096,
+          maxHeight: 4096,
+          imageQuality: 90,
+        );
+        if (file == null || !mounted) return null;
+        final name = file.name.isNotEmpty ? file.name : 'image.jpg';
+        final mime = _imageMimeForName(name);
+        if (mime == null) return null;
+        final bytes = await file.readAsBytes();
+        if (!mounted) return null;
+        final base64 = base64Encode(bytes);
+        // requestId/name/mime 可能含引号或中文 ⇒ jsonEncode 保证注入安全（composer 桥同款）。
+        await controller.evaluateJavascript(
+          source: 'window.__dshMediaPick && window.__dshMediaPick.deliver('
+              '${jsonEncode(requestId)}, ${jsonEncode(base64)}, ${jsonEncode(name)}, ${jsonEncode(mime)})',
+        );
+        return true;
+      },
+    );
+  }
+
   /// 页面导航后重新注入图片直传桥（每次导航 DOM 重建）。
   void _injectPhotoBridge() {
     final c = _controller;
@@ -3015,6 +3058,7 @@ class _WebViewScreenState extends State<WebViewScreen>
                 _controller = controller;
                 _setupArtifactBridge(controller);
                 _setupPhotoBridge(controller);
+                _setupMediaPickBridge(controller);
                 _setupComposerBridge(controller);
                 _setupTaskBridge(controller);
                 _setupTerminalBridge(controller);

@@ -76,7 +76,16 @@ export function createGcGate({ store, home, clock, log = () => {}, appendStat, a
       const steps = [
         { name: 'index', fn: async () => { counters.deleteCalls++; await manifestsT.delete(assetId); await removeFromSession(m.lineage?.sessionId, assetId); } },
         { name: 'bytes', fn: async () => { fs.rmSync(objectPath(assetId), { force: true }); } },
-        { name: 'derivatives', fn: async () => { for (const p2 of derivPaths(m)) fs.rmSync(p2, { force: true }); } },
+        { name: 'derivatives', fn: async () => { for (const p2 of derivPaths(m)) fs.rmSync(p2, { force: true });
+            // 2026-12-09 APK 劫持下载接线：清 assets 导出链接（objects 同级 exports/ 下
+            // 带扩展名的符号链接，见 tools/index.mjs ensureExportLink）。按 sanitized id
+            // 前缀匹配（sha256-<64hex> 全十六进制等长 ⇒ 前缀唯一，不会误伤别的资产）。
+            // best-effort：清失败不挡删除（悬空链无害，list 侧对不存在的对象不重建）。
+            try {
+              const expDir = path.join(path.dirname(path.dirname(objectPath(assetId))), 'exports');
+              const prefix = `${assetId.replace(/^sha256:/, 'sha256-')}.`;
+              for (const f of fs.readdirSync(expDir)) if (f.startsWith(prefix)) fs.rmSync(path.join(expDir, f), { force: true });
+            } catch { /* exports 不存在/不可读 ⇒ 无事可清 */ } } },
         { name: 'purge_event', fn: async () => { await appendStat({ kind: 'purge', rule: purge ? 'manual' : revoked ? 'revoked' : 'ttl', runId: m.runId ?? null, sessionId: m.lineage?.sessionId ?? null, actor }); } },
       ];
       for (const s of steps) {

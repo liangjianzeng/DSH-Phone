@@ -224,9 +224,17 @@ function comparePromptBaseline(liveText, baseline) {
 // ── 变异副本（只动临时目录，真实源码零触碰）────────────────────────────────
 function mutateCopySrc(mutations) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'promptcaps-mut-'));
-  fs.cpSync(SRC_ROOT, tmp, { recursive: true });
+  // 2026-12-09 修：副本必须复刻真树的**相对层级**——providers/video-gen/recipe.mjs 用
+  // import.meta.url 解 `../../../../docs/attest/…`（真树里上溯 4 级＝插件根，docs/attest
+  // 在那里）。只拷 src/ 会少一层 ⇒ 上溯 4 级落到 `/` ⇒ ENOENT '/docs/attest/…'（活体实证）。
+  // 修法：嵌套 tmp/dsh-media-core/src ＋ docs/attest 拷到 tmp/docs/attest，
+  // 副本内任意位置的相对解析与真树一致；返回值仍是 src 根（三个调用点只当 srcRoot 用）。
+  const srcRoot = path.join(tmp, 'dsh-media-core', 'src');
+  fs.mkdirSync(srcRoot, { recursive: true });
+  fs.cpSync(SRC_ROOT, srcRoot, { recursive: true });
+  fs.cpSync(path.join(REPO_ROOT, 'docs', 'attest'), path.join(tmp, 'docs', 'attest'), { recursive: true });
   for (const m of mutations) {
-    const abs = path.join(tmp, m.rel);
+    const abs = path.join(srcRoot, m.rel);
     const src = fs.readFileSync(abs, 'utf8');
     const count = src.split(m.from).length - 1;
     if (count !== 1) {
@@ -240,7 +248,8 @@ function mutateCopySrc(mutations) {
     }
     fs.writeFileSync(abs, out);
   }
-  return tmp;
+  // 返回 src 根（嵌套结构内）；调用方的 rmSync 清它。tmp/docs（attest 副本）随系统 tmpdir 清理。
+  return srcRoot;
 }
 function codepointDiff(a, b) {
   const A = [...a], B = [...b];
@@ -538,7 +547,7 @@ async function caseCaps(h) {
       return { detail: `扫描 ${live.length} provider 的能力声明面，0 命中 ${entry.matchAny.join('/')}` };
     });
 
-    await h.test('absent 字段对账：comfyui maxRefs=0（i2i 不支持）、watch≠ws（/ws 未实测）', async () => {
+    await h.test('absent 字段对账：comfyui maxRefs=1（i2i 单参考图，m5 attest 2026-12-08）、watch≠ws（/ws 未实测）', async () => {
       const fieldEntries = (manifest.absent || []).filter((a) => a.field);
       ok(fieldEntries.length >= 2, '字段型 absent 条目少于 2（i2i/ws 两条判据缺一不可）');
       const issues = reconcileCaps({ absent: fieldEntries }, live);
@@ -579,9 +588,11 @@ async function caseCaps(h) {
       }
     });
 
-    await h.test('真变异反证②：comfyui maxRefs 0→2 ⇒ i2i absent 越界必须被抓住', async () => {
+    await h.test('真变异反证②：comfyui maxRefs 1→2 ⇒ i2i absent 越界必须被抓住', async () => {
+      // 2026-12-09 修：变异目标跟随真实现——4f81dd6 起 comfyui i2i maxRefs 已是 1
+      //（attest m5/m6），旧目标 'maxRefs: 0,' 零命中 ⇒ BAD_SPEC_ASSEMBLY。
       const tmp = mutateCopySrc([
-        { rel: 'providers/comfyui/provider.mjs', from: 'maxRefs: 0,', to: 'maxRefs: 2,' },
+        { rel: 'providers/comfyui/provider.mjs', from: 'maxRefs: 1,', to: 'maxRefs: 2,' },
       ]);
       const home2 = makeHome('promptcaps-capmut2');
       try {
@@ -589,7 +600,7 @@ async function caseCaps(h) {
         const issues = reconcileCaps(manifest, liveRegistry(b.kernel));
         const hit = issues.find((i) => i.code === 'CAP_ABSENT_VIOLATED' && i.id === 'comfyui-i2i');
         ok(hit, `maxRefs 变 2（悄悄支持了未 attest 的 i2i）却没被报出：${JSON.stringify(issues)}`);
-        h.fact('capMutation2', { edit: 'maxRefs 0→2', hit: hit.id });
+        h.fact('capMutation2', { edit: 'maxRefs 1→2', hit: hit.id });
         return { detail: `CAP_ABSENT_VIOLATED/${hit.id}：${hit.detail}` };
       } finally {
         home2.cleanup();

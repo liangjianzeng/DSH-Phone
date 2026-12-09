@@ -2,26 +2,26 @@
   "case": "prompt-freeze",
   "criteria": "docs/design-implementation.md M0-10：连续 10 轮文本零变化；文本变化却未更新基线 → 判红（风险 11）",
   "rounds": 10,
-  "generatedAt": "2026-12-08T10:14:27.493Z",
+  "generatedAt": "2026-12-08T17:03:23.150Z",
   "generatedBy": "node tools/accept/m0_promptcaps.mjs --case prompt-freeze --update-baseline",
   "generator": {
-    "node": "v22.23.1",
+    "node": "v25.2.0",
     "platform": "linux"
   },
-  "promptSha256": "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
-  "promptBytes": 703,
-  "promptText": "## 媒体生成（dsh-media-core）\n- comfyui · image/qwen-image-2.1-turbo-gguf-q5km：modes=t2i，maxRefs=0，maxVariants=4，watch=poll，cancel=soft|hard，vram=7807MiB/59451ms\n- dsh-media-provider-music · music/acestep-v15-turbo：modes=n/a，maxRefs=0，maxVariants=1，watch=poll，cancel=hard(默认)，vram=未观测\n- dsh-media-provider-cloud:direct · image/fixture-image-1：modes=t2i，maxRefs=0，maxVariants=4，watch=none，cancel=hard(默认)，vram=未观测\n- 显存准入：unobserved（退化串行，不猜数）\n纪律：出网/第三方费用/删模型/起服务四类动作走确认票；不静默降级、不换后端、不静默丢参数；未观测的量报 null 不报 0。",
+  "promptSha256": "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216",
+  "promptBytes": 1542,
+  "promptText": "## 媒体生成（dsh-media-core）\n- comfyui · image/qwen-image-2.1-turbo-gguf-q5km：modes=t2i|i2i，maxRefs=1，maxVariants=4，watch=poll，cancel=soft|hard，vram=7807MiB/59451ms，promptStyle=tags(en)\n- dsh-media-provider-music · music/acestep-v15-turbo：modes=n/a，maxRefs=0，maxVariants=1，watch=poll，cancel=hard(默认)，vram=未观测，promptStyle=structured(auto)\n- dsh-media-provider-cloud:direct · image/fixture-image-1：modes=t2i，maxRefs=0，maxVariants=4，watch=none，cancel=hard(默认)，vram=未观测，promptStyle=tags(en)\n- 显存准入：unobserved（退化串行，不猜数）\n纪律：出网/第三方费用/删模型/起服务四类动作走确认票；不静默降级、不换后端、不静默丢参数；未观测的量报 null 不报 0。\n首次提示词扩写：用户首条提示词进 media_generate 前，按目标能力行的 promptStyle 扩写——tags＝英文逗号标签式（主体→风格→构图→光线→质量，negative 同步给）；prose＝自然语言段落式（主体＋场景＋镜头运动＋氛围，i2v 只写运动变化）；structured＝风格标签行＋氛围描述（人声语言走参数）；prose-plain＝口语纯文本（短句，标点控语气）；none＝无档案按用户原文直提。扩写只改表达形式不改意图：专名/品牌保留不硬译，语言按档案 language 位。原文＋所用档案记入 spec.composition.promptExpansion={original, guide, style}（审计位）；完整档案走 config{action:\"promptGuides\"}（只读）。",
   "roundHashes": [
-    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
-    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
-    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
-    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
-    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
-    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
-    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
-    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
-    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765",
-    "80efdf0800d6db1d1c8fcfacf68ea699019f367f5eadb22d2a474da8c5bd4765"
+    "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216",
+    "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216",
+    "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216",
+    "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216",
+    "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216",
+    "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216",
+    "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216",
+    "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216",
+    "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216",
+    "bf2be34f1a7ca075ea354e4acb6854f1acd89b95b8c05c0f8dde60d36f54a216"
   ],
   "section": {
     "name": "media-core",
@@ -36,20 +36,20 @@
   "provenance": {
     "files": {
       "dsh-media-core/src/index.mjs": {
-        "sha256": "53950de8bba1525e7abe4c2b480c95543ed620b473a5c24568b42a0ced2b4615",
-        "bytes": 81036
+        "sha256": "21aac94eabd916e2e5ec14a35a4f318071b10b9e494f065ff7769cdafc6b283a",
+        "bytes": 85890
       },
       "dsh-media-core/src/core/kernel.mjs": {
-        "sha256": "8d7ce216091ef07acf2766c4f760e55e30ac858be42242cd9a60b0e5d28a13a9",
-        "bytes": 38268
+        "sha256": "04af5544d1598464adbfda0117e4d68678f9925aca09adf29301afeaed01cc38",
+        "bytes": 40724
       },
       "dsh-media-core/src/core/admission.mjs": {
         "sha256": "ccc9c14f5f82b076c4a97b8df5350368affaee22cc05f53cd9e8e0f13386e054",
         "bytes": 16740
       },
       "dsh-media-core/src/providers/comfyui/provider.mjs": {
-        "sha256": "c61fb39b0f5d0ed15ae1886cf5f4e9ff343105bed18789d2585568bda33bf065",
-        "bytes": 71279
+        "sha256": "04828f2711f1e6a37618e5bc04f4d7ef6a863e7324ecc314427e3552500b124b",
+        "bytes": 71690
       },
       "dsh-media-core/src/providers/music/provider.mjs": {
         "sha256": "a896fa6c77bb585f45cac1562ec88429cd471ccba9c23aeb52cbece0c2470722",

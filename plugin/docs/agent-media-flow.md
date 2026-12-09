@@ -60,7 +60,7 @@ EOF
 | 项 | 正确写法 | 踩坑记录 |
 |---|---|---|
 | `provider` | 可写 `video-gen`（注册表键）或 `video`（内部名）。2026-12-09 修复前**只能**写 `video`，写 `video-gen` 必吃「后端偷换」BAD_SPEC | guard.mjs 对账只认一个名字 |
-| i2v 配方 | 必须显式 `recipeId=ltx25.distilled.nvfp4.i2v`；带 ref 配 t2v 配方会被拒 | h3 也有 i2v（首帧条件化），但票面默认抓第一个能力 |
+| i2v 配方 | 带 ref 且省略 recipeId ⇒ 工具线按引擎自动选 i2v 配方（h3=`minimax.h3.fl2va.i2v` / ltx=`ltx25.distilled.nvfp4.i2v`，2026-12-09 修）；显式 recipeId/engine 优先；带 ref 配 t2v 配方仍拒（提示动态枚举两条 i2v 候选） | 旧路径 `videoRecipeFor({engine})` 取 found[0]=t2v 截胡，h3 i2v 配方在位却永远解析不到 |
 | 权重身份 | 修复后自动按能力标签补位（media_models 唯一登记）；修复前必须显式 `providerParams.model="ltx-2.5-22b-distilled-nvfp4"`，否则血缘 null → 白烧 GPU 再拒落 | 连挂 5 次的根因 |
 | 时长 | LTX 帧网格 8k+1：`length=121` ≈ 5.04s；给 120 会被向下吸到 113（4.71s）。`composition.durationS=5` 同样落 113 | 要整 5s 就给 121 |
 | 分辨率 | width/height 不给 ⇒ 按参考图实测 dims 保比例派生（长边网格 32 向下吸附，720×1280 → 640×1152） | 显式给则尊重显式值 |
@@ -106,10 +106,19 @@ EOF
 | `src/tools/index.mjs` | ① model 未显式给时按能力声明标签从 media_models 唯一登记自动补位（defaultsApplied 明说）；② 对账调用传 providerInternalName |
 | `src/providers/video-gen/provider.mjs` | 权重身份无法确定时**提交前**响亮拒（给出可执行修复），不再静默 null 血缘白烧 GPU |
 | `src/core/persist.mjs` | 模型对账表四形态（数组/Map/对象/空）归一，修 `(table \|\| []).some is not a function` |
+| `src/tools/index.mjs`（prefs 第二批） | ③ 偏好 provider 读写两侧归一成注册表键（旧行 `provider:"video"` 也能补位）；④ 偏好 model 从死字段变可用（未显式给时注入 providerParams.model，defaultsApplied 明说）；⑤ remember 回写归一 |
+| `src/index.mjs` + `src/core/panel-route.mjs` | ⑥ 默认优先主动入口：configApi `prefsGet`/`prefsSet` + 面板分派 + 只读白名单（prefsGet 可匿名读，prefsSet 照旧 required） |
+| `src/providers/video-gen/provider.mjs`（resolveRecipe） | ⑦ h3 i2v 解析：带 refAssets 未显式给 recipeId ⇒ 按引擎确定选 i2v 配方（h3 不再被 found[0]=t2v 截胡后拿旧提示拒掉）；引擎无 i2v 配方⇒列候选响亮拒 |
+| `src/tools/index.mjs`（generateBody 解构） | ⑧ defaultsApplied 显式传入却漏解构 ⇒ 自动补位分支的"明说"（push+log）被裸 catch 静默吞；补进解构即修（2026-12-09 08:4x 回归 [7] 钉死） |
+| `src/tools/schema.mjs` | ⑨ COMPOSITION_KEYS 补 `promptExpansion` {original, guide, style}（扩写审计位与校验面脱节，带审计位的首条生成必吃 BAD_SPEC） |
 
-**回归判据**：`node dsh-media-core/test/regression-20261209.mjs` —— 12/12 通过（2026-12-09 00:4x 实跑）。
+**回归判据**：`node dsh-media-core/test/regression-20261209.mjs` —— 32/32 通过（2026-12-09 08:4x 实跑）。
 覆盖：对账双名放行/真偷换仍拒/kind 漂移仍拒/DRIFT 仍拒；loopback 判定 fail-closed；
-ltx 权重身份未定响亮拒、显式 modelSelection 通过且血缘带 sha、h3 旧路径不受影响。
+ltx 权重身份未定响亮拒、显式 modelSelection 通过且血缘带 sha、h3 旧路径不受影响；
+prefs 会话级优先/全局兜底/回写串桶隔离/null 合并语义/表缺席明说跳过；
+[5] h3 i2v 自动解析（ref 定模式、显式优先级不变、t2v 默认不受影响）；
+[6] promptExpansion 审计位归一（三字段保留、未知键/坏 style/非对象响亮拒）；
+[7] model 自动补位（唯一登记注入+日志明说；0 条/多条不补留给 compile 响亮拒）。
 工作区另有**其它会话的未提交改动**（client.js/kernel.mjs/definitions.mjs/prefs.mjs 等），
 重启会一并加载——重启前留意是否有进行中的工作。
 
@@ -133,3 +142,74 @@ ltx 权重身份未定响亮拒、显式 modelSelection 通过且血缘带 sha�
 }
 ```
   （provider 传 `video-gen` 或 `video` 皆可——修复后对账双认；model 不必显式给——自动补位。）
+
+## 7. 默认优先（prefs）：决定一次、记住一次、不再问
+
+**机制**（`src/core/prefs.mjs`，kernel.mjs:140 装配）：真值源＝`media_config` 域 entries 表的
+`gen-prefs` 行（GUI 登记列表天然隐藏），键形 `prefs:ses:<sessionId>:<kind>` / `prefs:global:<kind>`，
+**会话级优先、全局兜底**。只记显式选择的事实位（provider/model/参数块快照），prompt 正文永不存；
+块体有大小上限（4KiB/块、16KiB/行）；**偏好永远不拦生成**（异常吞掉＋warn，缺席明说跳过）。
+
+**2026-12-09 修掉的三个断点**（全在工作区，重启生效）：
+1. **回写不归一**：remember 存的是调用方原话（实测行 `provider:"video"` 内部名），resolve 用
+   `has()` 对注册表键匹配 ⇒ 存下的默认静默失效。现在读写两侧都双形态认、统一归一成注册表键。
+2. **model 是死字段**：存了没人消费。现在未显式给 model 时注入 `providerParams.model`；
+   与配方引擎不一致时由 compile 响亮拒（别引擎权重身份不进血缘），不静默混用。
+3. **没有主动入口**：此前只能「先显式跑一次再被动记住」，且被动记住的容易偏离意图——
+   实测全局行记的是 h3 t2v 跑，而实际常用流程是 ltx i2v。现在有 `config.prefsSet` 主动入口。
+
+**主动设置默认**（重启后生效；prefsSet 是写 ⇒ 要 §1 cookie；prefsGet 只读 ⇒ GET 可匿名）：
+
+```bash
+# 设默认（写，需 cookie）：把 video 的默认钉成 ltx i2v 流程
+curl -s -X POST http://127.0.0.1:3080/media/panel/config \
+  -H "Cookie: <§1 cookie>" -H 'Content-Type: application/json' \
+  -d '{"action":"prefsSet","kind":"video",
+       "provider":"video-gen","model":"ltx-2.5-22b-distilled-nvfp4",
+       "providerParams":{"recipeId":"ltx25.distilled.nvfp4.i2v","length":121}}'
+
+# 读当前默认（匿名 GET）
+curl -s "http://127.0.0.1:3080/media/panel/config?method=config&action=prefsGet&kind=video"
+```
+
+设好后，同类生成的最小 spec 只要三样（其余 prefs 补齐，返回 `defaultsApplied` 明说来源）：
+
+```json
+{ "kind": "video", "prompt": "<每次都变>",
+  "refAssets": [{ "assetId": "sha256:<图像资产>", "role": "img2img" }],
+  "clientRequestId": "<幂等键>" }
+```
+
+**边界与已知缺口**：
+- `null` 字段不覆盖旧值（合并语义）；改默认要显式传新值。
+- 会话级键依赖宿主把 sessionId 传进工具链——目前全部 run 都是 `ses_unowned`（§3 遗留观察），
+  实际都落全局桶＝事实上的「全局默认」（恰好符合默认优先诉求，但会话隔离失效）。
+- 旧行 `prefs:global:video`（provider:"video"、h3 引擎）修复后可被补位，但建议重启后用上面
+  prefsSet 覆写一次归一。
+- 面板 UI 还没有 prefs 设置界面（client.js 无对应项）；当前入口＝config action / curl。
+
+## 8. h3 i2v 闭环记录（2026-12-09 08:30 活体实跑，问题已解）
+
+**问题**（2026-12-08/09 一晚）：h3 i2v 配方在位（attest m6）却永远解析不到——带 refAssets
+未显式给 recipeId 时 `resolveRecipe` 走 `videoRecipeFor({engine})` 取 found[0]=t2v，再被 i2v
+检查拿旧文案（只指 ltx i2v）拒掉；用户 05:49 的「5 秒视频 h3 生成」只能靠显式 recipeId 救。
+前一会话（05:50「解决h3的i2v问题」）修了代码但死在交付前（05:56 重启窗口 domain closed）。
+
+**本会话闭环**（全部实测，不靠缓存冒充）：
+
+| 项 | 结果 |
+|---|---|
+| 代码修复 | resolveRecipe 按引擎确定选 i2v（provider.mjs）；回归 [5] 钉死 |
+| 运行时加载 | dsh-web 05:56:54 重启 > 修复 mtime 05:52:03；面板 capabilities 面 recipeModes 在位 |
+| 活体提交 | run `mr-lvet3b` 08:30:45：带 ref、**未给 recipeId** ⇒ 自动解析 `minimax.h3.fl2va.i2v` |
+| 终态 | 08:34:22 succeeded；`approvedBy=local-exempt`（本地免票生效）；`defaultsApplied=[provider, render, providerParams.model(prefs)]` |
+| 产物 | `sha256:7aaa2068…` 576×768 @24fps **5.167s**（124 帧档，≥ 用户要的 5s；h3 帧网格 n%17==5） |
+| 血缘 | modelSha=e889202c…（h3 登记权重）、parentAssets=用户参考图 d139f72f…，truth 无降级 |
+| 画面抽帧 | 首帧=参考图条件化；中段手已抬至肩带位（扯肩带动作进行中）；机位相对首帧变化（环绕/推近生效）；主体跨帧一致 |
+| 交付 | `artifacts/h3-i2v-orbit-strap-5s-576x768.mp4`（2.57MB） |
+
+**附带修掉的两个静默断点**（同轮）：⑧ generateBody 漏解构 defaultsApplied（自动补位的
+"明说"被裸 catch 吞）；⑨ schema 缺 promptExpansion 审计位。回归 [6][7] 钉死，32/32。
+
+**纪律提醒**：h3 在 3:4 竖幅参考图下 adapt_canvas 短边 768 封顶 ⇒ 实际出片 576×768
+（请求 864×1152 被降档，只降不升）；要更高分辨率需换更方/更横的参考图或走 ltx（1024 档）。

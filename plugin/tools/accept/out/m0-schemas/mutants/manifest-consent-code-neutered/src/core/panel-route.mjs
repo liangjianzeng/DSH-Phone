@@ -31,6 +31,7 @@ export const PANEL_READ_ONLY = Object.freeze(new Set([
   'asset.list',
   'service.list', 'service.models', 'service.status',
   'config.list', 'config.capabilities', 'config.fleet', 'config.quota',
+  'config.prefsGet', // 2026-12-09：偏好读是只读闭集成员；prefsSet 是写，照旧 required
 ]));
 
 /** 只读判定（auth 与分派共用的唯一口径之一）。 */

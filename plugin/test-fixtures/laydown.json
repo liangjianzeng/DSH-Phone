@@ -16,6 +16,14 @@
       "evidence": "docs/attest/gen-geekpro-2026-12-03.json",
       "declaredBy": "lane-accept",
       "note": "三张 PNG 是内容寻址的产物；文件名带内容 hash 前缀。重跑配方见证据 runs[]。"
+    },
+    {
+      "pattern": "artifacts/*.mp4",
+      "how": "同配方重跑 ComfyUI :8188 i2v（ltx25.distilled.nvfp4.i2v / minimax.h3.fl2va.i2v）＋同参考图资产＋同分辨率档（/upload/image → /prompt → /history）；逐文件 sha256/字节源/run 反查见证据文件",
+      "script": null,
+      "evidence": "docs/attest/artifacts-mp4-provenance-2026-12-09.json",
+      "declaredBy": "lead（2026-12-09 h3 i2v 修复会话：补申报历史会话发布的五枚成片；闸门 UNDECLARED_REGEN 归因）",
+      "note": "五枚 mp4 是 2026-12-08/09 会话活体 i2v 发布/拷贝的产物；三枚可经 media_runs 账本反查 runId，两枚账本无 sha 反查（证据里如实记 null）。视频编码跨次非逐字节确定 ⇒ 再生后 sha256 可能变，判据只验存在性/可解码不钉 sha。"
     }
   ],
   "selfClean": [
