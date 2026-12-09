@@ -8,7 +8,10 @@
 
 | 插件 | 版本 | 作用 | 主机上的部署位置 | 启用方式 |
 | --- | --- | --- | --- | --- |
-| `dsh-device-manager` | 0.1.5 | 安卓测试机（adb）发现 / 状态面板 / 调试消息注入；DSH Web 顶栏手机图标 + DSH-Phone 原生面板共用 | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-device-manager` | `profiles/web/cordis.patch.yml` 追加 `install/device-manager.cordis-insert.yml` |
+| `dsh-media-core` | 0.0.0（private） | 多模态生成 Host 内核＋媒体面板：图/视频/音乐/配音的 GenerationSpec 校验、run 状态机、租约配额、显存准入、落库/发布闸门与两本账；video 双引擎（ComfyUI 本机 h3 / ltx-2.5）含 i2v；面板资产库（分页/删除/放大/下载桥） | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-media-core`（本机为 pnpm link 直指本目录） | web profile 注册（plugin_manager / `cordis.patch.yml`） |
+| `dsh-usage-stats` | 0.1.0 | 流量统计：聚合 `~/.dsh/sessions` 会话日志 token usage，年/月/日 × 模型 × 项目堆叠图＋汇总卡片＋会话排行，只读 | 同上（`@local/dsh-usage-stats`） | 同上 |
+| `dsh-device-manager` | 0.1.6 | 安卓测试机（adb）发现 / 状态面板 / 调试消息注入；设备清单进系统提示词（模型自己知道有哪几台）；DSH Web 顶栏手机图标 + DSH-Phone 原生面板共用 | 同上（`@local/dsh-device-manager`） | `profiles/web/cordis.patch.yml` 追加 `install/device-manager.cordis-insert.yml` |
+| `dsh-skill-media-studio` | 0.0.0（private） | 媒体 Studio 四份剧本 skill bundle（eval / music / style-packs / storyboard），剧本正文不进常驻提示词、按需加载 | 同上（`@local/dsh-skill-media-studio`） | web profile 注册 |
 | `web-search-localxng` | 0.1.0 | 免 key 直连多引擎中文搜索（bing_cn / baidu / sogou / so360 / quark / chinaso），带熔断与窗口预算 | `<DSH_HOME>/profiles/node_modules/web-search-localxng` | GeekPro 用 `cordis.patch.yml` 的 insert 块；DGX 用 `profiles/web/package.json` 的 `dsh.profile.bundles` 列名 |
 | `web-search-searxng` | 0.1.0 | 走自建 SearXNG 实例的搜索 provider（实例地址写死在 `lib/index.js`，换机器要改） | `<DSH_HOME>/profiles/node_modules/web-search-searxng` | 同上（DGX 走 `bundles`；GeekPro 那台 searxng 行指向官方包 `@deepseek-ai/dsh-web-search-searxng`） |
 
@@ -17,13 +20,60 @@
 `bundles` 列到时把行插进服务树；profile 级 `cordis.patch.yml` 的 `- insert:` 块则可以在
 插入的同时覆盖 config（预算、超时等）。
 
-其它相关文件：
+## 近期优化摘要（2026-12-08/09，commit `70dc02f` 等）
+
+### dsh-media-core（多模态生成）
+
+- **h3 i2v 闭环**：带 `refAssets` 未显式给 `recipeId` 时 `resolveRecipe` 按引擎确定选 i2v
+  配方（h3=`minimax.h3.fl2va.i2v` 首帧条件化 / ltx=`ltx25.distilled.nvfp4.i2v`）；旧路径
+  `found[0]`=t2v 截胡＋旧提示误导已修。活体判据与抽帧记录见 `docs/agent-media-flow.md` §8
+  （run `mr-lvet3b`，5.167s，血缘带权重 sha 与参考图 parentAsset）。
+- **本地全部免票**（用户裁决 2026-12-09）：`config.exemptLocal=true` 且对端是 loopback
+  ⇒ 确认票自批 `decisionBy='local-exempt'`（票照出照消费、日志留痕）；端点解析不到
+  fail-closed 照走人工审批。
+- **默认优先（prefs）**：会话级优先、全局兜底；读写两侧归一注册表键；model 从死字段变
+  可用（未显式给时注入 `providerParams.model`）；主动入口 `config{prefsGet|prefsSet}`
+  （prefsGet 只读闭集可匿名，prefsSet 照旧要 cookie）。
+- **模型自动补位**：未显式给 model ⇒ 按能力矩阵自报权重标签对 `media_models` 唯一登记注入；
+  0 条/多条不补，留给 compile 响亮拒。`defaultsApplied` 明说补位来源（含修掉的
+  generateBody 漏解构静默吞明说问题）。
+- **提示词扩写审计**：`src/core/prompt-guides.mjs` 模型定制档案（h3=prose/en、ltx=prose
+  i2v 只写运动、qwen-image=tags…）＋ `config{promptGuides}` 只读查询 ＋ 能力行挂
+  promptStyle token ＋ `spec.composition.promptExpansion={original,guide,style}` 审计位。
+- **媒体面板**：资产 10 条/页倒序分页、两步确认删除、图片点击放大；参考图可选源＝
+  上传/拍照/系统选图桥；APK 下载劫持接线（带扩展名导出链接＋`fsPath`/`downloadName`，
+  对象 id 冒号/横杠形归一）；`media_root` 钉死 `~/.dsh/media`（对象字节不再劈两处）。
+- **账本与闸门**：`media_runs`/`media_assets` 两本账；persist 四形态归一、publish 可见性
+  门、gc 四步回收（软删→引用计数→TTL→物理删）。
+
+### dsh-usage-stats（流量统计）
+
+只读聚合 `~/.dsh/sessions` 的 token usage：年/月/日 × 模型 × 项目堆叠图、汇总卡片
+（请求数/输入/输出/缓存读/命中率）、会话排行 Top30、下钻；单文件 mtime+size 增量缓存；
+`GET /usage-stats/report`（匿名只读，`?force=1` 重扫）。口径细节见其 README。
+
+### dsh-device-manager（设备管理，0.1.6）
+
+设备清单（序列号/adb 目标/通道/可用性）进系统提示词段＋`adb_devices` 工具九动作
+（list/scan/status/inspect/compose/inject/name/prompt/doctor/history），模型不再凭记忆猜
+设备；0.1.5 修 Web 面板实底与 POST 收口（`handler:` 注册）。
+
+### DSH-Phone（APK 侧配套优化，仓库上级目录 `lib/`）
+
+- **系统选图桥**：页面 `callHandler('onMediaPickRequest')` ⇒ App 开系统拍照/相册 ⇒
+  选完 base64 经 `window.__dshMediaPick.deliver(requestId,…)` 回写页面入资产库（图不过模型输出）。
+- **下载劫持**：artifact 桥认带 `data-file-path`/`title` 的完整路径 chip，按扩展名判资源型
+  ⇒ SFTP/DownloadManager 真下载（对象库文件名无扩展名，靠导出链接补后缀）。
+- 近期发版 v0.2.8/0.2.9：冷启动 401 鉴权自愈（cookie 名反查＋认正文）、顶栏资源监控仪表盘。
+
+## 其它相关文件
 
 - `install/device-manager.cordis-insert.yml` —— 设备管理插件的完整注册块（含全部 config）。改配置改这份并同步到主机，别只改主机那份。
 - `install/search-providers.cordis-insert.yml` —— 搜索 provider 的注册块与默认引擎选择。
 - `tools/pack.mjs` —— 打安装包。
 - `dist/` —— 打出来的 `<name>-<version>.tar.gz` + `SHA256SUMS.txt`，跟 `apk/` 一样入库保存。
 - `../docs/dsh-device-manager-plugin-plan.md`、`dsh-device-manager-selftest-report.md` —— 设备管理插件的设计与自测记录。
+- `docs/agent-media-flow.md` —— 多模态生成的标准流程、失败分类学与 h3 i2v 闭环记录（§8）。
 
 > **不要把主机上整份 `cordis.patch.yml` 拷进仓库**：里面 `- id: web-search-deepseek`
 > 那行是明文 DeepSeek apiKey。要保存配置只摘需要的块，密钥走 DSH 凭证库
@@ -64,7 +114,7 @@
 
 ```powershell
 # 在 GeekPro 上执行（$DSH = 'C:\Users\jianz\.dsh'）
-tar -xzf C:\Users\jianz\tmp\dsh-device-manager-0.1.5.tar.gz `
+tar -xzf C:\Users\jianz\tmp\dsh-device-manager-0.1.6.tar.gz `
     -C $DSH\profiles\web\node_modules\@local
 # 注册块：确认 profiles\web\cordis.patch.yml 里有 install\device-manager.cordis-insert.yml 那段
 ```
@@ -73,7 +123,7 @@ tar -xzf C:\Users\jianz\tmp\dsh-device-manager-0.1.5.tar.gz `
 
 ```bash
 mkdir -p ~/.dsh/profiles/web/node_modules/@local
-tar -xzf /tmp/dsh-device-manager-0.1.5.tar.gz -C ~/.dsh/profiles/web/node_modules/@local
+tar -xzf /tmp/dsh-device-manager-0.1.6.tar.gz -C ~/.dsh/profiles/web/node_modules/@local
 grep -q dsh-device-manager ~/.dsh/profiles/web/cordis.patch.yml || {
   cp ~/.dsh/profiles/web/cordis.patch.yml ~/.dsh/profiles/web/cordis.patch.yml.bak-$(date +%Y%m%d-%H%M%S)-pre_dm
   printf '\n' >> ~/.dsh/profiles/web/cordis.patch.yml
@@ -107,4 +157,12 @@ ssh -i "<nvsync.key>" jianzengliang@100.81.83.59 \
   HTTP 通道也带这层壳，客户端不剥就永远读不到数据。
 - **设备重复显示**：某轮拿不到 `ro.serialno` 时会按 `tmp:<host:port>` 建身份，同一端点
   上一轮可能已挂在真实设备下——`lib/registry.js` 的 `ownerOfEndpoint()` 负责并回去。
-- **改完不生效**：见上面第 5 步，插件激活时机问题，不是代码问题。
+- **改完不生效**：见上面第 5 步，插件激活时机问题，不是代码问题。媒体面板的 `client.js`
+  是浏览器侧产物，服务端改动要插件重载/重启，客户端改动要刷新页面——两者缺一不可。
+- **媒体面板 401**：`/media/panel/*` 的 GET 只读闭集（list/get/config.prefsGet 等）匿名；
+  **POST 一律要会话 cookie**（自签 cookie 与浏览器登录态等价，同一 secret HMAC，见
+  `docs/agent-media-flow.md` §1）。收 401 先怀疑没带 cookie，别急着怀疑路由。
+- **h3 竖幅分辨率封顶**：3:4 竖幅参考图下 adapt_canvas 短边 768 封顶 ⇒ 出片 576×768
+  （请求 864×1152 只降不升）；要更高分辨率换更方/更横的参考图或走 ltx 1024 档。
+- **git 仓库根在工作区上一级**（`DSH-Phone/.git`）：agent 会话在 `plugin/` 工作区里
+  `git commit/push` 会撞 `index.lock` 权限不够——要更宽沙箱权限或到仓库根执行。
