@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-media-core",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "DSH 多模态 Studio 的 Host 内核：GenerationSpec 校验、run 状态机、租约与配额护栏、显存准入、落库/发布闸门与两本账的写入面。",

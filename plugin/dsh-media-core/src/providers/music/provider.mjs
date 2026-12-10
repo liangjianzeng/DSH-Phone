@@ -228,7 +228,7 @@ export function createMusicProvider(opts = {}) {
     async probe(ctx) {
       trace.probes++;
       const r = await guard(ctx, { url: '/health', method: 'GET', timeoutMs: Number(opts.probeTimeoutMs ?? 4000) });
-      if (r.status !== 200) return { ok: false, code: 'DEPENDENCY_MISSING', reason: `health_${r.status}`, nextAction: '确认 ACE-Step 原生服务在跑（音乐只走这一条通道，不回落云 API、不回落 GeekPro 壳）' };
+      if (r.status !== 200) return { ok: false, code: 'DEPENDENCY_MISSING', reason: `health_${r.status}`, nextAction: '确认 ACE-Step 原生服务在跑（音乐只走这一条通道，不回落云 API、不回落其它壳）' };
       const j = r.json || {};
       return {
         ok: true,

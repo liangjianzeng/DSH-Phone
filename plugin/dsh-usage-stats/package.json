@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-usage-stats",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "历史 API 消耗统计图表页：聚合 $DSH_HOME/sessions（默认 ~/.dsh/sessions）持久会话日志的 token usage，按 年/月/日 × 模型 × 项目 呈现堆叠图、汇总卡片与会话下钻。",

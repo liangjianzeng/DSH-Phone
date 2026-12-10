@@ -8,8 +8,8 @@
 
 | 插件 | 版本 | 作用 | 主机上的部署位置 | 启用方式 |
 | --- | --- | --- | --- | --- |
-| `dsh-media-core` | 0.2.0（private） | 多模态生成 Host 内核＋媒体面板：图/视频/音乐/配音的 GenerationSpec 校验、run 状态机、租约配额、显存准入、落库/发布闸门与两本账；video 双引擎（ComfyUI 本机 h3 / ltx-2.5）含 i2v／r2v（h3 主体参考 1..9 张）；面板资产库（分页/删除/放大/下载桥） | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-media-core`（本机为 pnpm link 直指本目录） | web profile 注册（plugin_manager / `cordis.patch.yml`） |
-| `dsh-usage-stats` | 0.1.1 | 流量统计：聚合 `$DSH_HOME/sessions`（未设才退 `~/.dsh/sessions`）会话日志 token usage，年/月/日 × 模型 × 项目堆叠图＋汇总卡片＋会话排行，只读 | 同上（`@local/dsh-usage-stats`） | 同上 |
+| `dsh-media-core` | 0.2.1（private） | 多模态生成 Host 内核＋媒体面板：图/视频/音乐/配音的 GenerationSpec 校验、run 状态机、租约配额、显存准入、落库/发布闸门与两本账；video 双引擎（ComfyUI 本机 h3 / ltx-2.5）含 i2v／r2v（h3 主体参考 1..9 张）；面板资产库（分页/删除/放大/下载桥） | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-media-core`（本机为 pnpm link 直指本目录） | web profile 注册（plugin_manager / `cordis.patch.yml`） |
+| `dsh-usage-stats` | 0.1.2 | 流量统计：聚合 `$DSH_HOME/sessions`（未设才退 `~/.dsh/sessions`）会话日志 token usage，年/月/日 × 模型 × 项目堆叠图＋汇总卡片＋会话排行，只读 | 同上（`@local/dsh-usage-stats`） | 同上 |
 | `dsh-device-manager` | 0.1.6 | 安卓测试机（adb）发现 / 状态面板 / 调试消息注入；设备清单进系统提示词（模型自己知道有哪几台）；DSH Web 顶栏手机图标 + DSH-Phone 原生面板共用 | 同上（`@local/dsh-device-manager`） | `profiles/web/cordis.patch.yml` 追加 `install/device-manager.cordis-insert.yml` |
 | `dsh-skill-media-studio` | 0.0.0（private） | 媒体 Studio 四份剧本 skill bundle（eval / music / style-packs / storyboard），剧本正文不进常驻提示词、按需加载 | 同上（`@local/dsh-skill-media-studio`） | web profile 注册 |
 | `web-search-localxng` | 0.1.0 | 免 key 直连多引擎中文搜索（bing_cn / baidu / sogou / so360 / quark / chinaso），带熔断与窗口预算 | `<DSH_HOME>/profiles/node_modules/web-search-localxng` | GeekPro 用 `cordis.patch.yml` 的 insert 块；DGX 用 `profiles/web/package.json` 的 `dsh.profile.bundles` 列名 |
@@ -37,6 +37,10 @@
    ＝ `$DSH_HOME/sessions`（未设才退 `~/.dsh/sessions`）。`DSH_HOME` 由启动脚本声明
    （DGX systemd 环境、Windows `启动DSH.cmd`/`start-dsh-hidden.cmd` 都设了）。**禁止**在
    包内钉 `~/.dsh/...`——Windows 上 `~`＝`C:\Users\*`，会把数据写进 C 盘。
+
+4. **recipe 内嵌的主机事实是 attest 证据，不是连接配置**：`providers/*/recipe.mjs` 里的
+   host/base_url/权重路径是 Day-0 真机验证的历史记录（图 sha16 复现依赖原值，别"顺手清理"）；
+   运行时连接一律走 provider `opts.baseUrl`（部署配置），与证据无关。
 
 实例：Windows 便携机（`DSH_HOME=D:\DSH\data`）裸部署新 tarball ⇒ 媒体字节落
 `D:\DSH\data\media`、会话统计读 `D:\DSH\data\sessions`，不接任何后端；要接后端（该机若有

@@ -728,7 +728,9 @@ export async function apply(ctx, config = {}) {
       const exeDir = path.dirname(process.execPath); // <prefix>/bin
       candidates.push(path.join(path.dirname(exeDir), 'lib', 'node_modules', '@deepseek-ai', 'dsh') + path.sep);
     } catch { /* execPath 异常就跳过这一级 */ }
-    candidates.push('/home/jianzengliang/.npm-global/lib/node_modules/@deepseek-ai/dsh/'); // 旧部署兜底
+    // 旧部署兜底（2026-12-10 可移植整改：旧值写死 /home/jianzengliang 用户绝对路径，换机器
+    // 即死候选；改由 homedir 派生 npm-global 前缀，机器无关）。
+    candidates.push(path.join(os.homedir(), '.npm-global', 'lib', 'node_modules', '@deepseek-ai', 'dsh') + path.sep);
     // 解析形态实证（2026-12-07）：`req(spec, {paths})` 普通 require **不吃** paths 选项
     // （MODULE_NOT_FOUND）；只有 `req.resolve(spec, {paths})` 吃。故走 resolve-then-rerequire：
     // 先按候选目录解析出实体路径，再以该路径为锚 createRequire 加载。

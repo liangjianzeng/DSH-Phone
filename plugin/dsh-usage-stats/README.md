@@ -1,6 +1,6 @@
 # dsh-usage-stats（用量统计）
 
-DSH 左侧栏全局图表页：把 `~/.dsh/sessions` 下全部持久会话日志里的模型 token
+DSH 左侧栏全局图表页：把 `$DSH_HOME/sessions`（未设退 `~/.dsh/sessions`）下全部持久会话日志里的模型 token
 usage 聚合成历史消耗统计，按 **年 / 月 / 日** 粒度、按 **模型** 或 **项目** 分组
 堆叠展示。
 
@@ -17,7 +17,8 @@ usage 聚合成历史消耗统计，按 **年 / 月 / 日** 粒度、按 **模�
 
 ## 数据来源与口径
 
-- 读取 `~/.dsh/sessions/<工作区>/<会话>/session.v4.jsonl.zstd`（无 v4 时退回旧版
+- 读取 `$DSH_HOME/sessions/<工作区>/<会话>/session.v4.jsonl.zstd`（默认 `~/.dsh/sessions`；
+  无 v4 时退回旧版
   `session.jsonl.zstd`，二者不重复计入）。日志是"每批追加一个独立 zstd 帧"的容器，
   Host 侧按魔数结构扫描帧边界后逐帧解压（与 DSH 持久层同款做法）。
 - 每条 `assistant/message` 事件计一次请求：`usage.inputTokens / outputTokens /
@@ -29,7 +30,7 @@ usage 聚合成历史消耗统计，按 **年 / 月 / 日** 粒度、按 **模�
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `sessionsDir` | `null`（= `~/.dsh/sessions`） | 会话日志根目录 |
+| `sessionsDir` | `null`（= `$DSH_HOME/sessions`，未设退 `~/.dsh/sessions`） | 会话日志根目录 |
 | `cacheTtlMs` | `60000` | 聚合结果缓存过期毫秒数 |
 | `maxIncrementalBytes` | `67108864` | 超过该大小的日志文件不做增量缓存 |
 

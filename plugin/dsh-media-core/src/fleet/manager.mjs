@@ -362,7 +362,7 @@ export function createManagerClient({ endpoint, transport, log = () => {}, timeo
       allowGitUrlInstall: null, allowPipInstall: null, allowFlaggedNodepackInstall: null,
       updatePolicy: null, componentPolicy: null, modelDownloadByAgent: null, channelUrl: null,
       via: [], configIni: 'unavailable', securityLevelHeaderSent: false,
-      changeRequires: '停机改 E:\\ComfyUI\\user\\__manager\\config.ini 再重启（服务端只在启动时读一次）',
+      changeRequires: '停机改 <ComfyUI>/user/__manager/config.ini 再重启（服务端只在启动时读一次；<ComfyUI>＝该机安装目录）',
       warning: '`Security-Level` 请求头服务端不读（全仓 0 命中 + 差分实验状态码一致）⇒ 本客户端不下发，也不声称能收紧危险度',
     };
     if (typeof readConfigIni === 'function') {
