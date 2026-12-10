@@ -15,8 +15,10 @@ import { WebError } from "@deepseek-ai/dsh-web";
 /** Stable id this provider registers under. */
 const SEARXNG_PROVIDER_ID = "searxng";
 
-/** Default SearXNG endpoint (assumes the remote instance is reachable on the VPN). */
-const SEARXNG_DEFAULT_BASE_URL = "http://100.81.83.59:8080";
+/** Default SearXNG endpoint: a loopback local instance. 2026-12-10 multi-host retrofit: the old
+ * value hardcoded this network's Tailscale IP (100.81.83.59:8080), unreachable from other machines;
+ * hosts pointing at a remote instance set baseURL in their deployment-level patch config instead. */
+const SEARXNG_DEFAULT_BASE_URL = "http://127.0.0.1:8080";
 const SEARXNG_DEFAULT_SEARCH_PATH = "/search";
 /** Default upper bound on one search's wall-clock time (SearXNG waits on engines). */
 const SEARXNG_DEFAULT_TIMEOUT_MS = 30000;

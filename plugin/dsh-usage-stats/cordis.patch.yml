@@ -2,7 +2,8 @@
     - id: usage-stats
       name: '@local/dsh-usage-stats'
       config:
-        # 会话日志根目录；null = ~/.dsh/sessions
+        # 会话日志根目录；null = $DSH_HOME/sessions（DSH_HOME 未设才退 ~/.dsh/sessions；
+        # 2026-12-10 多机整改：旧值写死 ~/.dsh，DSH_HOME≠~/.dsh 的机器会读错目录）
         sessionsDir: null
         # 聚合结果缓存过期（毫秒）。过期后下一次请求触发重扫；
         # 单文件按 mtime+size 增量复用，重扫只解析有变化的日志。

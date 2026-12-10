@@ -1,9 +1,9 @@
 # web-search-searxng bundle patch: insert the SearXNG-backed search provider row.
+# 2026-12-10 多机可移植整改：基线不再写死实例地址。lib 默认值是**本机回环实例**
+# （http://127.0.0.1:8080，每台机器自己的 searxng）；要指向远程实例的主机（如 GeekPro 指向
+# DGX 的 100.81.83.59:8080，见 install/search-providers.cordis-insert.yml）在本机
+# profiles/web/cordis.patch.yml 配 baseURL——注意 loader 方言：config 整段替换不深合并，
+# 覆盖时须把 searchPath/timeoutMs 等字段一并重述。
 - insert:
     - id: web-search-searxng
       name: web-search-searxng
-      config:
-        # SearXNG 实例地址（2026-12-09 体检 P2-3）：包内默认值写死了本网络 Tailscale IP
-        # （100.81.83.59:8080，gx10-85f3/DGX 上的实例），IP 随网络漂 ⇒ 部署级配置接管。
-        # 换实例/换主机改这里；lib/index.js 里的默认值只剩"配置也没给"时的最后兜底。
-        baseURL: "http://100.81.83.59:8080"

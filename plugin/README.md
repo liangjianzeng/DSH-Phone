@@ -1,6 +1,6 @@
 # 自研 DSH 插件维护说明
 
-这个目录是**所有自研 DSH 插件的唯一源码存放处**。两台主机（GeekPro、DGX）上的
+这个目录是**所有自研 DSH 插件的唯一源码存放处**。各主机（GeekPro、DGX、Windows 便携机）
 `node_modules` 里那些只是部署副本——以前 `web-search-localxng` / `web-search-searxng`
 就只存在于主机安装目录，仓库里一份都没有，主机重装即丢。现在起以本目录为准。
 
@@ -8,17 +8,41 @@
 
 | 插件 | 版本 | 作用 | 主机上的部署位置 | 启用方式 |
 | --- | --- | --- | --- | --- |
-| `dsh-media-core` | 0.1.0（private） | 多模态生成 Host 内核＋媒体面板：图/视频/音乐/配音的 GenerationSpec 校验、run 状态机、租约配额、显存准入、落库/发布闸门与两本账；video 双引擎（ComfyUI 本机 h3 / ltx-2.5）含 i2v／r2v（h3 主体参考 1..9 张）；面板资产库（分页/删除/放大/下载桥） | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-media-core`（本机为 pnpm link 直指本目录） | web profile 注册（plugin_manager / `cordis.patch.yml`） |
-| `dsh-usage-stats` | 0.1.0 | 流量统计：聚合 `~/.dsh/sessions` 会话日志 token usage，年/月/日 × 模型 × 项目堆叠图＋汇总卡片＋会话排行，只读 | 同上（`@local/dsh-usage-stats`） | 同上 |
+| `dsh-media-core` | 0.2.0（private） | 多模态生成 Host 内核＋媒体面板：图/视频/音乐/配音的 GenerationSpec 校验、run 状态机、租约配额、显存准入、落库/发布闸门与两本账；video 双引擎（ComfyUI 本机 h3 / ltx-2.5）含 i2v／r2v（h3 主体参考 1..9 张）；面板资产库（分页/删除/放大/下载桥） | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-media-core`（本机为 pnpm link 直指本目录） | web profile 注册（plugin_manager / `cordis.patch.yml`） |
+| `dsh-usage-stats` | 0.1.1 | 流量统计：聚合 `$DSH_HOME/sessions`（未设才退 `~/.dsh/sessions`）会话日志 token usage，年/月/日 × 模型 × 项目堆叠图＋汇总卡片＋会话排行，只读 | 同上（`@local/dsh-usage-stats`） | 同上 |
 | `dsh-device-manager` | 0.1.6 | 安卓测试机（adb）发现 / 状态面板 / 调试消息注入；设备清单进系统提示词（模型自己知道有哪几台）；DSH Web 顶栏手机图标 + DSH-Phone 原生面板共用 | 同上（`@local/dsh-device-manager`） | `profiles/web/cordis.patch.yml` 追加 `install/device-manager.cordis-insert.yml` |
 | `dsh-skill-media-studio` | 0.0.0（private） | 媒体 Studio 四份剧本 skill bundle（eval / music / style-packs / storyboard），剧本正文不进常驻提示词、按需加载 | 同上（`@local/dsh-skill-media-studio`） | web profile 注册 |
 | `web-search-localxng` | 0.1.0 | 免 key 直连多引擎中文搜索（bing_cn / baidu / sogou / so360 / quark / chinaso），带熔断与窗口预算 | `<DSH_HOME>/profiles/node_modules/web-search-localxng` | GeekPro 用 `cordis.patch.yml` 的 insert 块；DGX 用 `profiles/web/package.json` 的 `dsh.profile.bundles` 列名 |
-| `web-search-searxng` | 0.1.0 | 走自建 SearXNG 实例的搜索 provider（实例地址写死在 `lib/index.js`，换机器要改） | `<DSH_HOME>/profiles/node_modules/web-search-searxng` | 同上（DGX 走 `bundles`；GeekPro 那台 searxng 行指向官方包 `@deepseek-ai/dsh-web-search-searxng`） |
+| `web-search-searxng` | 0.1.1 | 走自建 SearXNG 实例的搜索 provider（lib 默认**本机回环实例** `127.0.0.1:8080`；远程实例在本机 patch 配 `baseURL`） | `<DSH_HOME>/profiles/node_modules/web-search-searxng` | 同上（DGX 走 `bundles`；GeekPro 那台 searxng 行指向官方包 `@deepseek-ai/dsh-web-search-searxng`） |
 
 两类插件的部署层不一样：`@local/*` 装在 **web profile** 里，`web-search-*` 装在
 **profiles 共享层**。启用有两种等效机制——插件自带的 `cordis.patch.yml` 会在被
 `bundles` 列到时把行插进服务树；profile 级 `cordis.patch.yml` 的 `- insert:` 块则可以在
 插入的同时覆盖 config（预算、超时等）。
+
+## 多机部署（可移植性纪律，2026-12-10）
+
+插件包必须能直接部署到任何一台 DSH 机器，不靠到手改主机配置。三条纪律：
+
+1. **包内 `cordis.patch.yml` 是主机中立基线**：不写后端地址、权重 sha、media 根目录这类
+   主机事实。`dsh-media-core` 基线 `providers: []`／`models: []` ＝ 只挂工具面、不接后端
+   （`media_generate` 明确报「无可用 provider」，绝不静默换后端）；护栏／免票／webServer
+   等中立策略留在基线。
+2. **主机特定配置放该机 `profiles/web/cordis.patch.yml` 的 id 定向覆盖段**。⚠ loader 方言：
+   覆盖段的 `config` **整段替换、不深合并** ⇒ 必须重述该行需要的全部字段。DGX 实例：
+   `install/media-core.dgx.cordis-override.yml`（仓库为准，已追加进本机 profile；新机器
+   **不要照抄**——按该机真实后端/权重事实另写）。
+3. **路径一律跟 `DSH_HOME` 走**：media 根由 resolveHome 按 `$DSH_HOME` → `ctx.storage.rootDir`
+   → `~/.dsh/media` 解析（显式 `mediaRoot` 配置仍最优先）；usage-stats 会话目录
+   ＝ `$DSH_HOME/sessions`（未设才退 `~/.dsh/sessions`）。`DSH_HOME` 由启动脚本声明
+   （DGX systemd 环境、Windows `启动DSH.cmd`/`start-dsh-hidden.cmd` 都设了）。**禁止**在
+   包内钉 `~/.dsh/...`——Windows 上 `~`＝`C:\Users\*`，会把数据写进 C 盘。
+
+实例：Windows 便携机（`DSH_HOME=D:\DSH\data`）裸部署新 tarball ⇒ 媒体字节落
+`D:\DSH\data\media`、会话统计读 `D:\DSH\data\sessions`，不接任何后端；要接后端（该机若有
+ComfyUI／ACE-Step）按第 2 条写自己的覆盖段。searxng 基线默认本机回环实例
+`http://127.0.0.1:8080`；远程实例（如 GeekPro → DGX `100.81.83.59:8080`）在本机 patch 配
+`baseURL`（见 `install/search-providers.cordis-insert.yml`）。
 
 ## 近期优化摘要（2026-12-08/09，commit `70dc02f` 等）
 
@@ -49,13 +73,14 @@
   promptStyle token ＋ `spec.composition.promptExpansion={original,guide,style}` 审计位。
 - **媒体面板**：资产 10 条/页倒序分页、两步确认删除、图片点击放大；参考图可选源＝
   上传/拍照/系统选图桥；APK 下载劫持接线（带扩展名导出链接＋`fsPath`/`downloadName`，
-  对象 id 冒号/横杠形归一）；`media_root` 钉死 `~/.dsh/media`（对象字节不再劈两处）。
+  对象 id 冒号/横杠形归一）；`media_root` 钉死 `~/.dsh/media`（对象字节不再劈两处；
+  2026-12-10 起改为 `$DSH_HOME` 派生，见上文「多机部署」）。
 - **账本与闸门**：`media_runs`/`media_assets` 两本账；persist 四形态归一、publish 可见性
   门、gc 四步回收（软删→引用计数→TTL→物理删）。
 
 ### dsh-usage-stats（流量统计）
 
-只读聚合 `~/.dsh/sessions` 的 token usage：年/月/日 × 模型 × 项目堆叠图、汇总卡片
+只读聚合 `$DSH_HOME/sessions`（默认 `~/.dsh/sessions`）的 token usage：年/月/日 × 模型 × 项目堆叠图、汇总卡片
 （请求数/输入/输出/缓存读/命中率）、会话排行 Top30、下钻；单文件 mtime+size 增量缓存；
 `GET /usage-stats/report`（匿名只读，`?force=1` 重扫）。口径细节见其 README。
 
@@ -77,6 +102,7 @@
 
 - `install/device-manager.cordis-insert.yml` —— 设备管理插件的完整注册块（含全部 config）。改配置改这份并同步到主机，别只改主机那份。
 - `install/search-providers.cordis-insert.yml` —— 搜索 provider 的注册块与默认引擎选择。
+- `install/media-core.dgx.cordis-override.yml` —— media-core 的 **DGX 机级覆盖段**（后端/模型登记/护栏全量）。只是 DGX 实例模板，新机器别照抄。
 - `tools/pack.mjs` —— 打安装包。
 - `dist/` —— 打出来的 `<name>-<version>.tar.gz` + `SHA256SUMS.txt`，跟 `apk/` 一样入库保存。
 - `../docs/dsh-device-manager-plugin-plan.md`、`dsh-device-manager-selftest-report.md` —— 设备管理插件的设计与自测记录。
@@ -125,8 +151,9 @@ build-tracking §4、`agent-media-flow.md` §7 与本 README（出处存 git 历
 | --- | --- | --- | --- | --- | --- |
 | Liang-GeekPro | Windows | Tailscale `100.100.140.75` | SSH 密码 | `dsh web --no-open`，`DSH_HOME=C:/Users/jianz/.dsh`，只监听 `127.0.0.1:3080` | `C:\Users\jianz\AppData\Local\Android\Sdk\platform-tools\adb.exe` |
 | gx10-85f3 (DGX) | Linux aarch64 | Tailscale `100.81.83.59` | SSH key：`C:\Users\jianz\AppData\Local\NVIDIA Corporation\Sync\config\nvsync.key`，用户 `jianzengliang`（`~/.ssh/config` 里的 `sync-DgxSpark`） | `~/.npm-global/bin/dsh web --trusted-host 100.81.83.59:3080`，只监听 `127.0.0.1:3080` | `/usr/bin/adb`（1.0.41） |
+| DESKTOP-6FUG6I7（Windows 便携机） | Windows | Tailscale `100.121.161.38` | SSH（`~/.ssh/config` 别名 `win`） | `D:\DSH` 便携安装：`启动DSH.cmd`／`start-dsh-hidden.cmd`（开机自启走后者），设 `DSH_HOME=D:\DSH\data`，只监听 `127.0.0.1:3080`；2026-12-10 已升级 `@deepseek-ai/dsh` 0.2.2-rc.5 → 0.2.3-alpha.4 | 未接（未验证） |
 
-两台都是只监听回环，DSH-Phone 通过自己的 SSH 隧道实例访问，所以插件装在哪台，
+三台都只监听回环，DSH-Phone 通过自己的 SSH 隧道实例访问，所以插件装在哪台，
 那台就是 adb 发现设备的主机。
 
 > **GPU 调测机角色（2026-12-04 变更）**：GeekPro（RTX 5060 Ti 16G）降为**备用机**——只做工作流/模型加载调试，且须先获用户明确授权；主调测机改为 **DGX Spark（本机 `gx10-85f3`，GB10 统一内存）**，ComfyUI 工作流走本机。完整纪律、显存口径与当前缺口见 `docs/design-implementation.md` 顶部"机器拓扑变更"。

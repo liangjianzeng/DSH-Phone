@@ -1259,17 +1259,19 @@ export async function apply(ctx, config = {}) {
 
 /**
  * `$DSH_HOME/media/{objects,temp}` + 工作区。
- * （未验证）宿主是否暴露 DSH_HOME 的正式 accessor：先试 `ctx.storage`，再退 `process.env.DSH_HOME`，
- * 最后退 `os.homedir()/.deepseek-harness` —— 三条都试不到就明确报错，**不悄悄写到别处**。
+ * 可移植次序（2026-12-10 多机整改）：显式 config.mediaRoot → `process.env.DSH_HOME`（宿主启动
+ * 脚本/systemd 声明的数据根：DGX=~/.dsh、Windows 便携版=D:\DSH\data）→ `ctx.storage.rootDir`
+ * → `~/.dsh/media`。旧次序 ctx.storage 在前，现网解析到了 legacy store（~/.deepseek-harness/media），
+ * 对象字节劈两处；现以 DSH_HOME 为准，且不再兜底 legacy。
  */
 function resolveHome(ctx, config, log) {
   const root = config.mediaRoot
     ? path.resolve(config.mediaRoot.replace(/^~(?=$|\/|\\)/, os.homedir()))
     : (() => {
+      if (process.env.DSH_HOME) return path.join(process.env.DSH_HOME, 'media');
       const fromStorage = typeof ctx.storage?.rootDir === 'function' ? ctx.storage.rootDir() : (typeof ctx.storage?.path === 'function' ? ctx.storage.path() : null);
       if (fromStorage) return path.join(String(fromStorage), 'media');
-      if (process.env.DSH_HOME) return path.join(process.env.DSH_HOME, 'media');
-      return path.join(os.homedir(), '.deepseek-harness', 'media');
+      return path.join(os.homedir(), '.dsh', 'media');
     })();
   const home = { root, objects: path.join(root, 'objects'), temp: path.join(root, 'temp'), workspace: process.env.DSH_WORKSPACE || process.cwd() };
   for (const d of [home.objects, home.temp]) fs.mkdirSync(d, { recursive: true });

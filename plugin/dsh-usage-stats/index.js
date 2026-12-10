@@ -139,13 +139,15 @@ function readSessionCwd(path) {
 }
 
 /**
- * 归一化配置。sessionsDir 为 null 时用 ~/.dsh/sessions。
+ * 归一化配置。sessionsDir 为 null 时用 `$DSH_HOME/sessions`（DSH_HOME 未设才退 ~/.dsh/sessions）。
+ * 2026-12-10 多机整改：旧值写死 join(homedir(), '.dsh')——DSH_HOME≠~/.dsh 的机器（如 Windows
+ * 便携版 D:\DSH\data）会话日志在 $DSH_HOME/sessions，读 ~/.dsh 会读空/读错目录。
  */
 function normalizeConfig(raw) {
   const config = raw && typeof raw === 'object' ? raw : {};
   const sessionsDir = typeof config.sessionsDir === 'string' && config.sessionsDir
     ? config.sessionsDir.replace(/\/+$/, '')
-    : join(homedir(), '.dsh', 'sessions');
+    : join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'sessions');
   const cacheTtlMs = Number.isFinite(config.cacheTtlMs) && config.cacheTtlMs >= 0
     ? config.cacheTtlMs : 60000;
   const maxIncrementalBytes = Number.isFinite(config.maxIncrementalBytes) && config.maxIncrementalBytes > 0
