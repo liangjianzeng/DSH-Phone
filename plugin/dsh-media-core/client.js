@@ -212,7 +212,7 @@ window.__ModuleLoader__.load({
         resDerivedExplicit: 'Your resolution {w}×{h} wins — overrides reference ratio',
         resConflictWarn: 'Different ratio than the reference image: it will be cropped/stretched to fit',
         resFollowRef: 'Follow reference ratio',
-        createNoCaps: 'No provider registered yet — add one under Settings → Providers. Kinds shown are fallback candidates only.',
+        createNoCaps: 'No provider registered yet — add one under Settings → Providers (built-in type catalog: pick a type, fill the service address — effective immediately, no restart). Kinds shown are fallback candidates only.',
         createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
         createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation. Track progress in the Queue tab.',
         providersSection: 'Providers', fleetSection: 'Fleet', quotaSection: 'Quota',
@@ -233,6 +233,20 @@ window.__ModuleLoader__.load({
         cfgLicense: 'License', cfgSave: 'Save', cfgCancel: 'Cancel', cfgRemove: 'Remove',
         cfgRegistered: 'registered', cfgNotRegistered: 'not registered',
         cfgSaveFailed: 'Save failed', cfgSecretNote: 'Secrets go to the credential store; only the key name is kept here.',
+        // 2026-12-11「开箱可配置」：内置类型目录 + 已知权重目录 + 空态引导
+        //（目录数据经 config.list 的 providerTypes/knownModels 下发；标签按 id 对表）。
+        cfgType: 'Type', cfgTypeCustom: 'Custom (advanced)',
+        cfgTypeHint: 'Built-in types auto-fill the module path & defaults; pick Custom to hand-write spec for other backends',
+        'cfgTypeId_comfyui-image': 'ComfyUI image (t2i/i2i)',
+        'cfgTypeId_video-gen': 'Video gen (ComfyUI h3/ltx)',
+        cfgTypeId_music: 'Music (ACE-Step)',
+        cfgTypeId_voice: 'Voice (Kokoro TTS)',
+        cfgModelKnown: 'Known weights (click to fill):',
+        cfgAutoModelNote: 'On save, this model\'s sha256/license will be auto-registered from the known-weights catalog (provenance in the catalog note)',
+        cfgAutoModelDone: 'Model "{m}" auto-registered from the known-weights catalog (sha256/license facts from the catalog note)',
+        cfgSetupHint: 'No backend service configured yet. Click "+ Add provider" above: pick a built-in type, fill the service address (a local or remote existing service — e.g. http://127.0.0.1:8188 or a Tailscale address). Saving takes effect immediately, no restart. Known weights: sha256/license fillable from the catalog in one click.',
+        cfgNoSvcHint: 'No service registered yet — configure under DSH Settings → Providers: pick a built-in type and fill the address to connect a local/remote existing service (no restart).',
+        cfgNoModelHint: 'No model registered yet — DSH Settings → Providers → Models: known weights fill sha256/license from the catalog in one click.',
         // dock 紧凑化（2026-12-06 用户裁决：手机端挤压，只留图标+计数）：
         // dockQueue 不再作可见文本，改作无障碍标签（aria-label）；可见文案＝图标+数字
         dockQueue: 'media queue',
@@ -458,7 +472,7 @@ window.__ModuleLoader__.load({
         resDerivedExplicit: '当前用你的分辨率 {w}×{h}（覆盖参考图比例）',
         resConflictWarn: '与参考图比例不同——参考图将被裁切/拉伸适配你的分辨率',
         resFollowRef: '跟随参考图比例',
-        createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加；当前类型仅为兜底候选。',
+        createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加（内置类型目录：选类型填服务地址即连本机/远程服务，免重启）；当前类型仅为兜底候选。',
         createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
         createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。生成进度可到队列页签跟踪。',
         providersSection: 'Provider 凭据', fleetSection: 'Fleet', quotaSection: '配额',
@@ -479,6 +493,20 @@ window.__ModuleLoader__.load({
         cfgLicense: '许可', cfgSave: '保存', cfgCancel: '取消', cfgRemove: '删除',
         cfgRegistered: '已注册', cfgNotRegistered: '未注册',
         cfgSaveFailed: '保存失败', cfgSecretNote: '密钥只进凭据库，这里只存键名（永不回显）。',
+        // 2026-12-11「开箱可配置」：内置类型目录 + 已知权重目录 + 空态引导
+        //（目录数据经 config.list 的 providerTypes/knownModels 下发；标签按 id 对表）。
+        cfgType: '类型', cfgTypeCustom: '自定义（高级）',
+        cfgTypeHint: '内置类型自动填模块路径与默认值；选「自定义」手填 spec 接其它后端',
+        'cfgTypeId_comfyui-image': 'ComfyUI 图像（文生图/图生图）',
+        'cfgTypeId_video-gen': '视频生成（ComfyUI h3/ltx）',
+        cfgTypeId_music: '音乐（ACE-Step）',
+        cfgTypeId_voice: '语音（Kokoro TTS）',
+        cfgModelKnown: '已知权重（点击填入）：',
+        cfgAutoModelNote: '保存时将按已知权重目录自动登记该模型的 sha256/许可事实（出处见目录注记）',
+        cfgAutoModelDone: '模型「{m}」已按已知权重目录自动登记（sha256/许可事实取自目录注记）',
+        cfgSetupHint: '还没有配置任何后端服务。点上方「+ 添加 Provider」：选内置类型，填服务地址（本机或远程已有服务都行，如 http://127.0.0.1:8188 或 Tailscale 地址）——保存即生效、免重启。已知权重的 sha256/许可可在目录一键填入。',
+        cfgNoSvcHint: '还没有登记服务——到 DSH 设置 → Provider 凭据 配置：选内置类型、填服务地址即连本机/远程已有服务（免重启）。',
+        cfgNoModelHint: '还没有登记模型——DSH 设置 → Provider 凭据 → 模型段：已知权重可从目录一键填入 sha256/许可。',
         dockQueue: '媒体队列',
         panelTitle: '媒体', backToChat: '返回会话',
         // 批次 A（2026-12-08 UX 全面优化）：列表人性化——字段标签/友好标题/列表工具
@@ -1378,6 +1406,10 @@ window.__ModuleLoader__.load({
 
     const tk = (t, key) => (typeof t === 'function' ? String(t(key)) : (DICT.zh[key] || key));
 
+    // 2026-12-11「开箱可配置」：内置类型标签（Host 目录 id → 本地词表 cfgTypeId_<id>；
+    // 未知 id 回退原样 id——目录加新类型而词表没跟时显示裸 id，不编中文）。
+    const typeLabel = (t, id) => { const key = `cfgTypeId_${id}`; const v = tk(t, key); return v === key ? String(id) : v; };
+
     // ── Queue 页签（media_job{action:"list"}，src/tools/index.mjs :252-263）──
     // 记录字段：runId / state / kind / provider / externalId / updatedAt（逐字）。
     // 消息位：truncated（有值才渲染）。数据缺失（payload 为 null）→ noData 占位，
@@ -1942,7 +1974,7 @@ function assetPreview(item, t, onImageClick, altText) {
         services === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : services.length === 0
-            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            ? h('div', { style: PS.empty }, tk(t, 'cfgNoSvcHint'))
             : h('div', { style: PS.section },
               h(ListToolbar, {
                 t, query, onQuery: setQuery,
@@ -2012,7 +2044,7 @@ function assetPreview(item, t, onImageClick, altText) {
         models === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : models.length === 0
-            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            ? h('div', { style: PS.empty }, tk(t, 'cfgNoModelHint'))
             : h('div', { style: PS.section },
               h(ListToolbar, { t, query, onQuery: setQuery, sort, onSort: setSort, page, onPage: setPage }),
               modelTool.visible.length === 0
@@ -4268,11 +4300,27 @@ function assetPreview(item, t, onImageClick, altText) {
     }
 
     /** provider 表单（新增；编辑＝预填后再保存）。 */
-    function ProviderForm({ t, editing, onSubmit, onCancel }) {
-      const [name, setName] = useState(editing?.name ?? '');
-      const [spec, setSpec] = useState(editing?.spec ?? '');
-      const [baseUrl, setBaseUrl] = useState(editing?.opts?.baseUrl ?? '');
-      const [model, setModel] = useState(editing?.opts?.model ?? '');
+    function ProviderForm({ t, editing, catalog, onSubmit, onCancel }) {
+      // 2026-12-11「开箱可配置」：类型目录驱动。内置类型（Host providerTypes）选完即
+      // 自动填 spec/baseUrl/model/name——用户不再手抄内部模块路径；「自定义（高级）」
+      // 是开发逃出口（手填 spec 接目录外后端）。目录缺席（catalog=null/空）⇒ 直接
+      // 落自定义模式，表单形状与旧版一致（降级不装）。
+      const CUSTOM = 'custom';
+      const types = catalog && Array.isArray(catalog.providerTypes) ? catalog.providerTypes.filter((x) => x && x.id && x.spec) : [];
+      const knownModels = catalog && Array.isArray(catalog.knownModels) ? catalog.knownModels.filter((m) => m && m.model && m.sha256) : [];
+      const initialType = (() => {
+        if (editing) {
+          const hit = types.find((x) => x.spec === editing.spec);
+          return hit ? hit.id : (editing.spec ? CUSTOM : (types.length ? types[0].id : CUSTOM));
+        }
+        return types.length ? types[0].id : CUSTOM;
+      })();
+      const initType = types.find((x) => x.id === initialType) ?? null;
+      const [typeId, setTypeId] = useState(initialType);
+      const [name, setName] = useState(editing?.name ?? (initType ? String(initType.id ?? '') : ''));
+      const [spec, setSpec] = useState(editing?.spec ?? (initType ? String(initType.spec ?? '') : ''));
+      const [baseUrl, setBaseUrl] = useState(editing?.opts?.baseUrl ?? (initType ? String(initType.baseUrlDefault ?? '') : ''));
+      const [model, setModel] = useState(editing?.opts?.model ?? (initType ? String(initType.modelDefault ?? '') : ''));
       // launch（2026-12-07）：command 在场 ⇒ mode=managed ⇒ supervisor 可起停。
       // readyProbe 的 path/expect 是 fleet 台账的硬形状（path 必须 / 开头、expect
       // 必须 json.<字段路径>），缺席给缺省（fleet READY_PROBE_DEFAULT 同款）。
@@ -4281,6 +4329,28 @@ function assetPreview(item, t, onImageClick, altText) {
       const [probeExpect, setProbeExpect] = useState(editing?.opts?.launch?.readyProbe?.expect ?? 'json.status');
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState(null);
+      const custom = typeId === CUSTOM;
+      const curType = custom ? null : (types.find((x) => x.id === typeId) ?? null);
+      // 切类型：spec 必随类型；baseUrl/model 只在「空 or 还是上一个类型的默认值」时
+      //  cascades 到新默认——用户手填过的值不被覆盖（防误改丢输入）。
+      const pickType = (id) => {
+        const prev = curType;
+        setTypeId(id);
+        const ty = id === CUSTOM ? null : (types.find((x) => x.id === id) ?? null);
+        if (!ty) return;
+        setSpec(String(ty.spec ?? ''));
+        const curBase = baseUrl.trim();
+        if (!curBase || (prev && curBase === String(prev.baseUrlDefault ?? ''))) setBaseUrl(String(ty.baseUrlDefault ?? ''));
+        const curModel = model.trim();
+        if (!curModel || (prev && curModel === String(prev.modelDefault ?? ''))) setModel(String(ty.modelDefault ?? ''));
+        if (!name.trim()) setName(String(ty.id ?? ''));
+      };
+      // 当前类型的已知权重（chips 数据源）；点 chip ⇒ 填模型名（sha/许可由 Host
+      // saveProvider 按目录自动登记，见 index.mjs modelAutoRegistered）。
+      const knownForType = curType && Array.isArray(curType.knownModels)
+        ? knownModels.filter((m) => curType.knownModels.includes(m.model))
+        : [];
+      const modelIsKnown = !!(curType && model.trim() && Array.isArray(curType.knownModels) && curType.knownModels.includes(model.trim()));
       const submit = () => {
         setBusy(true); setError(null);
         const opts = {};
@@ -4297,15 +4367,29 @@ function assetPreview(item, t, onImageClick, altText) {
           .catch((e) => { setBusy(false); setError(e && e.message ? String(e.message) : String(e)); });
       };
       return h('div', { style: PS.row, 'data-media-cfg-provider-form': true },
+        h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgType')),
+          h('select', { style: { ...cfgInputStyle, cursor: 'pointer' }, value: typeId, onChange: (e) => pickType(e.target.value), 'data-media-cfg-type': true },
+            types.map((ty) => h('option', { key: ty.id, value: ty.id }, typeLabel(t, ty.id))),
+            h('option', { key: CUSTOM, value: CUSTOM }, tk(t, 'cfgTypeCustom')))),
         h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgName')),
           h('input', { type: 'text', style: cfgInputStyle, value: name, onChange: (e) => setName(e.target.value), disabled: !!editing, 'data-media-cfg-name': true })),
         h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgSpec')),
-          h('input', { type: 'text', style: cfgInputStyle, value: spec, onChange: (e) => setSpec(e.target.value), placeholder: '@local/dsh-media-core/providers/music/provider', 'data-media-cfg-spec': true })),
+          custom
+            ? h('input', { type: 'text', style: cfgInputStyle, value: spec, onChange: (e) => setSpec(e.target.value), placeholder: '@local/dsh-media-core/providers/music/provider', 'data-media-cfg-spec': true })
+            : h('div', { style: { ...cfgInputStyle, opacity: 0.75, wordBreak: 'break-all' }, 'data-media-cfg-spec': true }, spec || '(empty)'),
+          custom ? null : h('div', { style: { fontSize: 11, opacity: 0.75, marginTop: 2 } }, tk(t, 'cfgTypeHint'))),
         h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
           h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgBaseUrl')),
             h('input', { type: 'text', style: cfgInputStyle, value: baseUrl, onChange: (e) => setBaseUrl(e.target.value), placeholder: 'http://127.0.0.1:8900', 'data-media-cfg-baseurl': true })),
           h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgModel')),
             h('input', { type: 'text', style: cfgInputStyle, value: model, onChange: (e) => setModel(e.target.value), 'data-media-cfg-model': true }))),
+        knownForType.length
+          ? h('div', { style: cfgFieldStyle },
+            h('div', { style: { fontSize: 11, opacity: 0.8, marginBottom: 2 } }, tk(t, 'cfgModelKnown')),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              knownForType.map((m) => cfgActionBtn(t, m.model, () => setModel(m.model)))))
+          : null,
+        modelIsKnown ? h('div', { style: { fontSize: 11, opacity: 0.75, marginTop: -4 } }, tk(t, 'cfgAutoModelNote')) : null,
         // launch（可起停服务）：command 在场 ⇒ managed；缺席 ⇒ external（只连已有端点）。
         h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgLaunchCmd')),
           h('input', { type: 'text', style: cfgInputStyle, value: cmd, onChange: (e) => setCmd(e.target.value), placeholder: '/usr/bin/llama-server -m …（留空＝只连已有端点）', 'data-media-cfg-launch-cmd': true })),
@@ -4322,14 +4406,21 @@ function assetPreview(item, t, onImageClick, altText) {
           error ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, `${tk(t, 'cfgSaveFailed')}: ${error}`) : null));
     }
 
-    /** 模型登记表单。 */
-    function ModelForm({ t, onSubmit, onCancel }) {
+    /** 模型登记表单。2026-12-11「开箱可配置」：已知权重目录 chips——点一下把
+     *  模型名/sha256/bytes/许可一次填入（事实与出处来自目录注记，与部署者手填同源）。 */
+    function ModelForm({ t, catalog, onSubmit, onCancel }) {
+      const knownModels = catalog && Array.isArray(catalog.knownModels) ? catalog.knownModels.filter((m) => m && m.model && m.sha256) : [];
       const [model, setModel] = useState('');
       const [sha256, setSha256] = useState('');
       const [bytes, setBytes] = useState('');
       const [licenseUsage, setLicenseUsage] = useState('unknown');
       const [busy, setBusy] = useState(false);
       const [error, setError] = useState(null);
+      const fillKnown = (m) => {
+        setModel(String(m.model)); setSha256(String(m.sha256));
+        setBytes(m.bytes == null ? '' : String(m.bytes));
+        if (m.licenseUsage) setLicenseUsage(String(m.licenseUsage));
+      };
       const submit = () => {
         setBusy(true); setError(null);
         Promise.resolve(onSubmit({ model: model.trim(), sha256: sha256.trim(), bytes: bytes.trim() ? Number(bytes) : null, licenseUsage: licenseUsage === 'unknown' ? null : licenseUsage }))
@@ -4337,6 +4428,12 @@ function assetPreview(item, t, onImageClick, altText) {
           .catch((e) => { setBusy(false); setError(e && e.message ? String(e.message) : String(e)); });
       };
       return h('div', { style: PS.row, 'data-media-cfg-model-form': true },
+        knownModels.length
+          ? h('div', { style: cfgFieldStyle },
+            h('div', { style: { fontSize: 11, opacity: 0.8, marginBottom: 2 } }, tk(t, 'cfgModelKnown')),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              knownModels.map((m) => cfgActionBtn(t, m.model, () => fillKnown(m)))))
+          : null,
         h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
           h('div', { style: cfgFieldStyle }, h('label', { style: cfgLabelStyle }, tk(t, 'cfgModel')),
             h('input', { type: 'text', style: cfgInputStyle, value: model, onChange: (e) => setModel(e.target.value), 'data-media-cfg-model-name': true })),
@@ -4420,6 +4517,9 @@ function assetPreview(item, t, onImageClick, altText) {
       const [showProviderForm, setShowProviderForm] = useState(false);
       const [showModelForm, setShowModelForm] = useState(false);
       const [showCredentialForm, setShowCredentialForm] = useState(false);
+      // 2026-12-11「开箱可配置」：保存后提示位（已知权重自动登记成功要看得见，
+      // 不许用户猜 sha 登没登上）。
+      const [notice, setNotice] = useState(null);
       const loadRef = useRef(null);
       const doLoad = useCallback(() => {
         const load = loadRef.current;
@@ -4439,7 +4539,9 @@ function assetPreview(item, t, onImageClick, altText) {
       const call = (action, args) => {
         const m = props && typeof props.mutate === 'function' ? props.mutate : null;
         if (!m) return Promise.reject(new Error('config mutate 句柄缺席（inject 未提供 mutate）'));
-        return Promise.resolve(m(action, args ?? {})).then(refresh);
+        // 2026-12-11：resolve 带出 Host 返回值（saveProvider 的 modelAutoRegistered
+        // 供保存后提示用），随后照旧 refresh 重拉。
+        return Promise.resolve(m(action, args ?? {})).then((out) => { refresh(); return out; });
       };
 
       const providers = data && Array.isArray(data.providers) ? data.providers : null;
@@ -4455,16 +4557,22 @@ function assetPreview(item, t, onImageClick, altText) {
             cfgActionBtn(t, tk(t, 'cfgAddProvider'), () => setShowProviderForm((v) => !v)))),
         error ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' } }, error) : null,
         showProviderForm ? h(ProviderForm, {
-          t, editing: null,
-          onSubmit: (v) => call('saveProvider', v).then(() => setShowProviderForm(false)),
+          t, editing: null, catalog: data,
+          onSubmit: (v) => call('saveProvider', v).then((out) => {
+            setShowProviderForm(false);
+            // 2026-12-11：已知权重自动登记 ⇒ 保存后提示（sha/许可已按目录落账）。
+            const auto = out && out.modelAutoRegistered;
+            setNotice(auto ? tk(t, 'cfgAutoModelDone').replace('{m}', String(auto)) : null);
+          }),
           onCancel: () => setShowProviderForm(false),
         }) : null,
+        notice ? h('div', { style: { fontSize: 11, opacity: 0.85, marginTop: 4 }, 'data-media-cfg-notice': true }, notice) : null,
         // ── provider 段 ──
         h('div', { style: PS.sectionTitle }, tk(t, 'cfgProviders')),
         providers === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : providers.length === 0
-            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            ? h('div', { style: PS.empty }, tk(t, 'cfgSetupHint'))
             : providers.map((p) => h('div', { key: p.name, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
               recordRow(['name', 'spec', 'endpoint', 'state'], { name: p.name, spec: p.spec, endpoint: p.opts && p.opts.baseUrl, state: registered && registered.includes(p.name) ? tk(t, 'cfgRegistered') : tk(t, 'cfgNotRegistered') }, t),
               h('div', { style: { display: 'flex', gap: 6 } },
@@ -4474,14 +4582,14 @@ function assetPreview(item, t, onImageClick, altText) {
           h('div', { style: PS.sectionTitle }, tk(t, 'cfgModels')),
           cfgActionBtn(t, tk(t, 'cfgAddModel'), () => setShowModelForm((v) => !v))),
         showModelForm ? h(ModelForm, {
-          t,
+          t, catalog: data,
           onSubmit: (v) => call('saveModel', v).then(() => setShowModelForm(false)),
           onCancel: () => setShowModelForm(false),
         }) : null,
         models === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : models.length === 0
-            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
+            ? h('div', { style: PS.empty }, tk(t, 'cfgNoModelHint'))
             : models.map((m) => h('div', { key: m.sha256 || m.model, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
               recordRow(['model', 'sha256', 'bytes', 'licenseUsage'], m, t),
               h('div', { style: { display: 'flex', gap: 6 } },

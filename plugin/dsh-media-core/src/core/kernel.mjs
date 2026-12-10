@@ -352,8 +352,8 @@ export function createMediaKernel(opts = {}) {
     pickProvider({ spec, provider } = {}) {
       const cands = [...registry.entries()];
       if (!cands.length) {
-        throw err('BAD_SPEC', '无可用 provider：注册表为空（`config.providers` 白名单未命中或加载失败）⇒ 不做后端偷换', {
-          reasons: ['no_provider'], nextAction: '在 cordis.patch.yml 的 config.providers 里启用一个 provider',
+        throw err('BAD_SPEC', '无可用 provider：注册表为空（未配置或加载失败）⇒ 不做后端偷换', {
+          reasons: ['no_provider'], nextAction: '让用户在 DSH 设置 → Provider 凭据 → 添加 Provider（GUI 登记即时生效、免重启；内置类型目录选类型填地址即可，已知权重 sha256/许可可一键填入）；或改 cordis.patch.yml config.providers 白名单后重启 dsh-web',
         });
       }
       const want = provider ?? spec?.provider ?? null;
@@ -562,7 +562,7 @@ export function createMediaKernel(opts = {}) {
     wrapWorkerChannel(channel, o = {}) { return WRAP(kernel, channel, o); },
     ingestWorkerError: (err, ctx, o = {}) => INGEST(err, ctx, o),
     capabilitiesPrompt() {
-      if (!registry.size) return '媒体能力：当前没有已启用的 provider（`config.providers` 白名单为空）。`media_generate` 会直接返回 BAD_SPEC，不会改用其它后端。';
+      if (!registry.size) return '媒体能力：当前没有已启用的 provider（注册表为空）。`media_generate` 会直接返回 BAD_SPEC，不会改用其它后端。配置（二选一）：① GUI 免重启——DSH 设置 → Provider 凭据 → 添加 Provider：内置类型目录（ComfyUI 图像/视频生成/ACE-Step 音乐/Kokoro 语音），填服务地址即连本机或远程已有服务，已知权重的 sha256/许可可从目录一键填入；② cordis.patch.yml config.providers 白名单（改后需重启 dsh-web）。配置好后本节能力矩阵自动填充。';
       const lines = [];
       for (const [name, h] of registry) {
         for (const c of safeCaps(h.provider)) {

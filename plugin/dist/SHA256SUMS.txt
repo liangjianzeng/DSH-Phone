@@ -4,6 +4,7 @@ eb34f362aac8bb4c11d4489733662d2a29f9190f0c45551dff098f90a1210ae9  dsh-device-man
 55acb2ffcf851d99bd3c44044dabb6acf84667d74632d7e276a3119a9fefab74  dsh-media-core-0.1.0.tar.gz
 5a1da28cc4c68a9ecdb86417b6b07817ec5d222a7036df2568f60242b3405baa  dsh-media-core-0.2.0.tar.gz
 e2b65dcd026b7646ac8117b0dbda937be583719ab2d71bede9f86ce113391525  dsh-media-core-0.2.1.tar.gz
+702d4e9ed6f615c2a3c213372954f490ce9cd39282a382df6794c68d5fb3f2cb  dsh-media-core-0.3.0.tar.gz
 2a00f1f40a6fc14ba669df0d3b191b5ccf1f2cb3c15474b7346bcc3e2ea95e5c  dsh-skill-media-studio-0.0.0.tar.gz
 a5265b8c5560a040d3fee9b9e35d107698046b7e17445f26fc8bbec8f1df46b3  dsh-usage-stats-0.1.0.tar.gz
 e96fe15bbe4badaea68b59016f7430ce2497fd6f2e67f29630f293adc13f7a1c  dsh-usage-stats-0.1.1.tar.gz

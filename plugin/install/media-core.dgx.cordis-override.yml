@@ -5,7 +5,9 @@
 # ⚠ loader 方言：id 定向段的 config **整段替换、不深合并** ⇒ 本段重述了 media-core 行需要的全部字段；
 #   护栏段与包内基线默认同源，包内默认改动时须同步这里。
 # 新机器部署：**不要照抄本段**——空名单是设计内的可移植状态（工具面照常注册、media_generate 明确报
-# "无可用 provider"、media 字节落 $DSH_HOME/media），按该机真实后端/权重事实另写覆盖段。
+# "无可用 provider"、media 字节落 $DSH_HOME/media）。新机器主路径是 **GUI 配置**（0.3.0 起）：
+# DSH 设置 → Provider 凭据 → 添加 Provider（内置类型目录选类型填 baseUrl，免重启；已知权重
+# sha256/许可目录一键填入/自动登记）。本段只用于批量部署或要钉死机级事实的机器。
 - id: media-core
   name: '@local/dsh-media-core'
   config:

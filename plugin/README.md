@@ -8,7 +8,7 @@
 
 | 插件 | 版本 | 作用 | 主机上的部署位置 | 启用方式 |
 | --- | --- | --- | --- | --- |
-| `dsh-media-core` | 0.2.1（private） | 多模态生成 Host 内核＋媒体面板：图/视频/音乐/配音的 GenerationSpec 校验、run 状态机、租约配额、显存准入、落库/发布闸门与两本账；video 双引擎（ComfyUI 本机 h3 / ltx-2.5）含 i2v／r2v（h3 主体参考 1..9 张）；面板资产库（分页/删除/放大/下载桥） | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-media-core`（本机为 pnpm link 直指本目录） | web profile 注册（plugin_manager / `cordis.patch.yml`） |
+| `dsh-media-core` | 0.3.0（private） | 多模态生成 Host 内核＋媒体面板：图/视频/音乐/配音的 GenerationSpec 校验、run 状态机、租约配额、显存准入、落库/发布闸门与两本账；video 双引擎（ComfyUI 本机 h3 / ltx-2.5）含 i2v／r2v（h3 主体参考 1..9 张）；面板资产库（分页/删除/放大/下载桥）；**新机器 GUI 配置开箱可用**（内置类型目录＋已知权重目录，见「多机部署」） | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-media-core`（本机为 pnpm link 直指本目录） | web profile 注册（plugin_manager / `cordis.patch.yml`） |
 | `dsh-usage-stats` | 0.1.2 | 流量统计：聚合 `$DSH_HOME/sessions`（未设才退 `~/.dsh/sessions`）会话日志 token usage，年/月/日 × 模型 × 项目堆叠图＋汇总卡片＋会话排行，只读 | 同上（`@local/dsh-usage-stats`） | 同上 |
 | `dsh-device-manager` | 0.1.6 | 安卓测试机（adb）发现 / 状态面板 / 调试消息注入；设备清单进系统提示词（模型自己知道有哪几台）；DSH Web 顶栏手机图标 + DSH-Phone 原生面板共用 | 同上（`@local/dsh-device-manager`） | `profiles/web/cordis.patch.yml` 追加 `install/device-manager.cordis-insert.yml` |
 | `dsh-skill-media-studio` | 0.0.0（private） | 媒体 Studio 四份剧本 skill bundle（eval / music / style-packs / storyboard），剧本正文不进常驻提示词、按需加载 | 同上（`@local/dsh-skill-media-studio`） | web profile 注册 |
@@ -42,9 +42,29 @@
    host/base_url/权重路径是 Day-0 真机验证的历史记录（图 sha16 复现依赖原值，别"顺手清理"）；
    运行时连接一律走 provider `opts.baseUrl`（部署配置），与证据无关。
 
+**新机器上手（0.3.0 起的主路径）：GUI 配置，不必手改 YAML**。包内基线 `providers: []`
+是「开箱态」而不是「死路」——配置入口在 **DSH 设置 → Provider 凭据**（媒体面板左栏入口
+旁路可达）：
+
+- **添加 Provider**：类型下拉来自内置目录（`src/provider-catalog.mjs`——ComfyUI 图像／
+  视频生成／ACE-Step 音乐／Kokoro 语音），选类型自动填模块路径与默认端口，用户不再手抄
+  内部 spec；**baseUrl 填本机或远程已有服务都行**（如经 Tailscale 指到 DGX 的
+  ComfyUI :8188 / ACE-Step :8900）。保存即登记＋即时注册（**免重启**），baseUrl 的
+  origin 自动进 egress allowlist。「自定义（高级）」仍是手填 spec 的口子。
+- **已知权重目录**：acestep-v15-turbo / minimax-h3-fl2va-int8 / ltx-2.5-22b-distilled-nvfp4
+  ——sha256/bytes/许可是 2026-12-06 实测/核定的**文件身份事实**（与 DGX 覆盖段同源，
+  跟权重在哪台机器无关），模型段一键填入；provider 表单里模型命中目录时保存会
+  **自动登记**（返回值 `modelAutoRegistered`＋界面提示），免手抄 64hex。目录没有的权重
+  （如 kokoro-82m）**不进目录、不编数**——手填或留空（unobserved）。
+- **空态引导**：服务/模型/Provider 页空时直接给配置路径文案；注册表为空时系统提示词与
+  `media_generate` 的 BAD_SPEC nextAction 也指向同一条路（agent 能照着引导用户配置）。
+
+yml 覆盖段（第 2 条）仍是「机级事实/批量部署」的正解，但不再是新机器唯一配置入口。
+
 实例：Windows 便携机（`DSH_HOME=D:\DSH\data`）裸部署新 tarball ⇒ 媒体字节落
-`D:\DSH\data\media`、会话统计读 `D:\DSH\data\sessions`，不接任何后端；要接后端（该机若有
-ComfyUI／ACE-Step）按第 2 条写自己的覆盖段。searxng 基线默认本机回环实例
+`D:\DSH\data\media`、会话统计读 `D:\DSH\data\sessions`，不接任何后端；要接后端走上面
+GUI 配置（该机若有 ComfyUI／ACE-Step，或填远程已有服务地址），机级事实/批量部署再按
+第 2 条写覆盖段。searxng 基线默认本机回环实例
 `http://127.0.0.1:8080`；远程实例（如 GeekPro → DGX `100.81.83.59:8080`）在本机 patch 配
 `baseURL`（见 `install/search-providers.cordis-insert.yml`）。
 

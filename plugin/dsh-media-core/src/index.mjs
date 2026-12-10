@@ -37,6 +37,9 @@ import { toolDefinitions as TOOL_DEFS_FROM_LANE, APPROVAL_ACTIONS } from './tool
 import { createLedgers } from './ledgers/index.mjs';
 import { DOMAIN_SPECS } from './core/domains.mjs';
 import { openDomains } from './core/storage-adapter.mjs';
+// 2026-12-11「开箱可配置」：内置 provider 类型目录 + 已知权重目录（纯数据）。
+// GUI 配置表单从目录选类型/模型，不再要求用户手抄内部模块路径与 64hex sha。
+import { catalogSnapshot, findKnownModel } from './provider-catalog.mjs';
 
 /** 宿主能力清单（§1.1 core 行）。`subprocess` 系 core 代 provider 起停 worker/fleet。 */
 export const inject = [
@@ -281,6 +284,16 @@ export async function apply(ctx, config = {}) {
   const configEntries = () => (configDomain ? configDomain.table('entries') : null);
   const configGlobal = () => (configDomain ? configDomain.global : null);
   const credService = () => (typeof ctx.reflect?.get === 'function' ? ctx.reflect.get('credentials', false) : undefined);
+  // 2026-12-11：模型登记唯一入口（saveModel 与 saveProvider 的已知权重目录自动登记共用）：
+  // media_models 表（persist④ 对账源）＋ licenseBySha ＋ media_config 域，三处同写。
+  // 无许可事实 ⇒ licenseBySha 删旧键（重登记降级为 unknown 时不许留旧许可冒充）。
+  const registerModelRecord = async (rec) => {
+    await kernel.seedModels([rec]);
+    if (rec.licenseUsage) licenseBySha.set(rec.sha256, { licenseUsage: rec.licenseUsage, licenseSource: rec.licenseSource ?? null });
+    else licenseBySha.delete(rec.sha256);
+    const t = configEntries();
+    if (t) await t.put(`model:${rec.sha256}`, { kind: 'model', ...rec, updatedAt: kernel.clock() });
+  };
   kernel.configApi = {
     /** 列出全部登记（provider/model）＋凭据键名（只报 configured 态，不回显密钥）。 */
     async list() {
@@ -303,7 +316,11 @@ export async function apply(ctx, config = {}) {
       }
       // 注册表实况（运行时真值）：GUI 列表要能看出「登记了但没注册成功」的条目。
       const registered = [...kernel.providers.keys?.() ?? []];
-      return { providers, models, credentials: creds, registeredProviders: registered, domainBacked: !!t };
+      // 2026-12-11「开箱可配置」：内置目录随 list 下发（providerTypes/knownModels）——
+      // GUI「添加 Provider/登记模型」表单的类型下拉与已知权重速填从这取数。
+      // 加键安全：既有消费方（凭据卡等）各取所需，不改既有键。
+      const snap = catalogSnapshot();
+      return { providers, models, credentials: creds, registeredProviders: registered, domainBacked: !!t, providerTypes: snap.providerTypes, knownModels: snap.knownModels };
     },
     /**
      * 已注册能力清单（GUI 创作页签真值源，2026-12-07）：kind/provider 下拉从
@@ -376,10 +393,25 @@ export async function apply(ctx, config = {}) {
       const factory = loaded.createProvider ?? loaded.createCloudProvider ?? loaded.default;
       if (typeof factory !== 'function') throw Object.assign(new Error(`provider ${mod} 没解析到工厂（createProvider/createCloudProvider/default）`), { code: 'BAD_SPEC' });
       // opts.model 与模型登记对得上 ⇒ 注入 modelSha（与 boot 同一规则，真值只在模型登记一处）。
+      // 2026-12-11「开箱可配置」：未登记但命中**已知权重目录** ⇒ 按目录事实自动登记
+      // （sha256/bytes/许可是目录注记里实测/核定过的文件身份事实，与部署者手填同源），
+      // 再注入 modelSha——GUI「选类型＋点模型＝一步到位」。目录也没有 ⇒ 不编数，
+      // provider 如实 unobserved（persist④ 会响亮拒落，不静默）。
       const modelsT = kernel.store.modelsTable();
+      let modelAutoRegistered = null;
       if (entryOpts.model && !entryOpts.modelSha) {
         const mRec = await modelsT.get(entryOpts.model);
         if (mRec?.sha256) entryOpts.modelSha = mRec.sha256;
+        else {
+          const known = findKnownModel(String(entryOpts.model).trim());
+          if (known) {
+            const rec = { model: known.model, sha256: known.sha256, bytes: Number.isFinite(Number(known.bytes)) ? Number(known.bytes) : null, source: known.source, ...(known.licenseUsage ? { licenseUsage: known.licenseUsage, licenseSource: known.licenseSource ?? null } : {}) };
+            await registerModelRecord(rec);
+            entryOpts.modelSha = rec.sha256;
+            modelAutoRegistered = rec.model;
+            log('info', `configApi.saveProvider：模型「${rec.model}」按已知权重目录自动登记（${rec.sha256.slice(0, 14)}…）——sha/许可事实取自目录注记`);
+          }
+        }
       }
       const provider = factory(entryOpts);
       kernel.registerProvider(provider, { name: key });
@@ -392,7 +424,7 @@ export async function apply(ctx, config = {}) {
       const t = configEntries();
       if (t) await t.put(`provider:${key}`, { kind: 'provider', name: key, spec: mod, opts: entryOpts, updatedAt: kernel.clock() });
       log('info', `configApi.saveProvider：${key} 已登记并即时注册（${mod}）`);
-      return { ok: true, name: key, spec: mod };
+      return { ok: true, name: key, spec: mod, modelAutoRegistered };
     },
     /** 删除 provider：摘注册表＋删域登记（幂等；baseUrl 的 allowlist 条目不回收——见上注）。 */
     async removeProvider({ name } = {}) {
@@ -414,11 +446,7 @@ export async function apply(ctx, config = {}) {
       const lic = licenseUsage == null ? null : String(licenseUsage);
       if (lic != null && !LICENSE_ENUM.includes(lic)) throw Object.assign(new Error(`BAD_SPEC: licenseUsage=${lic} 不在枚举 ${LICENSE_ENUM.join('|')}`), { code: 'BAD_SPEC' });
       const rec = { model: name, sha256: sha, bytes: Number.isFinite(Number(bytes)) ? Number(bytes) : null, source: source ? String(source) : 'config', ...(lic ? { licenseUsage: lic, licenseSource: licenseSource == null ? null : String(licenseSource) } : {}) };
-      await kernel.seedModels([rec]);
-      if (lic) licenseBySha.set(sha, { licenseUsage: lic, licenseSource: rec.licenseSource ?? null });
-      else licenseBySha.delete(sha);
-      const t = configEntries();
-      if (t) await t.put(`model:${sha}`, { kind: 'model', ...rec, updatedAt: kernel.clock() });
+      await registerModelRecord(rec);
       log('info', `configApi.saveModel：${name}（${sha.slice(0, 14)}…）已登记`);
       return { ok: true, model: name, sha256: sha };
     },

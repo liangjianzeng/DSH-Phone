@@ -21,12 +21,17 @@
         # 条目两种形状：裸字符串＝无 opts（工厂须零参可构造）；{spec, opts}＝带工厂参数
         # （music 的 baseUrl 必给）。opts.baseUrl 的 origin 同时进 egress allowlist
         # （src/index.mjs 派生，requireAllowlist fail-closed：未登记 origin 一律 EGRESS_DENIED）。
-        # 基线恒为空——接哪个后端是主机事实（DGX：ACE-Step :8900 / ComfyUI :8188），
-        # 由该机覆盖段填写（示例见 install/media-core.dgx.cordis-override.yml）。
+        # 基线恒为空——接哪个后端是主机事实。新机器主路径是 **GUI 配置**（免手改本文件）：
+        # DSH 设置 → Provider 凭据 → 添加 Provider——内置类型目录（src/provider-catalog.mjs：
+        # ComfyUI 图像/视频生成/ACE-Step 音乐/Kokoro 语音）选类型填 baseUrl 即连本机或远程
+        # 已有服务，保存即时生效免重启；已知权重 sha256/许可从目录一键填入（保存 provider 时
+        # 命中目录自动登记）。批量部署/机级事实才走该机覆盖段（示例见
+        # install/media-core.dgx.cordis-override.yml）。
         providers: []
         # 模型登记（部署面）：persist 闸门④要求 lineage.modelSha 在 media_models 表里（禁拿缓存冒充）。
         # sha256/bytes 是**该机磁盘权重实测事实**、license 是官方原文核定事实——都属主机事实，
-        # 基线不跨机登记；由真正有权重的机器在覆盖段填写（DGX 登记见上面模板文件）。
+        # 基线不跨机登记。GUI：设置 → Provider 凭据 → 模型段（已知权重目录一键填入，
+        # DGX 登记见 install/media-core.dgx.cordis-override.yml）。
         models: []
         # fleet 台账里被标 observationOnly 的服务：只读，任何破坏性调用一律 EGRESS_DENIED。
         observationOnlyServices: []
