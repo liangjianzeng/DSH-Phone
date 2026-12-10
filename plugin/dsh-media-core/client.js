@@ -208,7 +208,10 @@ window.__ModuleLoader__.load({
         deleteSkipped_NOT_FOUND: 'Asset no longer in index (already deleted?)',
         deleteSkipped_ALREADY_TOMBSTONED: 'In trash (physical purge after TTL)',
         createRefIngesting: 'Ingesting…', createRefDerived: 'Selected {w}×{h} ⇒ derived from source aspect on submit (long edge ≤1152, 32-grid)',
-        createResDerived: 'Ref image {w}×{h} ⇒ omitted W×H derives from source aspect on submit; explicit W×H wins',
+        resDerivedFollow: 'Follows reference image ratio {w}×{h} (long edge capped 1152, 32-grid)',
+        resDerivedExplicit: 'Your resolution {w}×{h} wins — overrides reference ratio',
+        resConflictWarn: 'Different ratio than the reference image: it will be cropped/stretched to fit',
+        resFollowRef: 'Follow reference ratio',
         createNoCaps: 'No provider registered yet — add one under Settings → Providers. Kinds shown are fallback candidates only.',
         createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
         createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation. Track progress in the Queue tab.',
@@ -286,6 +289,15 @@ window.__ModuleLoader__.load({
         ppQuality: 'Quality', ppSize: 'Size', ppStyle: 'Style',
         ppVoice: 'Voice', ppSpeed: 'Speed', ppRawPrompt: 'Raw prompt', ppPrompt: 'Prompt',
         resChipsLabel: 'Common sizes', durChipsLabel: 'Quick duration',
+        resFollowChip: 'Follow reference image {w}×{h}',
+        resRatioLabel: 'Screen ratio',
+        resCustomChip: 'Custom',
+        resRecipeLine: 'Current recipe: {e} · {m}',
+        resRecipeAuto: 'Engine not selected ⇒ h3/ltx auto-picked on submit by reference; ratio follows reference by default',
+        resI2vFollow: 'Generated video matches reference image ratio (reference = first frame)',
+        resR2vMatch: 'Keep ratio (match, default)',
+        resR2vMax: 'Hi-res tier (max · short edge 2048 · slower)',
+        resT2vDefault: 'Engine default {w}×{h}; ratio chip or custom overrides',
         chip1to1: 'square 1:1', chip4to3: 'landscape 4:3', chip3to4: 'portrait 3:4', chip16to9: 'wide 16:9', chip9to16: 'tall 9:16',
         resFollowPreset: 'follows the preset tier', timeUnobserved: 'no time record',
         fpsChipsLabel: 'Frame rate', vocalChipsLabel: 'Vocal language',
@@ -368,7 +380,6 @@ window.__ModuleLoader__.load({
         // G-2 扣账旁 gpu 口径人话化（占位＋非法输入提示）。
         sceneCostPlaceholder: 'generation GPU cost (ms)', sceneCostInvalid: 'charge needs a GPU cost (ms) greater than 0',
         // G-5 phone 形态资产面板折叠条（{n}＝资产数）。
-        assetCollapseBar: 'Assets ({n})',
         // 2026-12-09 UX 施工（用户「过滤筛选项怎么搞到一块」）：资产筛选工具条分组小标签
         // （视图/角色/类型/排序/搜索）——en/zh 逐键对称。
         filterViewLabel: 'View', filterRoleLabel: 'Role', filterTypeLabel: 'Type',
@@ -443,7 +454,10 @@ window.__ModuleLoader__.load({
         deleteSkipped_NOT_FOUND: '资产已不在索引（可能已被删除）',
         deleteSkipped_ALREADY_TOMBSTONED: '已在回收站（TTL 后物理清除）',
         createRefIngesting: '入库中…', createRefDerived: '已选 {w}×{h} ⇒ 提交时按原图比例派生（长边≤1152、32 网格）',
-        createResDerived: '参考图 {w}×{h} ⇒ 不给宽×高则提交时按原图比例派生；显式宽×高最优先',
+        resDerivedFollow: '跟随参考图比例 {w}×{h}（长边封顶 1152、落 32 网格）',
+        resDerivedExplicit: '当前用你的分辨率 {w}×{h}（覆盖参考图比例）',
+        resConflictWarn: '与参考图比例不同——参考图将被裁切/拉伸适配你的分辨率',
+        resFollowRef: '跟随参考图比例',
         createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加；当前类型仅为兜底候选。',
         createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
         createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。生成进度可到队列页签跟踪。',
@@ -519,6 +533,15 @@ window.__ModuleLoader__.load({
         ppQuality: '质量', ppSize: '尺寸', ppStyle: '风格',
         ppVoice: '音色', ppSpeed: '语速', ppRawPrompt: '原始提示词', ppPrompt: '提示词',
         resChipsLabel: '常用尺寸', durChipsLabel: '时长快捷',
+        resFollowChip: '跟随参考图 {w}×{h}',
+        resRatioLabel: '画面比例',
+        resCustomChip: '自定义',
+        resRecipeLine: '当前配方：{e} · {m}',
+        resRecipeAuto: '引擎未选 ⇒ 提交时按参考图自动选 h3/ltx；比例默认跟随参考图',
+        resI2vFollow: '生成视频与参考图同比例（参考图即首帧）',
+        resR2vMatch: '保比例（match，默认）',
+        resR2vMax: '高清档（max · 短边 2048 · 更慢）',
+        resT2vDefault: '引擎默认 {w}×{h}；比例芯片或自定义可覆盖',
         chip1to1: '方图 1:1', chip4to3: '横图 4:3', chip3to4: '竖图 3:4', chip16to9: '宽幅 16:9', chip9to16: '竖屏 9:16',
         resFollowPreset: '跟随预设档位', timeUnobserved: '无时间记录',
         fpsChipsLabel: '帧率', vocalChipsLabel: '人声语言',
@@ -601,7 +624,6 @@ window.__ModuleLoader__.load({
         // G-2 扣账旁 gpu 口径人话化（占位＋非法输入提示）。
         sceneCostPlaceholder: '生成耗 GPU（ms）', sceneCostInvalid: '扣账需填大于 0 的 GPU 耗时（ms）',
         // G-5 phone 形态资产面板折叠条（{n}＝资产数）。
-        assetCollapseBar: '资产（{n}）',
         // 2026-12-09 UX 施工（用户「过滤筛选项怎么搞到一块」）：资产筛选工具条分组小标签
         // （视图/角色/类型/排序/搜索）——与 en 侧逐键对称。
         filterViewLabel: '视图', filterRoleLabel: '角色', filterTypeLabel: '类型',
@@ -1527,7 +1549,6 @@ function assetPreview(item, t, onImageClick, altText) {
       const [lightbox, setLightbox] = useState(null);
       // G-5（2026-12-09 lead 差距清单）：phone 形态资产面板默认折叠（创作面独占主路径）。
       // collapseUser：null＝随形态默认（phone 折叠/pc 展开）；true/false＝用户手动态优先。
-      const [collapseUser, setCollapseUser] = useState(null);
       const doDelete = (id, force) => {
         if (!deleteAsset) return;
         setDelState((s) => ({ ...s, [id]: { ...(s[id] || {}), busy: true, note: null, inUse: false } }));
@@ -1599,7 +1620,6 @@ function assetPreview(item, t, onImageClick, altText) {
       }, [props && props.formFactorOverride]);
       // G-5：折叠态＝用户手动态优先，否则随形态（phone 默认折叠）。
       // 计数＝有效数据源条数（effIds 优先/total 兜底/无 ⇒ '?'，不编数）。
-      const collapsed = collapseUser === null ? formFactor === 'phone' : collapseUser === true;
       const assetCount = effIds ? effIds.length
         : (effPayload && Number.isFinite(effPayload.total) ? effPayload.total : null);
       // 2026-12-09 UX 施工（用户「资产下面怎么还套这一层资产」）：内层「资产」标题＋刷新行删除——
@@ -1607,25 +1627,13 @@ function assetPreview(item, t, onImageClick, altText) {
       // 与外层 doLoad 是同一函数（props.refresh 最终解析为 MediaTabBody 的 doLoad，只重取资产
       // 列表；不重取 sceneMeta/role 词表——那两个各有专属 effect），职责重复 ⇒ 删（主区域另有
       // 页级 refreshAll）。若将来要"重取 sceneMeta"这类独特职责刷新，挂筛选工具条小图标钮，
-      // 不再回双标题。phone 折叠条「资产（N）」保留不动（G-5）。
+      // 不再回双标题。
       // lead 裁决（2026-12-09）：右栏刷新钮**不补**——用户面向面是主区域（外层页签头已有
       // 「资产＋刷新」），右栏是会话面板非媒体面，不堆冗余控件。
-      // 折叠条锚点 data-media-asset-collapse="collapsed|expanded"（新登记；仅 phone 形态渲染，
-      // PC 形态不渲染＝双栏/平铺现状不动）。
-      const collapseBar = formFactor === 'phone'
-        ? h('button', {
-          type: 'button',
-          style: { ...PS.btn, width: '100%', textAlign: 'left', minHeight: 34 },
-          onClick: () => setCollapseUser(!collapsed),
-          'data-media-asset-collapse': collapsed ? 'collapsed' : 'expanded',
-        }, `${collapsed ? '▸ ' : '▾ '}${tk(t, 'assetCollapseBar').replace('{n}', assetCount == null ? '?' : String(assetCount))}`)
-        : null;
-      // phone 且折叠 ⇒ 只渲折叠条（列表面让位创作主路径）。
-      if (formFactor === 'phone' && collapsed) {
-        return h('div', { style: PS.root, ref: rootRef, 'data-media-panel': 'assets' }, collapseBar);
-      }
+      // 2026-12-10 用户反馈推翻 G-5 内层折叠条：「有两个资产的标题，不合适／要点两次才能出列表」——
+      // 外层 section 头（▾ 资产）已提供折叠 affordance，内层「资产（N）」条属双标题＋多一次点击 ⇒ 整块移除；
+      // 列表默认直出（一次点击出列表），phone 折叠诉求由外层 section 头承担。锚点 data-media-asset-collapse 退役。
       return h('div', { style: PS.root, ref: rootRef, 'data-media-panel': 'assets' },
-        collapseBar,
         // 2026-12-09 UX 施工（用户「过滤筛选项怎么搞到一块」）：筛选工具条两行收拢＋分组小标签
         // （PS.meta 字号）。行1＝视图 [标准平铺|场景分组] · 角色 [全部|7 词表值]；行2（标准平铺
         // 视图，见下）＝类型/排序/搜索。纪律：data-* 锚点值逐字不动
@@ -3223,6 +3231,8 @@ function assetPreview(item, t, onImageClick, altText) {
       // i2v 参考图（2026-12-08 用户要求纳入 UI）：选图 ⇒ spec.refAssets；
       // 不给分辨率 ⇒ 工具线按参考图实测 dims 原图比例派生（provider resolveAspectDims）。
       const [refAssetId, setRefAssetId] = useState('');
+      // 2026-12-10 人性化：video 自定义宽高收进开关（默认藏裸框，用户点「自定义」才出）。
+      const [customRes, setCustomRes] = useState(false);
       // r2v 多选（2026-12-09）：i2v/i2i 保持单选（refAssetId），r2v 用本数组（1..maxRefsByMode.r2v，
       // 上限读能力组不手写镜像）。两状态互相独立：切模式保留各自选择、不混带（buildSpec 按模式路由）。
       const [refAssetIds, setRefAssetIds] = useState([]);
@@ -3765,23 +3775,107 @@ function assetPreview(item, t, onImageClick, altText) {
         // · width/height 显式输入优先于档位（provider 编译序 pp > render > preset）；
         // · 生效后端一个分辨率键都没声明 ⇒ 如实说"未开放"，不装样子。
         // 值仍走 providerParams 逃生舱（buildProviderParams 对账 allParamKeys）。
-        resKeys.length || (effProv && (kind === 'image' || kind === 'video'))
+        // 2026-12-10 用户反馈「怎么选择分辨率，并没有」：video 在 provider=auto（引擎未选）时
+        // effProv=null ⇒ 旧门控整块隐藏分辨率 ⇒ 改为 video 恒显（引擎不明显 auto-hint＋两引擎默认占位）。
+        resKeys.length || kind === 'image' || kind === 'video'
           ? h('div', { style: PS.section, 'data-media-create-resolution': effProv || 'auto' },
             h('div', { style: PS.sectionTitle }, tk(t, 'createResTitle')),
+            // 2026-12-10 人性化（用户「把分辨率和配方结合好来」）：video 分辨率跟配方/模式走——
+            // 配方行明示 t2v/i2v/r2v；比例行首键＝跟随参考图（有图默认）；比例芯片＝精确比例档；
+            // 裸宽高框收进「自定义」开关；r2v 给 match/max 尺寸档；冲突显式警告。image 路径不动。
+            kind === 'video' ? (() => {
+              const selId = selMode === 'r2v' ? (refAssetIds[0] || '') : refAssetId;
+              const it = selId ? (refItems || []).find((x) => x.assetId === selId) : null;
+              const w = pparams.width, hgt = pparams.height;
+              const explicit = w != null && w !== '' && hgt != null && hgt !== '';
+              const ew = explicit ? Number(w) : 0, eh = explicit ? Number(hgt) : 0;
+              const mode = selMode === 'r2v' ? 'r2v' : (it ? 'i2v' : 't2v');
+              const eng = videoEngineDefaults && videoEngineDefaults.engine;
+              const chipOn = (c) => explicit && String(w) === c.width && String(hgt) === c.height;
+              const refRatio = it && it.width && it.height ? (it.width / it.height) : 0;
+              const conflict = explicit && it && refRatio > 0 && eh > 0 && (Math.abs((ew / eh) - refRatio) / refRatio) > 0.02;
+              return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                h('div', { style: PS.meta, 'data-media-create-res-recipe': true },
+                  eng ? tk(t, 'resRecipeLine').replace('{e}', String(eng)).replace('{m}', mode) : tk(t, 'resRecipeAuto')),
+                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+                  h('span', { style: PS.meta }, tk(t, 'resRatioLabel')),
+                  it ? h('button', {
+                    type: 'button', style: !explicit ? CHIP_STYLE_ON : CHIP_STYLE,
+                    'data-media-create-res-follow': true,
+                    onClick: () => setPparams((prev) => { const { width, height, ...rest } = prev; return rest; }),
+                  }, tk(t, 'resFollowChip').replace('{w}', String(it.width)).replace('{h}', String(it.height))) : null,
+                  CREATE_RES_CHIPS.map((c) => h('button', {
+                    key: c.dict, type: 'button', style: chipOn(c) ? CHIP_STYLE_ON : CHIP_STYLE,
+                    'data-media-create-res-chip': c.dict,
+                    onClick: () => setPparams((prev) => ({ ...prev, width: c.width, height: c.height })),
+                  }, tk(t, c.dict))),
+                  h('button', {
+                    type: 'button', style: customRes ? CHIP_STYLE_ON : CHIP_STYLE,
+                    'data-media-create-res-custom': true,
+                    onClick: () => setCustomRes(!customRes),
+                  }, tk(t, 'resCustomChip'))),
+                customRes ? h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                  h('input', { type: 'number', min: 1, style: inputStyle, value: String(w ?? ''), placeholder: '512',
+                    onChange: (e) => setPparams((prev) => ({ ...prev, width: e.target.value })), 'data-media-create-res-width': true }),
+                  h('span', { style: PS.meta }, '×'),
+                  h('input', { type: 'number', min: 1, style: inputStyle, value: String(hgt ?? ''), placeholder: '512',
+                    onChange: (e) => setPparams((prev) => ({ ...prev, height: e.target.value })), 'data-media-create-res-height': true }),
+                  h('span', { style: PS.meta }, tk(t, 'resStep32Hint'))) : null,
+                mode === 'i2v' && !explicit
+                  ? h('div', { style: PS.meta, 'data-media-create-res-derived': true }, tk(t, 'resI2vFollow'))
+                  : null,
+                mode === 'i2v' && explicit && conflict
+                  ? h('div', { style: { ...PS.meta, color: 'var(--dsw-alias-state-warn-primary)' }, 'data-media-create-res-conflict': true }, tk(t, 'resConflictWarn'))
+                  : null,
+                mode === 'r2v' ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                  h('button', { type: 'button', style: (pparams.refImageSize ?? 'match') === 'match' ? CHIP_STYLE_ON : CHIP_STYLE,
+                    'data-media-create-res-refsize': 'match',
+                    onClick: () => setPparams((prev) => ({ ...prev, refImageSize: 'match' })) }, tk(t, 'resR2vMatch')),
+                  h('button', { type: 'button', style: pparams.refImageSize === 'max' ? CHIP_STYLE_ON : CHIP_STYLE,
+                    'data-media-create-res-refsize': 'max',
+                    onClick: () => setPparams((prev) => ({ ...prev, refImageSize: 'max' })) }, tk(t, 'resR2vMax'))) : null,
+                mode === 't2v' && videoEngineDefaults && !explicit
+                  ? h('div', { style: PS.meta },
+                      tk(t, 'resT2vDefault').replace('{w}', String(videoEngineDefaults.width)).replace('{h}', String(videoEngineDefaults.height)))
+                  : null,
+                !explicit && !it
+                  ? h('div', { style: PS.meta, 'data-media-create-res-auto-hint': true }, tk(t, 'videoResAutoHint'))
+                  : null);
+            })() : null,
+            kind !== 'video' ? h('div', { style: { display: 'contents' } },
             // 参考图在场 ⇒ 分辨率默认走原图比例派生（提交时服务端算）；显式宽×高最优先。
             // 2026-12-09 r2v：派生源按模式读——r2v＝首张（provider resolveAspectDims 取
             // refs[0]，同口径），其余＝refAssetId。
             (() => {
               const selId = selMode === 'r2v' ? (refAssetIds[0] || '') : refAssetId;
               const it = selId ? (refItems || []).find((x) => x.assetId === selId) : null;
-              return it
-                ? h('div', { style: PS.meta, 'data-media-create-res-derived': true },
-                  tk(t, 'createResDerived')
-                    .replace('{w}', String(it.width))
-                    .replace('{h}', String(it.height)))
-                : null;
+              if (!it) return null;
+              // 2026-12-10 人性化（用户问「选过分辨率再选图会是什么结果」）：赢家恒显式——
+              // 无显式 ⇒ 显「跟随参考图比例」；有显式 ⇒ 显「你的分辨率优先」；比例冲突 ⇒
+              // 警告＋一键「跟随参考图比例」（清 width/height 回派生路）。旧版恒显参考图
+              // 尺寸暗示派生、显式在场却不变提示＝所显≠所生效，不人性。
+              const w = pparams.width, hgt = pparams.height;
+              const explicit = w != null && w !== '' && hgt != null && hgt !== '';
+              const ew = explicit ? Number(w) : 0, eh = explicit ? Number(hgt) : 0;
+              const conflict = explicit && eh > 0 && (Math.abs((ew / eh) - (it.width / it.height)) / (it.width / it.height)) > 0.02;
+              return h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }, 'data-media-create-res-derived': true },
+                explicit
+                  ? h('span', { style: conflict ? { ...PS.meta, color: 'var(--dsw-alias-state-warn-primary)' } : PS.meta },
+                      tk(t, 'resDerivedExplicit').replace('{w}', String(ew)).replace('{h}', String(eh)))
+                  : h('span', { style: PS.meta },
+                      tk(t, 'resDerivedFollow').replace('{w}', String(it.width)).replace('{h}', String(it.height))),
+                conflict
+                  ? h('span', { style: { ...PS.meta, color: 'var(--dsw-alias-state-warn-primary)' } }, tk(t, 'resConflictWarn'))
+                  : null,
+                conflict
+                  ? h('button', {
+                      type: 'button', style: PS.btn,
+                      'data-media-create-res-follow-ref': true,
+                      onClick: () => setPparams((prev) => { const { width, height, ...rest } = prev; return rest; }),
+                    }, tk(t, 'resFollowRef'))
+                  : null);
             })(),
-            resKeys.length
+            (resKeys.length || kind === 'video')
               ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 } },
                 resPresetSupported
                   ? h('div', { style: fieldStyle },
@@ -3795,7 +3889,7 @@ function assetPreview(item, t, onImageClick, altText) {
                       h('option', { value: '' }, tk(t, 'createResCustom')),
                       CREATE_COMFY_PRESETS.map((p) => h('option', { key: p, value: p }, p))))
                   : null,
-                resKeys.includes('width')
+                (resKeys.includes('width') || kind === 'video')
                   ? h('div', { style: fieldStyle },
                     h('label', { style: labelStyle }, tk(t, 'createWidth')),
                     h('input', {
@@ -3809,7 +3903,7 @@ function assetPreview(item, t, onImageClick, altText) {
                       'data-media-create-res-width': true,
                     }))
                   : null,
-                resKeys.includes('height')
+                (resKeys.includes('height') || kind === 'video')
                   ? h('div', { style: fieldStyle },
                     h('label', { style: labelStyle }, tk(t, 'createHeight')),
                     h('input', {
@@ -3832,7 +3926,8 @@ function assetPreview(item, t, onImageClick, altText) {
                 // comfyui/video 声明；与 preset 档位并存，编译序 pp > preset 不冲突）。
                 // **video 不给 preset 档位**（服务端形状错配 provider.mjs:323-328，如实）。
                 // 批次 F 修订：chips 改比例语义档（dict 键），渲染读 c.dict 不读 c.label。
-                (kind === 'image' || kind === 'video') && resKeys.includes('width') && resKeys.includes('height')
+                ((kind === 'image' || kind === 'video') && resKeys.includes('width') && resKeys.includes('height'))
+                  || kind === 'video'
                   ? h('div', { style: { gridColumn: '1 / -1', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
                     h('span', { style: PS.meta }, tk(t, 'resChipsLabel')),
                     CREATE_RES_CHIPS.map((c) => h('button', {
@@ -3861,6 +3956,8 @@ function assetPreview(item, t, onImageClick, altText) {
                       onClick: () => setPparams((prev) => ({ ...prev, size: '1024x576' })),
                     }, '1024×576'))
                   : h('span', { 'data-media-create-res-unsupported': true }, tk(t, 'createResUnsupported'))))
+            : null,
+            )
           : null,
         // 能力接通状态：未接通/空注册表如实说，不装样子。
         capsError

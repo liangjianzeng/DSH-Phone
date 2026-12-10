@@ -327,13 +327,11 @@ async function bootAssets(opts = {}) {
   // G-5 同步（2026-12-09 UX 打磨，披露）：phone 形态资产面板默认折叠——
   // 先验折叠条锚点与默认态，点击展开后再测分组视图（旧版直接点 scene 芯片
   // 在折叠态下找不到目标）。
+  // 2026-12-10 用户反馈推翻 G-5 内层折叠条（披露）：双标题＋两次点击才出列表 ⇒ 内层条整块移除、
+  // 列表默认直出；锚点 data-media-asset-collapse 退役；phone 折叠诉求由外层 section 头承担。
   const bar = find(drv.root, (e) => e.props && 'data-media-asset-collapse' in e.props);
-  ok(!!bar && bar.props['data-media-asset-collapse'] === 'collapsed', '②b phone 形态资产面板默认折叠（G-5 折叠条锚点）');
-  bar.props.onClick();
-  drv.renderOnce();
-  await drv.flush();
-  const bar2 = find(drv.root, (e) => e.props && 'data-media-asset-collapse' in e.props);
-  ok(!!bar2 && bar2.props['data-media-asset-collapse'] === 'expanded', '②b 点折叠条 ⇒ 展开态');
+  ok(!bar, '②b 内层折叠条退役（用户反馈：双标题/两次点击）');
+  ok(!!find(drv.root, (e) => e.props && e.props['data-media-asset'] === 'img-1'), '②b phone 形态列表默认直出（一次点击出列表）');
   const sceneChip = find(drv.root, (e) => e.props && e.props['data-media-asset-mode'] === 'scene');
   sceneChip.props.onClick();
   drv.renderOnce();

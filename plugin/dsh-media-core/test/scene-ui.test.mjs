@@ -146,7 +146,7 @@ function textOf(el) {
 
 // ── mock 资产库（真形状：items 带 mime/kind/role/objectUrl，src/tools/index.mjs:860）──
 const MOCK_IMAGES = [
-  { assetId: 'img-1', mime: 'image/png', kind: 'image', role: null, scene: null, objectUrl: '/media/objects/img-1' },
+  { assetId: 'img-1', mime: 'image/png', kind: 'image', role: null, scene: null, objectUrl: '/media/objects/img-1', width: 1024, height: 768 },
   { assetId: 'img-2', mime: 'image/jpeg', kind: 'image', role: null, scene: null, objectUrl: '/media/objects/img-2' },
 ];
 const MOCK_FRAMES = [1, 2, 3, 4].map((n) => ({
@@ -294,6 +294,45 @@ const hasAttr = (name) => Object.assign(((e) => e.props && name in e.props), { l
   await drv.click(attr('data-media-scene-back-std', true));
   ok(!!drv.q(attr('data-media-create-kind', true)) && !!drv.q(attr('data-media-create-prompt', true)) && !!drv.q(attr('data-media-create-submit', true)),
     '① 切回 std ⇒ 标准表单锚点完好（切换不破坏）');
+  for (const d of inst.reg.disposers) d();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ①b 2026-12-10 用户反馈「怎么选择分辨率，并没有」钉：video（引擎未选＝provider=auto）
+//    分辨率块恒显＋宽×高输入在场（旧门控 effProv 非空才显 ⇒ 用户找不到选择器）。
+// ═══════════════════════════════════════════════════════════════════════════
+{
+  const inst = await boot();
+  const drv = makeDriver(inst, { t, ...inst.createEntry.inject(), send: async () => ({ sessionId: 's1', created: false }) });
+  await drv.mount();
+  await drv.input(attr('data-media-create-kind', true), { value: 'video' });
+  ok(!!drv.q(hasAttr('data-media-create-resolution')), '①b video 分辨率块恒显（provider=auto 引擎未选亦在场）');
+  ok(!drv.q(attr('data-media-create-res-width', true)), '①b 自定义默认关（裸宽高框藏起，人性化）');
+  await drv.click(Object.assign(((e) => e.props && 'data-media-create-res-custom' in e.props), { label: 'custom' }));
+  ok(!!drv.q(attr('data-media-create-res-width', true)) && !!drv.q(attr('data-media-create-res-height', true)), '①b 点自定义 ⇒ 宽×高输入在场');
+  ok(!!drv.q(hasAttr('data-media-create-res-recipe')), '①b 配方行在场（分辨率跟配方走）');
+  for (const d of inst.reg.disposers) d();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ①c 2026-12-10 人性化钉（用户问「选过分辨率再选图会是什么结果」）：赢家恒显式——
+//    无显式⇒跟随参考图比例；显式⇒你的分辨率优先；比例冲突⇒警告＋一键跟随。
+// ═══════════════════════════════════════════════════════════════════════════
+{
+  const inst = await boot();
+  const drv = makeDriver(inst, { t, ...inst.createEntry.inject(), send: async () => ({ sessionId: 's1', created: false }) });
+  await drv.mount();
+  await drv.input(attr('data-media-create-kind', true), { value: 'video' });
+  const tile = Object.assign(((e) => e.props && e.props['data-media-create-ref-tile'] === 'img-1'), { label: 'ref-tile img-1' });
+  await drv.click(tile);
+  ok(!!drv.q(attr('data-media-create-res-derived', true)), '①c 参考图在场 ⇒ 跟随参考图提示在场（默认）');
+  ok(!drv.q(attr('data-media-create-res-conflict', true)), '①c 无显式 ⇒ 无冲突警告');
+  await drv.click(Object.assign(((e) => e.props && 'data-media-create-res-custom' in e.props), { label: 'custom' }));
+  await drv.input(attr('data-media-create-res-width', true), { value: '512' });
+  await drv.input(attr('data-media-create-res-height', true), { value: '512' });
+  ok(!!drv.q(attr('data-media-create-res-conflict', true)), '①c 显式 512×512 vs 参考图 4:3 ⇒ 冲突警告在场');
+  await drv.click(Object.assign(((e) => e.props && 'data-media-create-res-follow' in e.props), { label: 'follow' }));
+  ok(!drv.q(attr('data-media-create-res-conflict', true)) && !!drv.q(attr('data-media-create-res-derived', true)), '①c 点跟随参考图 ⇒ 显式清除、回跟随比例');
   for (const d of inst.reg.disposers) d();
 }
 
