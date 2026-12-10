@@ -14,7 +14,7 @@
 //     评审卡 body 经 `ctx.actionCards.register({ action: 'media.review', … })` 挂进它。
 
 /** 四个 media_* 工具的 wire name（与 src/tools/definitions.mjs 的 name 一一对应）。 */
-export const MEDIA_TOOL_NAMES = Object.freeze(['media_generate', 'media_job', 'media_asset', 'media_service']);
+export const MEDIA_TOOL_NAMES = Object.freeze(['media_generate', 'media_job', 'media_asset', 'media_service', 'media_scene']);
 
 /** `tool.call.toolview` 的注册键 = 工具 wire name（keyed slot，key 必填）。 */
 export const TOOLVIEW_SLOT = 'tool.call.toolview';

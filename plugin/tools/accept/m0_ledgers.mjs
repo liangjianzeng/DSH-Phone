@@ -241,9 +241,9 @@ async function caseStats(h, ctx) {
       written.push(await domains.stats.table('events').get(core.statAppender.seqKey(rec.seq)));
     }
     deepEq(written.map((w) => w.kind), STAT_KINDS, '读回来的 kind 顺序必须一致');
-    const missingFromEnum = STAT_KINDS.filter((k) => !['submit', 'start', 'firstbyte', 'settle', 'cancel', 'queue_wait', 'vram_grant', 'quota', 'egress', 'card_shown', 'card_act', 'acl_denied', 'consent', 'publish', 'purge'].includes(k));
+    const missingFromEnum = STAT_KINDS.filter((k) => !['submit', 'start', 'firstbyte', 'settle', 'cancel', 'queue_wait', 'vram_grant', 'quota', 'egress', 'card_shown', 'card_act', 'acl_denied', 'consent', 'publish', 'purge', 'scene'].includes(k));
     ok(!missingFromEnum.length, `枚举漂移：${missingFromEnum.join(',')}`);
-    return { detail: `${STAT_KINDS.length}/15 全可写（含 card_shown/card_act/acl_denied/consent/publish/purge）` };
+    return { detail: `${STAT_KINDS.length}/16 全可写（含 card_shown/card_act/acl_denied/consent/publish/purge/scene）` };
   });
   void home;
   return {};

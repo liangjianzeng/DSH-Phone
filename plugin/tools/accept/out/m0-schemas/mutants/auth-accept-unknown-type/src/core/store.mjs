@@ -11,6 +11,7 @@
 'use strict';
 import { createLedgers } from '../ledgers/index.mjs';
 import { err } from './errors.mjs';
+import { ASSET_INDEX_TABLES } from './asset-index.mjs';
 
 export { STAT_KINDS, PHYSICAL_COLUMNS, SETTLEMENT_WORDS, seqKey, SEQ_PREFIX, SEQ_WIDTH, CACHE_REPLAY_RULE } from '../ledgers/vocab.mjs';
 import './vocabcheck.mjs';   // 加载期词表体检（缺词即起不来，见该文件注释）
@@ -51,6 +52,10 @@ export function createStore({ domains, clock = () => Date.now(), log = () => {},
     manifestsTable: T('assets', 'manifests'),
     bySessionTable: T('assets', 'bySession'),
     deletedTable: T('assets', 'deleted'),
+    // 2026-12-09 W1：资产双索引（物理名 snake_case，真宿主 UNIT_NAME_RE 在册；
+    // 逻辑名 byScene/byRole 保留在 API 面——asset-index.mjs 的 ASSET_INDEX_TABLES 同源）。
+    bySceneTable: T('assets', ASSET_INDEX_TABLES.byScene),
+    byRoleTable: T('assets', ASSET_INDEX_TABLES.byRole),
     assetsGlobal: G('assets'),
     modelsTable: T('models', 'refs'),
     originsTable: T('models', 'origins'),

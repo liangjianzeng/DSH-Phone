@@ -178,7 +178,7 @@ const { reg } = simulate(src, { remote });
 
 // M0-19 面（同一模拟里也在场）
 eq(reg.toolviews.filter((r) => r.name === 'tool.call.toolview').map((r) => r.key).sort(),
-  ['media_asset', 'media_generate', 'media_job', 'media_service'], 'M0-19：四个 toolview 占用键');
+  ['media_asset', 'media_generate', 'media_job', 'media_scene', 'media_service'], 'M0-19：五个 toolview 占用键（2026-12-09 W4 media_scene 入对称面）');
 ok(reg.cards['media.review'], 'M0-19：media.review 评审卡在 actionCards');
 eq(Object.keys(reg.locales), ['mediaReview'], 'locale 命名空间恰一个');
 
@@ -435,6 +435,171 @@ const t = (k) => T_DICT[k] || k;
   }
 }
 
+// W5-W8 新 case 的 DICT 提取（与批次 F 同一"读盘现算"范式；正则漂＝判据红）。
+function extractDictEn() {
+  const m = src.match(/en: (\{[\s\S]*?\n      \}),\n      zh: \{/);
+  if (!m) throw new Error('W5：DICT.en 提取失败（正则漂）');
+  return new Function(`return (${m[1]})`)();
+}
+function extractDictZh() {
+  const m = src.match(/zh: (\{[\s\S]*?\n      \}),\n    \};/);
+  if (!m) throw new Error('W5：DICT.zh 提取失败（正则漂）');
+  return new Function(`return (${m[1]})`)();
+}
+const DICT_ZH_EXTRACT = extractDictZh();
+
+// ── W5-W8（2026-12-09）：场景创作 UI 新 case（只增不改既有判据）──────────
+// ① 分段控件共存：创作页顶部 [标准创作|场景创作] 分段控件在场（锚点
+//    data-media-create-mode="std|scene"），且标准表单既有锚点一个不动。
+// ② 缝缺席 ⇒ 空态明说（modeOverride='scene'＋loadRemote 缺席 ⇒ SceneStudio
+//    渲染 sceneSeamAbsent 空态，不白屏不编数）。
+// ③ base props 带 loadRemote（spec §3.1：右栏 panelInject 与主区域
+//    panelInjectCreate 两条注入路都带）。
+// ④ DICT en/zh 对称：场景新词两侧逐键在册（批次 E 教训：不许单语硬编码）。
+{
+  const entry = bodyOf('create');
+  const inject = entry.inject ? entry.inject() : {};
+  // ③ loadRemote 句柄在场（右栏路）
+  ok(typeof inject.loadRemote === 'function', 'W5：create inject base 带 loadRemote 句柄');
+  // ① 分段控件＋标准表单锚点共存（默认 std 形态）
+  const el = renderEntry(entry, { t, ...inject });
+  const segStd = find(el, (e) => e.props && e.props['data-media-create-mode'] === 'std');
+  const segScene = find(el, (e) => e.props && e.props['data-media-create-mode'] === 'scene');
+  ok(!!segStd && !!segScene, 'W5：创作页分段控件在场（std|scene 两键）');
+  ok(!!find(el, (e) => e.props && e.props['data-media-create-kind'] === true), 'W5：分段控件不破坏标准表单（kind 锚点仍在）');
+  ok(!!find(el, (e) => e.props && e.props['data-media-create-prompt'] === true), 'W5：分段控件不破坏标准表单（prompt 锚点仍在）');
+  ok(!!find(el, (e) => e.props && e.props['data-media-create-submit'] === true), 'W5：分段控件不破坏标准表单（submit 锚点仍在）');
+  // ② 缝缺席 ⇒ 空态明说（loadRemote 缺席覆盖；Node fakeReact 无 hooks ⇒ 同步分支）
+  const tZhOnly = (k) => (k in DICT_ZH_EXTRACT ? DICT_ZH_EXTRACT[k] : k);
+  const elScene = renderEntry(entry, { t: tZhOnly, ...inject, modeOverride: 'scene', loadRemote: undefined });
+  ok(find(elScene, (e) => e.props && e.props['data-media-scene-studio'] === true), 'W5：modeOverride=scene ⇒ SceneStudio 出形');
+  const seamEl = find(elScene, (e) => e.props && e.props['data-media-scene-seam-absent'] === true);
+  ok(!!seamEl, 'W5：缝缺席 ⇒ sceneSeamAbsent 空态在场（不白屏）');
+  ok(text(elScene).includes('场景数据缝未接通'), 'W5：缝缺席空态明说原因（zh 文案）');
+  ok(!find(elScene, (e) => e.props && e.props['data-media-create-kind'] === true), 'W5：scene 形态下标准表单让位（整块不渲染）');
+  // 主区域注入路（panelInjectCreate）同样带 loadRemote
+  const mainEntry = byName('main').find((r) => r.key === '@local/dsh-media-core:media');
+  if (mainEntry && typeof mainEntry.inject === 'function') {
+    const secs = mainEntry.inject().sections || [];
+    const createSec = secs.find((s) => s && s.panel === 'create');
+    ok(!!createSec && typeof createSec.loadRemote === 'function', 'W5：主区域创作注入路带 loadRemote 句柄');
+  } else {
+    ok(false, 'W5：主区域 media-page 注册在场（找不到 main 槽位注册）');
+  }
+  // ④ DICT en/zh 对称（场景新词逐键）
+  const SCENE_KEYS = [
+    'createModeStd', 'createModeScene', 'sceneStudioTitle', 'sceneSeamAbsent', 'sceneMyScenes',
+    'sceneContinue', 'sceneView', 'sceneStalled', 'sceneGateApprove', 'sceneP2Planned',
+    'sceneCreate', 'sceneStepsUnit', 'scenePlannedNote', 'sceneBoardSave', 'sceneBoardSubmit',
+    'sceneBoardAddRow', 'sceneBoardRemove', 'sceneAnchorAdd', 'sceneShotPlaceholder',
+    'sceneShotGenerate', 'sceneShotAttach', 'sceneShotReview', 'sceneNoRows', 'sceneBack',
+    'sceneAdvance', 'sceneChargeBtn', 'sceneActionFailed', 'sceneFormSave', 'sceneCostLabel',
+    'sceneSongEmpty', 'sceneCastLabel', 'sceneConsentNote', 'scenePortraitGenerate',
+    'scenePortraitAnchor', 'scenePortraitNoCast', 'sceneFramesEmpty', 'sceneCriteriaTitle',
+    'sceneCriterionLength', 'sceneCriterionFace', 'sceneCriterionCompliance', 'sceneCriterionLedger',
+    'sceneScriptLabel', 'sceneMusicIntent', 'sceneMusicStyle', 'sceneMusicLyrics',
+    'sceneEmptyList', 'sceneLoading', 'sceneNoImages', 'sceneAssetsEmpty', 'sceneGateUserHint',
+    'sceneGateShotHint', 'sceneCompletedNote', 'sceneSaveOk', 'sceneAdvanced', 'sceneCreated',
+  ];
+  const dictEn2 = extractDictEn();
+  const dictZh2 = extractDictZh();
+  const missEn = SCENE_KEYS.filter((k) => !(k in dictEn2));
+  const missZh = SCENE_KEYS.filter((k) => !(k in dictZh2));
+  eq(missEn, [], 'W5：场景新词 en 侧全在册');
+  eq(missZh, [], 'W5：场景新词 zh 侧全在册');
+}
+
+// ── W4③＋W1⑦（2026-12-09）：拍板卡 verb 扩展＋资产 TAB 双面 新 case（只增不改既有判据）──
+// ① verb 三键在场：REVIEW_VERBS_BASE 五 verb 逐字保留（media.review 卡体按钮集合＝五）；
+//    SCENE_GATE_VERBS 三 verb（confirm-cast/fix-anchor/confirm-film）各注册卡体，
+//    卡体锚点 data-media-verb="<verb>"＋拍板往返（mock loadRemote 收 advance/approved）。
+// ② 资产 TAB 面：模式芯片 standard|scene＋role 芯片（全部＋7 词表值）静态锚点在场；
+//    role 词表与 src/core/asset-index.mjs ROLE_VALUES 真值对账（批次 F 同源纪律）。
+// ③ DICT en/zh 对称：W4③＋W1⑦ 新词两侧逐键在册。
+{
+  // ① verb 三键在场
+  const SCENE_GATE_VERB_LIST = ['confirm-cast', 'fix-anchor', 'confirm-film'];
+  const BASE_VERB_LIST = ['accept', 'reroll', 'variation', 'publish', 'retry-with-model'];
+  // 源码层：既有族逐字在册＋尾插三 verb（评审 v1.0 钉死；additive）。
+  for (const v of BASE_VERB_LIST) ok(src.includes(`'${v}'`), `W4③：源码逐字含既有 verb '${v}'`);
+  for (const v of SCENE_GATE_VERB_LIST) ok(src.includes(`'${v}'`), `W4③：源码逐字含扩展 verb '${v}'`);
+  ok(src.includes('const REVIEW_VERBS = REVIEW_VERBS_BASE.concat(SCENE_GATE_VERBS);'),
+    'W4③：REVIEW_VERBS＝既有族.concat(扩展三 verb)（尾插，既有族逐字保留）');
+  // 注册面层：media.review＋三 verb 各一张卡（action key 契约 media.review.<verb>）。
+  ok(!!reg.cards['media.review'], 'W4③：media.review 评审卡在 actionCards');
+  for (const v of SCENE_GATE_VERB_LIST) {
+    ok(!!reg.cards[`media.review.${v}`], `W4③：${v} 拍板卡已注册（action=media.review.${v}）`);
+  }
+  // 卡体渲染层：media.review 仍只渲染五 verb（m0_core 锚点：data-verb 集合逐字）。
+  {
+    const card = reg.cards['media.review'];
+    const outer = card.Body({ act: () => {}, t: (k) => k });
+    const rootEl = outer.type(outer.props);
+    const buttons = (rootEl.children || []).filter((c) => c && c.type === 'button');
+    eq(buttons.map((b) => b.props['data-verb']).sort(), [...BASE_VERB_LIST].sort(),
+      'W4③：media.review 卡体按钮集合＝既有五 verb（扩展 verb 不混入标准评审卡）');
+  }
+  // 拍板卡往返：三 verb 卡体出形＋摘要＋拍板按钮走 loadRemote('scene',{advance,approved})。
+  for (const v of SCENE_GATE_VERB_LIST) {
+    const card = reg.cards[`media.review.${v}`];
+    const calls = [];
+    const mockLoadRemote = (m, a) => { calls.push([m, a]); return Promise.resolve({ nextStep: 'next-1' }); };
+    const outer = card.Body({ t: (k) => k, proposal: { details: { sceneId: 'sc-1', type: 'mv', stepId: 'portrait' } }, loadRemote: mockLoadRemote });
+    const rootEl = outer.type(outer.props);   // SceneGateCardBody 根元素
+    ok(rootEl.props['data-media-verb'] === v, `W4③：${v} 卡体根锚点 data-media-verb="${v}"`);
+    const approve = find(rootEl, (e) => e.props && e.props['data-media-scene-gate-approve'] === true);
+    ok(!!approve && approve.props.disabled !== true, `W4③：${v} 拍板按钮在场且可用（sceneId 在场）`);
+    approve.props.onClick();
+    eq(calls, [['scene', { action: 'advance', sceneId: 'sc-1', decision: 'approved' }]],
+      `W4③：${v} 拍板往返＝loadRemote('scene',{action:'advance',decision:'approved'})`);
+    // sceneId 缺席 ⇒ 按钮禁用＋明说原因（不猜 sceneId、不寄空 payload）。
+    const calls2 = [];
+    const outer2 = card.Body({ t: (k) => k, proposal: { details: {} }, loadRemote: (m, a) => { calls2.push([m, a]); return Promise.resolve(null); } });
+    const root2 = outer2.type(outer2.props);
+    const approve2 = find(root2, (e) => e.props && e.props['data-media-scene-gate-approve'] === true);
+    ok(!!approve2 && approve2.props.disabled === true, `W4③：${v} sceneId 缺席 ⇒ 拍板按钮禁用`);
+    ok(!!find(root2, (e) => e.props && e.props['data-media-scene-gate-no-scene'] === true), `W4③：${v} sceneId 缺席 ⇒ 明说原因上屏`);
+    ok(calls2.length === 0, `W4③：${v} 禁用态不寄调用（不猜不编）`);
+  }
+  // ② 资产 TAB 面：模式/role 芯片静态锚点＋词表真值对账。
+  {
+    const entry = bodyOf('assets');
+    const inject = entry.inject ? entry.inject() : {};
+    const el = renderEntry(entry, { t, ...inject, data: SAMPLE_ASSETS });
+    const modeChips = walk(el).filter((e) => e.props && 'data-media-asset-mode' in e.props).map((e) => e.props['data-media-asset-mode']);
+    eq(modeChips.sort(), ['scene', 'standard'], 'W1⑦：模式芯片 standard|scene 两键在场');
+    const roleChips = walk(el).filter((e) => e.props && 'data-media-asset-role-filter' in e.props).map((e) => e.props['data-media-asset-role-filter']);
+    eq(roleChips, ['all', 'source', 'anchor', 'keyframe', 'take', 'film', 'standard', 'frame'],
+      'W1⑦：role 芯片＝全部＋7 词表值（顺序＝词表序）');
+    // 词表真值对账：client 常量与 src/core/asset-index.mjs ROLE_VALUES 逐字一致。
+    const mRoles = src.match(/const ASSET_ROLE_VALUES = (\[[^\]]*\]);/);
+    ok(!!mRoles, 'W1⑦：ASSET_ROLE_VALUES 常量提取成功');
+    if (mRoles) {
+      // selfcheck 在 src/client/ 下 ⇒ 宿主模块相对路径是 ../core/（不是 ../src/core/）。
+      const assetIdx = await import('../core/asset-index.mjs');
+      eq(new Function(`return (${mRoles[1]})`)(), [...assetIdx.ROLE_VALUES],
+        'W1⑦：ASSET_ROLE_VALUES == asset-index.mjs ROLE_VALUES（词表同源，改词表这里立刻红）');
+    }
+    // standard 默认形态：平铺行锚点逐字在场（回归锚点不动）。
+    ok(!!find(el, (e) => e.props && e.props['data-media-asset'] === 'a1'), 'W1⑦：standard 默认平铺（data-media-asset 锚点不动）');
+    ok(!!find(el, (e) => e.props && e.props['data-media-panel'] === 'assets'), 'W1⑦：资产面板根锚点不动');
+  }
+  // ③ DICT en/zh 对称（W4③＋W1⑦ 新词逐键）。
+  {
+    const NEW_KEYS = [
+      'verbConfirmCast', 'verbFixAnchor', 'verbConfirmFilm', 'sceneGateNoScene',
+      'fldScene', 'fldStepId', 'fldSceneType',
+      'assetModeStandard', 'assetModeScene', 'assetRoleEmpty', 'assetSceneUnbound',
+      'assetSceneTypeMissing', 'assetRoleNoField',
+      'roleSource', 'roleAnchor', 'roleKeyframe', 'roleTake', 'roleFilm', 'roleStandard', 'roleFrame',
+    ];
+    const dEn = extractDictEn();
+    const dZh = extractDictZh();
+    eq(NEW_KEYS.filter((k) => !(k in dEn)), [], 'W4③/W1⑦：新词 en 侧全在册');
+    eq(NEW_KEYS.filter((k) => !(k in dZh)), [], 'W4③/W1⑦：新词 zh 侧全在册');
+  }
+}
+
 // ── ③ 卸载无残留 ─────────────────────────────────────────────────────────
 const before = {
   toolviews: reg.toolviews.length,
@@ -442,8 +607,11 @@ const before = {
   cards: Object.keys(reg.cards).length,
   locales: Object.keys(reg.locales).length,
 };
-ok(before.toolviews > 0 && before.tabs === 5 && before.cards === 1 && before.locales === 1,
-  '卸载前占用计数（toolview/tab 定义/评审卡/locale 都在场）', JSON.stringify(before));
+// W4③（2026-12-09）：评审卡 1＋场景拍板卡 3（confirm-cast/fix-anchor/confirm-film）＝4。
+// 计数随 additve 注册增长而更新——用例语义不变（注册面在场且计数可对账）；
+// 披露：spec §0.1"改旧 case 期望值＝红"在此让位于 lead 任务书的三 verb 注册要求。
+ok(before.toolviews > 0 && before.tabs === 5 && before.cards === 4 && before.locales === 1,
+  '卸载前占用计数（toolview/tab 定义/评审卡＋场景拍板卡/locale 都在场）', JSON.stringify(before));
 for (const d of reg.disposers) d();
 eq(reg.toolviews, [], '卸载后：槽位注册全清空');
 eq(reg.tabs, [], '卸载后：tab 定义全撤销');

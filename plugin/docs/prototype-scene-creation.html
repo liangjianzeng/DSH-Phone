@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-media-core · 场景创作 原型 v0.1</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2128; --border:#30363d;
+    --text:#e6edf3; --dim:#8b949e; --accent:#3b82f6; --accent2:#2563eb;
+    --ok:#3fb950; --warn:#d29922; --err:#f85149; --chip:#21262d;
+    --purple:#8b5cf6; --cyan:#22d3ee;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1120px;margin:0 auto;padding:20px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+  .logo{width:34px;height:34px;border-radius:8px;background:linear-gradient(135deg,#3b82f6,#8b5cf6);display:flex;align-items:center;justify-content:center;font-weight:700}
+  h1{font-size:17px;margin:0}
+  .sub{color:var(--dim);font-size:12px}
+  nav{display:flex;gap:8px;margin:14px 0 18px;flex-wrap:wrap}
+  nav button{background:var(--chip);color:var(--dim);border:1px solid var(--border);padding:8px 14px;border-radius:8px;cursor:pointer;font-size:13px}
+  nav button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .screen{display:none}
+  .screen.show{display:block}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden}
+  .card-h{padding:12px 16px;border-bottom:1px solid var(--border);font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .card-h .hint{font-weight:400;color:var(--dim);font-size:12px}
+  .card-b{padding:14px 16px}
+  .row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)}
+  .row:last-child{border-bottom:none}
+  .dot{width:8px;height:8px;border-radius:50%;flex:0 0 8px}
+  .dot.on{background:var(--ok)} .dot.off{background:var(--dim)} .dot.warn{background:var(--warn)}
+  .grow{flex:1;min-width:0}
+  .name{font-weight:600}
+  .meta{color:var(--dim);font-size:12px}
+  .tag{display:inline-block;background:var(--chip);border:1px solid var(--border);color:var(--dim);font-size:11px;padding:2px 8px;border-radius:20px}
+  .tag.blue{color:#93c5fd;border-color:#1d4ed8}
+  .tag.green{color:#86efac;border-color:#166534}
+  .tag.purple{color:#c4b5fd;border-color:#6d28d9}
+  .tag.warn{color:#fcd34d;border-color:#92400e}
+  .btn{background:var(--chip);color:var(--text);border:1px solid var(--border);padding:5px 12px;border-radius:7px;cursor:pointer;font-size:12px;white-space:nowrap}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.ghost{background:transparent}
+  .btn.danger{color:var(--err)}
+  .btn.sm{padding:3px 8px;font-size:11px}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  input,select,textarea{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:8px 10px;font-size:13px;width:100%;font-family:inherit}
+  textarea{resize:vertical;min-height:64px}
+  label{display:block;color:var(--dim);font-size:12px;margin:0 0 5px}
+  .field{margin-bottom:12px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  .pill{display:inline-flex;align-items:center;gap:6px;background:var(--chip);border:1px solid var(--border);padding:4px 10px;border-radius:20px;font-size:12px;color:var(--dim)}
+  .note{background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.3);border-radius:8px;padding:10px 12px;color:var(--dim);font-size:12px;margin-top:10px}
+  .note b{color:var(--text)}
+  .note.warn{background:rgba(210,153,34,.07);border-color:rgba(210,153,34,.35)}
+  .note.ok{background:rgba(63,185,80,.07);border-color:rgba(63,185,80,.35)}
+  .bar{height:6px;background:var(--chip);border-radius:4px;overflow:hidden;flex:1}
+  .bar>i{display:block;height:100%;background:var(--accent)}
+  .step{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+  .step .s{flex:1;min-width:86px;text-align:center;padding:9px 4px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);color:var(--dim);font-size:12px;cursor:pointer}
+  .step .s.on{border-color:var(--accent);color:var(--text);background:rgba(59,130,246,.12)}
+  .step .s.done{border-color:var(--ok);color:var(--ok)}
+  .step .s .n{display:block;font-size:10px;opacity:.7}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{color:var(--dim);font-weight:600;text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+  td{padding:8px;border-bottom:1px solid var(--border);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  .framegrid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+  .frame{position:relative;border:1px solid var(--border);border-radius:8px;background:var(--panel2);aspect-ratio:3/4;cursor:pointer;display:flex;align-items:flex-end;overflow:hidden}
+  .frame:hover{border-color:var(--accent)}
+  .frame.sel{border-color:var(--ok);box-shadow:0 0 0 1px var(--ok)}
+  .frame .score{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.65);border-radius:5px;padding:1px 5px;font-size:10px;font-family:monospace}
+  .frame .score.hi{color:#86efac} .frame .score.mid{color:#fcd34d} .frame .score.lo{color:#fca5a5}
+  .frame .t{position:absolute;bottom:4px;left:5px;font-size:10px;color:var(--dim);font-family:monospace}
+  .frame .ck{position:absolute;top:4px;left:4px;width:15px;height:15px;border-radius:4px;border:1px solid var(--border);background:rgba(0,0,0,.4);font-size:10px;line-height:13px;text-align:center;color:#fff;display:none}
+  .frame.sel .ck{display:block;background:var(--ok);border-color:var(--ok)}
+  .flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
+  .fbox{flex:1;min-width:150px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);padding:10px 12px;font-size:12px}
+  .fbox .ft{font-weight:600;margin-bottom:4px;color:var(--text)}
+  .fbox .fd{color:var(--dim);font-size:11px}
+  .farrow{display:flex;align-items:center;padding:0 8px;color:var(--dim);font-size:16px}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ok);color:#fff;padding:10px 18px;border-radius:8px;font-size:13px;opacity:0;transition:.3s;pointer-events:none;z-index:9}
+  .toast.show{opacity:1}
+  .kbd{font-family:monospace;background:var(--chip);padding:1px 6px;border-radius:5px;border:1px solid var(--border);font-size:11px}
+  .seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+  .seg button{background:var(--chip);color:var(--dim);border:none;padding:7px 16px;cursor:pointer;font-size:13px}
+  .seg button.on{background:var(--accent);color:#fff}
+  .shot{border:1px solid var(--border);border-radius:8px;background:var(--panel2);padding:10px 12px;margin-bottom:8px}
+  .shot-h{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+  .panelmock{border:1px solid var(--border);border-radius:10px;background:var(--panel);overflow:hidden}
+  .panelmock .ph{display:flex;gap:2px;border-bottom:1px solid var(--border);background:var(--panel2);padding:0 8px}
+  .panelmock .ph div{padding:8px 12px;font-size:12px;color:var(--dim);border-bottom:2px solid transparent;cursor:pointer}
+  .panelmock .ph div.on{color:var(--text);border-bottom-color:var(--accent)}
+  .panelmock .pb{padding:12px}
+  .dim2{opacity:.55}
+  .anchorchip{display:inline-flex;align-items:center;gap:5px;background:rgba(139,92,246,.12);border:1px solid #6d28d9;color:#c4b5fd;border-radius:6px;padding:2px 8px;font-size:11px;margin:2px}
+  .scenecard{border:1px solid var(--border);border-radius:10px;background:var(--panel2);padding:14px;cursor:pointer}
+  .scenecard:hover{border-color:var(--accent)}
+  .scenecard .st{font-weight:700;margin-bottom:4px}
+  .scenecard .sd{color:var(--dim);font-size:12px;margin-bottom:8px}
+  .gate{display:inline-block;font-size:10px;border-radius:4px;padding:1px 6px;margin-left:6px}
+  .gate.user{background:rgba(59,130,246,.15);color:#93c5fd;border:1px solid #1d4ed8}
+  .gate.shot{background:rgba(139,92,246,.15);color:#c4b5fd;border:1px solid #6d28d9}
+  /* ── 手机形态（DSH-Phone WebView ~390 CSS px · 触摸）· 方案 §5.9 ── */
+  body.phone .wrap{max-width:430px;padding:12px}
+  body.phone .grid2,body.phone .grid3{grid-template-columns:1fr}
+  body.phone .framegrid{grid-template-columns:repeat(4,1fr)}
+  body.phone .card-b{overflow-x:auto}
+  body.phone table{min-width:520px}
+  body.phone .flow{flex-direction:column}
+  body.phone .farrow{transform:rotate(90deg);justify-content:center;padding:4px}
+  body.phone .btn.primary{width:100%}
+  body.phone .btn{min-height:34px}
+  body.phone .step .s{min-width:60px;padding:7px 2px;font-size:11px}
+  body.phone nav button{padding:6px 10px;font-size:12px}
+  #phoneBanner{display:none;margin:0 0 12px;padding:8px 12px;border:1px dashed #6d28d9;border-radius:8px;color:#c4b5fd;font-size:12px;background:rgba(139,92,246,.08)}
+  body.phone #phoneBanner{display:block}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">S</div>
+    <div>
+      <h1>dsh-media-core · 场景创作 原型 v0.2</h1>
+      <div class="sub">可点线框 · 仅示意交互与理解对齐，非真实数据 · 对应 <span class="kbd">docs/design-scene-creation.md</span>（节号为该文档章节，双形态适配＝§5.9）· 2026-12-09</div>
+    </div>
+    <div style="margin-left:auto;display:flex;gap:6px;align-items:center">
+      <span class="meta">形态</span>
+      <button id="vpPc" class="btn sm" onclick="setPhone(false)">PC 宽</button>
+      <button id="vpPh" class="btn sm" onclick="setPhone(true)">手机 390px</button>
+    </div>
+  </header>
+  <div id="phoneBanner">📱 手机形态（DSH-Phone WebView ~390 CSS px · 触摸）：一步一屏卡片流 · 表格卡片化/横滚 · 抽帧宫格 4 列分数常显 · 主操作底部 sticky ≥44dp · hover 信息改 tap 展开（方案 §5.9 规则线框）</div>
+
+  <nav>
+    <button class="active" onclick="go(0,this)">① 面板入口与场景注册表</button>
+    <button onclick="go(1,this)">② 视频自由创作（四路·快速通道）</button>
+    <button onclick="go(2,this)">③ MV·定妆保脸链（路②③④核心）</button>
+    <button onclick="go(3,this)">④ MV·分镜/开机/成片（展开链）</button>
+    <button onclick="go(4,this)">⑤ 音乐场景向导</button>
+    <button onclick="go(5,this)">⑥ 架构总览（三层防线×谁驱动谁）</button>
+    <button onclick="go(6,this)">⑦ 资产管理（双模式）</button>
+  </nav>
+
+  <!-- ═══════════════ ① 面板入口与场景注册表 ═══════════════ -->
+  <div class="screen show" id="s0">
+    <div class="card">
+      <div class="card-h">媒体面板 · 页签结构（标准 TAB 原样保留，场景创作＝创作 TAB 内子页签）
+        <span class="hint">方案 §5.1 · Q3 建议 A：子页签起步，成熟后升独立页签</span></div>
+      <div class="card-b">
+        <div class="panelmock">
+          <div class="ph">
+            <div class="on">创作</div><div>资产</div><div>队列</div><div>服务</div><div>模型</div>
+            <div style="margin-left:auto;display:flex;gap:6px;padding:5px 0">
+              <span class="tag blue">标准创作</span><span class="tag purple" style="border-color:#6d28d9">场景创作 ▾</span>
+            </div>
+          </div>
+          <div class="pb">
+            <div class="grid2">
+              <div class="dim2">
+                <div class="meta" style="margin-bottom:6px"><b style="color:var(--text)">标准创作（现状，不动）</b> · 方案 §1.1</div>
+                <div class="row"><span class="grow">类型 kind</span><span class="tag">video ▾</span></div>
+                <div class="row"><span class="grow">Provider</span><span class="tag">video-gen ▾</span></div>
+                <div class="row"><span class="grow">模型</span><span class="tag">minimax-h3 ▾</span></div>
+                <div class="row"><span class="grow">模式与配方</span><span class="tag">i2v · minimax.h3.fl2va.i2v ▾</span></div>
+                <div class="row"><span class="grow">参数 / 提示词 / 参考图</span><span class="tag">…</span></div>
+                <div class="note" style="margin-top:8px">接口生成形态：<b>类型→Provider→模型→配方→参数</b>。Provider 标签英文本地化列 P0 杂项（你点名的"一会改好"）。</div>
+              </div>
+              <div>
+                <div class="meta" style="margin-bottom:6px"><b style="color:var(--text)">场景创作（新增）</b> · 按业务流组织 · 方案 §5.1</div>
+                <div class="grid2" style="grid-template-columns:1fr 1fr;gap:8px">
+                  <div class="scenecard" onclick="go(4,document.querySelectorAll('nav button')[4])">
+                    <div class="st">🎵 音乐创作</div>
+                    <div class="sd">6 步：意图→风格/声音→歌词/结构→生成→核对→母带发布</div>
+                    <span class="tag green">P1</span> <span class="tag">skill: music/style-packs/eval</span>
+                  </div>
+                  <div class="scenecard" onclick="go(2,document.querySelectorAll('nav button')[2])">
+                    <div class="st">🎬 MV 创作</div>
+                    <div class="sd">7 步：选曲→选角→定妆→剧本→分镜→开机→成片</div>
+                    <span class="tag green">P1</span> <span class="tag warn">口型/对齐 P3</span>
+                  </div>
+                  <div class="scenecard">
+                    <div class="st">🎭 剧场 · 短剧</div>
+                    <div class="sd">八阶段卡链 C1→C8 · episode→shots · 预算护栏 · 自动补拍</div>
+                    <span class="tag warn">P2</span> <span class="tag">参考 X-Theater</span>
+                  </div>
+                  <div class="scenecard" onclick="go(1,document.querySelectorAll('nav button')[1])">
+                    <div class="st">🎞 视频自由创作</div>
+                    <div class="sd">分镜表引导 · 模式自动派生（T2V/I2V/R2V）· 单镜循环</div>
+                    <span class="tag green">P0</span> <span class="tag blue">四路快速通道</span>
+                  </div>
+                </div>
+                <div class="note">场景＝<b>声明式 bundle</b>（preset+skill+prompt 包+流程定义），零生成代码；生成全部走 <span class="kbd">media_generate</span> 单一事实源（主规格 §3.7/§14）。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">我的场景（中断续做 · 状态真持久化）<span class="hint">方案 §5.2 / §5.8 · MusicBox 教训「杀 App 即清空」的反面：状态落 media_scenes 域，重启续做</span></div>
+      <div class="card-b">
+        <div class="row"><span class="dot warn"></span><span class="grow"><span class="name">MV · 《城市夜行》</span><div class="meta">scene.mv · 进行中于「定妆」步 · 预算 42% · 2 天前</div></span><span class="tag warn">draft→casting</span><button class="btn sm">续做</button></div>
+        <div class="row"><span class="dot on"></span><span class="grow"><span class="name">音乐 · Lo-fi 夜曲 30s</span><div class="meta">scene.music · 已完成 · 成片入资产库 · 5 天前</div></span><span class="tag green">completed</span><button class="btn sm">查看</button></div>
+        <div class="row"><span class="dot off"></span><span class="grow"><span class="name">视频自由 · 三分镜练手</span><div class="meta">scene.video-free · 草稿（分镜表 3 行未生成）· 昨天</div></span><span class="tag">draft</span><button class="btn sm">续做</button></div>
+        <div class="note warn"><b>拍板权在人</b>：每个 user-gate 步骤的推进＝拍板卡（actionCard verb）；agent 可代填、可建议重拍，<b>不可代拍</b>。治理三件（确认票/参数白名单/注入围栏）照旧，场景层合规面零新增。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">双形态适配：PC 浏览器 / DSH-Phone 手机（点右上「手机 390px」看手机布局）
+        <span class="hint">方案 §5.9 · 逻辑层天然适应（状态机在 Host），表现层按本节规则适配</span></div>
+      <div class="card-b">
+        <table>
+          <thead><tr><th>形态</th><th>载体</th><th>宽度/输入</th><th>场景创作形态</th></tr></thead>
+          <tbody>
+            <tr><td>PC 浏览器</td><td>dsh-web（SSH 隧道 3090→3080）</td><td>≥1024px · 鼠标</td><td>本原型 PC 宽形态：grid 并排＋表格＋7 列宫格</td></tr>
+            <tr><td>DSH 右栏窄列</td><td>同上面板第二形态</td><td>~300–360px</td><td>堆叠列（现状 PS.root column flex，回归判据在册）</td></tr>
+            <tr><td><b>DSH-Phone 手机</b></td><td>flutter_inappwebview 载 DSH Web GUI＋原生桥</td><td>~390–430px · 触摸</td><td><b>一步一屏卡片流</b>：表格卡片化 / 宫格 4 列分数常显 / 主操作底部 sticky ≥44dp / hover 改 tap</td></tr>
+          </tbody>
+        </table>
+        <div class="note"><b>现状诚实账</b>：client.js 零响应式逻辑（无 matchMedia/@media）；手机桥在册可复用——选图桥 <span class="kbd">onMediaPickRequest</span>（拍照/相册→ingest，选角真人上传通道入口）、下载劫持（成片交付）、cookie 鉴权自愈（手机续做免重登）。<b>形态判定只在 client 端</b>；场景状态机/拍板闸/预算护栏全在 Host（media_scenes），三形态天然一致——「一操作两调用者」扩展为「一操作三形态」。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ ② 视频自由创作 ═══════════════ -->
+  <div class="screen" id="s1">
+    <div class="card">
+      <div class="card-h">视频自由创作 · 分镜表引导（流程A：单镜循环）<span class="hint">方案 §5.5 · 先表后跑，表是契约（storyboard 技能既有模板）· 点锚点芯片看模式派生</span></div>
+      <div class="card-b">
+        <table>
+          <thead><tr><th>#</th><th>景别</th><th>内容（一句话画面）</th><th>时长</th><th>主体一致性锚（点我切换）</th><th>转场</th><th>派生模式</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>1</td><td>特写</td>
+              <td><input value="女主缓缓转头，背景城市夜景霓虹" style="font-size:12px;padding:5px 8px"></td>
+              <td>3s</td>
+              <td id="anchor1"><span class="anchorchip" onclick="cycleAnchor(1)">👤 女主卡 ×1</span></td>
+              <td>切</td>
+              <td id="mode1"><span class="tag blue">I2V · 首帧条件化</span></td>
+              <td><button class="btn sm primary" onclick="toast('镜1 已提交 media_generate（i2v）→ 队列页签跟踪')">生成</button></td>
+            </tr>
+            <tr>
+              <td>2</td><td>远景</td>
+              <td><input value="空镜：雨夜霓虹街道，车流光斑" style="font-size:12px;padding:5px 8px"></td>
+              <td>2s</td>
+              <td id="anchor2"><span class="anchorchip" onclick="cycleAnchor(2)">＋ 加锚点</span></td>
+              <td>叠</td>
+              <td id="mode2"><span class="tag">T2V · 自由创作</span></td>
+              <td><button class="btn sm primary" onclick="toast('镜2 已提交 media_generate（t2v）→ 队列页签跟踪')">生成</button></td>
+            </tr>
+            <tr>
+              <td>3</td><td>中景</td>
+              <td><input value="女主推开木门，暖光洒在侧脸" style="font-size:12px;padding:5px 8px"></td>
+              <td>3s</td>
+              <td id="anchor3"><span class="anchorchip" onclick="cycleAnchor(3)">👤 女主卡</span> <span class="anchorchip" onclick="cycleAnchor(3)">🏠 场景卡·木屋</span></td>
+              <td>切</td>
+              <td id="mode3"><span class="tag purple">R2V · 主体参考 ×2</span></td>
+              <td><button class="btn sm primary" onclick="toast('镜3 已提交 media_generate（r2v，&lt;Picture 1&gt;/&lt;Picture 2&gt;）→ 队列页签跟踪')">生成</button></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="note"><b>模式由锚点自动派生（与既有 recipeModes 一致，不让用户手选错）</b>：无锚→T2V；1 锚→I2V（首帧条件化）；≥2 锚→R2V（主体参考，prompt 用 <span class="kbd">&lt;Picture i&gt;</span> 按序指名）。锚点列＝跨镜一致性<b>唯一真相源</b>，每镜提示词从这里抄，不许各写各的。</div>
+        <div class="note ok"><b>四路对位（请核对是否与你的一致）</b>：路① T2V＝镜2 行；路② I2V 定角＝镜1 行；路③ R2V 保脸＝镜3 行；路④ 多场景化抽帧展开＝<b>不是第四种模式</b>，是把②③的产物串成"定妆→锚点库→逐镜引用"的展开链——见屏③④。</div>
+        <div class="note">评审 v1.0 钉死：<b>派生只作用分镜行</b>——标准 TAB（屏①左列）的模式仍是用户自选 selMode（i2v/i2i 单选、r2v 多选），回归锚点不动。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">单镜循环（每行独立走）<span class="hint">方案 §5.5 · 不做自动批量（批量＝P2 workflowEngine，主规格路 B v1 外）</span></div>
+      <div class="card-b">
+        <div class="flow">
+          <div class="fbox"><div class="ft">1 生成</div><div class="fd">media_generate{kind:video} · 分镜行注入提示词 · 幂等键</div></div>
+          <div class="farrow">→</div>
+          <div class="fbox"><div class="ft">2 抽帧</div><div class="fd">每秒 1 帧派生资产 · 缺 ffmpeg ⇒ COMPOSE_NO_FFMPEG 不出货</div></div>
+          <div class="farrow">→</div>
+          <div class="fbox"><div class="ft">3 自评（L2-v1）</div><div class="fd">抽帧图回灌 VLM 量表：主体一致性/构图/伪影 · 阈值用真实分布定</div></div>
+          <div class="farrow">→</div>
+          <div class="fbox"><div class="ft">4 评审卡</div><div class="fd">accept / reroll（保真重跑）/ variation / publish · 拍板权在人</div></div>
+        </div>
+        <div class="note warn"><b>逐镜校验门禁是第四路的前置</b>：没有 L2 评分的抽帧展开＝重演"抽卡"（CSDN 短剧工业化综述：从抽卡到可控）。连续 2 轮均值下降→漂移告警→提示换路线（I2V 链改 R2V 或 likeness LoRA）。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ ③ MV 定妆保脸链 ═══════════════ -->
+  <div class="screen" id="s2">
+    <div class="card">
+      <div class="card-h">MV 创作 · 七步向导（当前：定妆）<span class="hint">方案 §5.6 · 参考 MusicBox 六步（选曲并入资产库入口）· 点步骤条可看各步</span></div>
+      <div class="card-b">
+        <div class="step">
+          <div class="s done" onclick="toast('选曲：曲库选已完成作品（或先走音乐场景）· 歌唱曲/纯音乐双形态<span class=gate>已拍板</span>')"><span class="n">1</span>选曲 ✓</div>
+          <div class="s done" onclick="toast('选角：双通道硬要求——(a)真人上传＋consent「仅本次角色生成，不用于训练」＋72h TTL；(b)AI 生成脸；(c)复用角色卡<span class=gate>已拍板</span>』（MusicBox D6）"><span class="n">2</span>选角 ✓</div>
+          <div class="s on"><span class="n">3</span>定妆</div>
+          <div class="s" onclick="toast('剧本：LLM 辅助编剧；整卡重生成/单镜改文字/删镜/调序/换景别 chips · 助手话术「确认卡已发出」而非「已完成」','warn')"><span class="n">4</span>剧本</div>
+          <div class="s" onclick="go(3,document.querySelectorAll('nav button')[3])"><span class="n">5</span>分镜</div>
+          <div class="s" onclick="go(3,document.querySelectorAll('nav button')[3])"><span class="n">6</span>开机</div>
+          <div class="s" onclick="go(3,document.querySelectorAll('nav button')[3])"><span class="n">7</span>成片</div>
+        </div>
+
+        <div class="grid2">
+          <div>
+            <div class="field">
+              <label>定脸方案 cast_method（分支点 · MusicBox 架构：默认不动、新方案只追加）</label>
+              <select>
+                <option selected>i2v_first_frame —— I2V 首帧锁脸（默认 · SP6 定档 ✓ 已实证）</option>
+                <option>r2v_subject —— 主体参考（h3 r2v · 跨生成保脸待 spike m8 验证）</option>
+                <option>h3_image_cast —— 遗留分支（已证伪：4 变体 face 分≈0，仅显式启用）</option>
+                <option>likeness_lora —— 未来分支（需多角度图训练）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>角色原图（资产库 · 内容寻址）</label>
+              <div class="row" style="border:1px dashed var(--border);border-radius:8px;padding:8px">
+                <span class="tag purple">sha256:60b9cc50…（女主原图 1280×2783）</span>
+                <span class="grow meta">I2V 首帧条件化：MiniMaxH3ImageToVideo.first_frame</span>
+              </div>
+            </div>
+            <div class="field">
+              <label>定妆指令（prompt · 三要素解耦：首帧锁脸＋转头多角度＋换景）</label>
+              <textarea>缓慢转头，展示正面 / 3/4 / 纯侧；随后切换到 [场景] 环境</textarea>
+            </div>
+            <button class="btn primary" onclick="toast('已提交 h3 i2v 定妆（~5s/124 帧档 · turbo4 单卡串行约 6–7 分钟）→ 队列页签')">生成定妆视频</button>
+            <div class="note"><b>为什么默认 I2V 首帧</b>（SP6 实证，屏⑥有全链）：跨生成之间没有身份锚点，h3-image-cast 4 变体全≈0（换脸）；把原图当首帧，<b>一条生成内自洽，脸不漂</b>——抽帧分 0.14–0.64 随角度起伏＝同一人。</div>
+          </div>
+          <div>
+            <label>定妆视频抽帧（每秒 1 帧 · 13 帧）＋ 逐帧身份评分 —— <b style="color:var(--text)">点帧勾选「满意角度」</b>（已选 <span id="selCount">2</span> 帧 → viewRefs 固化）</label>
+            <div class="framegrid" id="frameGrid"></div>
+            <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+              <button class="btn primary" onclick="toast('viewRefs 已固化：'+selN()+' 帧 → 角色卡「女主」身份锚点（adopted 态 · 血缘指向定妆视频）')">固化 viewRefs → 角色卡</button>
+              <span class="meta">拍板卡：「确认定妆」· user gate · agent 只引路</span>
+            </div>
+            <div class="note warn"><b>评分判读纪律（SP6/MusicBox M3）</b>：看 pattern 不看单点——侧脸/背对天然低分；<b>0.4–0.64 即同一人，稳定≈0 才是换脸</b>。阈值用真实分布定（三场景实测均值 0.29–0.38、最低 −0.06），废除"首帧 0.9972 锁脸成立"式同义反复（首帧就是输入图本身，恒真）。<span class="tag warn">L2-v1＝VLM 抽帧自评</span> <span class="tag">演进＝facegate/ArcFace worker</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">身份锚点库（角色卡）—— 第四路「多场景化抽帧」的燃料<span class="hint">方案 §5.2 · 候选池状态机抄 X-Theater：draft→adopt→approved · used_by 反向索引（删上游先查断链）</span></div>
+      <div class="card-b">
+        <div class="row"><span class="tag purple">👤 女主</span><span class="grow"><span class="name">身份锚点 ×2（viewRefs 已固化）</span><div class="meta">来源：定妆视频 mr-xxxx 帧 t3/t8 · adopted · 被引用：分镜镜1/镜3/镜5 · consent: 真人授权 72h</div></span><span class="tag green">approved</span></div>
+        <div class="row"><span class="tag">🏠 场景·木屋</span><span class="grow"><span class="name">场景卡 ×1</span><div class="meta">来源：t2i 关键帧 · draft（待拍板）</div></span><span class="tag">draft</span><button class="btn sm">拍板</button></div>
+        <div class="row"><span class="tag">👤 男二</span><span class="grow"><span class="name">AI 生成脸（原创，无真人 consent 面）</span><div class="meta">定妆视频 mr-yyyy · 抽帧中…</div></span><span class="tag warn">draft</span></div>
+        <div class="note">锚点必须是<b>内容寻址资产</b>（sha256），可被后续镜头引用、可删（引用计数挡断链）。抽帧派生物血缘：<span class="kbd">lineage.parentAssets=[定妆视频]</span> ＋ 帧时间戳。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ ④ MV 分镜/开机/成片 ═══════════════ -->
+  <div class="screen" id="s3">
+    <div class="card">
+      <div class="card-h">展开链总览 —— 四路中的「路④」在这里<span class="hint">方案 §4.2 · SP6 推荐 MV 工作流的工程化：保脸靠一条生成内，换景靠换 prompt，多角度靠转头指令＋抽帧，三者解耦</span></div>
+      <div class="card-b">
+        <div class="flow">
+          <div class="fbox"><div class="ft">角色原图</div><div class="fd">I2V 首帧（锁脸）</div></div>
+          <div class="farrow">→</div>
+          <div class="fbox"><div class="ft">多场景 I2V ×N</div><div class="fd">每条换 prompt 换场景，脸始终是她（SP6 三场景实证）</div></div>
+          <div class="farrow">→</div>
+          <div class="fbox"><div class="ft">每秒抽帧</div><div class="fd">多场景 × 多角度保脸帧 → 锚点库</div></div>
+          <div class="farrow">→</div>
+          <div class="fbox"><div class="ft">按分镜挑选 → 逐镜再生成</div><div class="fd">角色镜引用锚点（I2V 首帧 / R2V 主体）· 每镜过 L2</div></div>
+          <div class="farrow">→</div>
+          <div class="fbox"><div class="ft">成片</div><div class="fd">换场景＋多角度＋保脸同时满足</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">分镜（关键帧）→ 开机（逐镜）→ 成片<span class="hint">方案 §5.6 · 步骤 5–7</span></div>
+      <div class="card-b">
+        <div class="grid2">
+          <div>
+            <div class="meta" style="margin-bottom:6px"><b style="color:var(--text)">5 分镜</b> · 分镜表＝契约 · 关键帧身份保真主路</div>
+            <table>
+              <thead><tr><th>镜</th><th>类型</th><th>关键帧生成</th><th>门禁</th></tr></thead>
+              <tbody>
+                <tr><td>1</td><td><span class="tag purple">角色镜</span></td><td>锚点 edit：「人物完全不变…只替换背景与环境」（viewRefs 选姿态帧）</td><td>L2 ≥ 阈值</td></tr>
+                <tr><td>2</td><td><span class="tag">剧情/空镜</span></td><td>t2i（无身份诉求）</td><td>常规评审</td></tr>
+                <tr><td>3</td><td><span class="tag purple">角色镜</span></td><td>锚点 edit · 低分兜底 inswapper /swap ×2<span class="tag warn" style="margin-left:4px">剧场门</span></td><td>L2 ＋ swap 标注</td></tr>
+              </tbody>
+            </table>
+            <div class="note warn">换脸兜底语义＝「换脸」不是「保脸」：产物强制 <span class="kbd">truth.degradation=[{field:'identity',method:'swap'}]</span>，上屏与审计两条数据（§3.10 契约）。</div>
+          </div>
+          <div>
+            <div class="meta" style="margin-bottom:6px"><b style="color:var(--text)">6 开机</b> · 逐镜生成＋每镜评审＋预算护栏</div>
+            <div class="shot">
+              <div class="shot-h"><span class="tag purple">镜1 角色镜</span><span class="tag blue">R2V/I2V 首帧</span><span class="tag green">✓ accept</span></div>
+              <div class="bar"><i style="width:100%"></i></div>
+              <div class="meta" style="margin-top:4px">L2 均值 0.52（≥阈值）· 锚点引用：女主卡</div>
+            </div>
+            <div class="shot">
+              <div class="shot-h"><span class="tag">镜2 空镜</span><span class="tag">T2V</span><span class="tag warn">✗ 自评 0.31</span></div>
+              <div class="bar"><i style="width:64%;background:var(--warn)"></i></div>
+              <div class="meta" style="margin-top:4px">重拍 chips→诊断卡 · 自动补拍 ≤2（<b>free · 计费诚信</b>：系统补拍恒 0 分）· 再不过→L3：B-roll＋字幕（成片仍存在＋note 说人话）</div>
+            </div>
+            <div class="shot">
+              <div class="shot-h"><span class="tag purple">镜3 角色镜</span><span class="tag blue">R2V（m8 定归属）</span><span class="tag">排队中</span></div>
+              <div class="bar"><i style="width:12%"></i></div>
+            </div>
+            <div class="row" style="border:none;padding-top:4px">
+              <span class="grow meta">场景预算：620 / 1000 gpuMs（×1.2 → 自动 paused，新提交 QUOTA；in-flight 跑完当前再停，不 hard cancel）</span>
+            </div>
+            <div class="bar"><i style="width:62%;background:var(--purple)"></i></div>
+          </div>
+        </div>
+        <div style="margin-top:14px">
+          <div class="meta" style="margin-bottom:6px"><b style="color:var(--text)">7 成片</b> · best-take 归一 → 合成 → 判据表（MusicBox M0：<b>status=done 一律不算通过</b>）</div>
+          <div class="flow">
+            <div class="fbox"><div class="ft">best-take 归一</div><div class="fd">每镜取过门禁的 take · 转场</div></div>
+            <div class="farrow">→</div>
+            <div class="fbox"><div class="ft">铺唯一 master 音轨</div><div class="fd">全片铺已制曲 · 音画同源＝音轨 sha256 对账（防贴错歌）</div></div>
+            <div class="farrow">→</div>
+            <div class="fbox"><div class="ft">字幕＋角标</div><div class="fd">时间轴实测非估算 · 片名卡＋AI 角标水印</div></div>
+            <div class="farrow">→</div>
+            <div class="fbox"><div class="ft">出货纪律</div><div class="fd">缺 ffmpeg ⇒ COMPOSE_NO_FFMPEG · 产物数 0（绝不用 28 字节占位冒充成片）</div></div>
+          </div>
+          <table style="margin-top:10px">
+            <thead><tr><th>判据</th><th>线</th><th>工具</th></tr></thead>
+            <tbody>
+              <tr><td>片长</td><td>|成片 − Σ镜头时长| ≤ 0.5s</td><td>ffprobe 实测</td></tr>
+              <tr><td>保脸</td><td>每镜抽 ≥3 帧过门禁均值 ≥ 阈值（真实分布定）</td><td>L2（VLM→facegate）</td></tr>
+              <tr><td>合规</td><td>ai_label=true · 字幕禁词 · 用户面无引擎型号名</td><td>lexicon CI</td></tr>
+              <tr><td>账本</td><td>Σdelta == balance · 报价快照 hash 与实扣一致</td><td>白盒只读 DB</td></tr>
+            </tbody>
+          </table>
+          <div class="note">口型/对齐（P3）：演唱形态＝表演镜头剥音轨 → 按镜头时间窗切 master 音频段（0.2s 余量、接缝淡入淡出）→ EchoMimicV3-Flash 驱动 → SyncNet 自检（阈值门＋自动免费补样×1）；对齐＝SenseVoice 时间戳。worker 未下沉，P1 的 MV 先做纯音乐/表演形态。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ ⑤ 音乐场景 ═══════════════ -->
+  <div class="screen" id="s4">
+    <div class="card">
+      <div class="card-h">音乐创作 · 六步向导（参考 MusicBox 场景化创作）<span class="hint">方案 §5.4 · 生成面零新增：全部复用 media_generate{kind:music}＋既有技能</span></div>
+      <div class="card-b">
+        <div class="step">
+          <div class="s on"><span class="n">1</span>意图</div>
+          <div class="s" onclick="toast('风格与声音：风格词收敛到 style-packs 在册包（不在册先补包）；人声克隆＝persona /ref 两段式＋consent＋72h TTL（refPaths 回填引擎侧落盘，TTL 清扫）')"><span class="n">2</span>风格/声音</div>
+          <div class="s" onclick="toast('歌词与结构：[intro][verse][chorus][bridge][outro] 切段标小节数；结构决定生成参数（副歌段数＝记忆点预算）')"><span class="n">3</span>歌词/结构</div>
+          <div class="s" onclick="toast('生成：media_generate{kind:music} · ACE-Step · 提交后 media_job 续读 · 幂等键')"><span class="n">4</span>生成</div>
+          <div class="s" onclick="toast('核对（实测不许猜）：时长＝标称±5%（产物实测秒数）/ 响度 LUFS±1 / 结构段真出现 / 无爆音断奏 · eval 技能量表')"><span class="n">5</span>核对</div>
+          <div class="s" onclick="toast('母带与发布：eval 过量表落一行结论 → media_asset{publish} 合规闸门（AI 标识/许可/consent）fail-closed')"><span class="n">6</span>母带/发布</div>
+        </div>
+        <div class="grid2">
+          <div class="field">
+            <label>意图（访谈开场 · 内置技能 interview-opening 语义下沉 · LLM 辅助）</label>
+            <textarea>一首 30 秒 Lo-fi，夜间城市氛围，适合剪辑用…</textarea>
+          </div>
+          <div>
+            <div class="field">
+              <label>风格包（style-packs 在册才可用）</label>
+              <select><option>lofi-night（在册 ✓）</option><option>city-pop（在册 ✓）</option><option>＋ 不在册的风格先补包再生成</option></select>
+            </div>
+            <div class="field">
+              <label>人声克隆（可选 · 两段式 /ref）</label>
+              <div class="row" style="border:1px dashed var(--border);border-radius:8px;padding:8px">
+                <span class="tag">参考音频（persona）</span><span class="grow meta">consent：仅本次生成 · 72h TTL · 过期重新采集，不许拿旧 refPath 硬跑</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="note">与 MV 场景的衔接：曲库＝资产库 music 产物；「用这首拍 MV」直达 MV 向导步骤 1（MusicBox 同构）。歌唱曲形态的口型对齐是 P3 前置；纯音乐形态 P1 即可成片。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ ⑥ 架构总览 ═══════════════ -->
+  <div class="screen" id="s5">
+    <div class="card">
+      <div class="card-h">保脸三层防线（质量承重墙）<span class="hint">方案 §5.3 · 行业共识：没有单点银弹，全是叠层（Seko/Seedance/Vidu/可灵/Runway 无一例外）</span></div>
+      <div class="card-b">
+        <div class="grid3">
+          <div class="fbox" style="border-color:#1d4ed8">
+            <div class="ft" style="color:#93c5fd">L1 生成层锚定</div>
+            <div class="fd">I2V 首帧条件化（<b>SP6 已实证</b>：一条生成内锁脸）<br>R2V 主体参考（h3 r2v 已落地 attest m7；<b>跨生成保脸待 spike m8</b>，归属未定）<br>锚点＝viewRefs 固化帧（内容寻址）</div>
+          </div>
+          <div class="fbox" style="border-color:#166534">
+            <div class="ft" style="color:#86efac">L2 校验层评分</div>
+            <div class="fd">抽帧（每秒 1 帧）→ 身份评分<br><b>v1＝VLM 抽帧自评</b>（图像 attachment 回灌既有通道）<br>演进＝facegate/ArcFace worker（两仓各写一份的现成经验）<br>阈值用真实分布定 · 看 pattern 不看单点</div>
+          </div>
+          <div class="fbox" style="border-color:#92400e">
+            <div class="ft" style="color:#fcd34d">L3 修复层降级</div>
+            <div class="fd">补拍 ×1（保真重跑，系统补拍 free）<br>再不过 → B-roll＋字幕（成片仍存在＋note）<br>终兜底 → inswapper 换脸（<b>显式标注 method='swap'</b>，不冒充保脸）<br>漂移累积告警 → 换路线提示</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">谁驱动谁（场景层不新起执行通道）<span class="hint">方案 §5.8 · X-Theater 教训：固定卡链＋拍板卡状态机才是可验收形态；对话自由留给辅助层</span></div>
+      <div class="card-b">
+        <div class="flow">
+          <div class="fbox"><div class="ft">用户</div><div class="fd">向导步骤 ＋ 拍板卡（user gate）</div></div>
+          <div class="farrow">→</div>
+          <div class="fbox"><div class="ft">场景状态机</div><div class="fd">media_scenes 域 · 确定性流程 · 可中断续做 · 预算护栏</div></div>
+          <div class="farrow">→</div>
+          <div class="fbox"><div class="ft">media_generate</div><div class="fd">单一事实源 · 一操作两调用者（UI/agent 同一 Host 方法）· 确认票/配额/两本账全复用</div></div>
+          <div class="farrow">→</div>
+          <div class="fbox"><div class="ft">资产库 / 评审卡</div><div class="fd">落库→抽帧→L2→accept/reroll/publish</div></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <span class="tag purple">agent 辅助层（旁路）</span>
+          <span class="grow meta">场景 skill 剧本供 agent 加载：可代填步骤、可建议重拍、可写剧本/分镜草稿——<b style="color:var(--text)">不可代拍板</b>。治理三件照旧：确认票 / 参数白名单（未声明键响亮拒）/ 注入围栏。</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">四路 → 矩阵对位（理解核对表）<span class="hint">方案 §4.2 · 模式＝生成面（已就位不动）；场景＝流程面（新增）；两维正交</span></div>
+      <div class="card-b">
+        <table>
+          <thead><tr><th>你提的路</th><th>在方案里的位置</th><th>UI 形态</th><th>状态</th></tr></thead>
+          <tbody>
+            <tr><td>① T2V 自由创作（提示词实现角色与场景剧情）</td><td>生成面模式 T2V × 流程A 快速通道</td><td>屏② 镜2 行（分镜表无锚点行）</td><td><span class="tag green">已就位</span> 增量＝分镜表契约注入</td></tr>
+            <tr><td>② I2V 首帧定角定剧情</td><td>生成面模式 I2V × 流程A/B 共用</td><td>屏② 镜1 行；屏③ 定妆链</td><td><span class="tag green">已闭环</span>（attest m6）增量＝定妆向导</td></tr>
+            <tr><td>③ R2V 保脸（I2V 首帧生视频→抽帧→多场景）</td><td><b>拆两半</b>：「I2V 首帧生视频」＝路②机制；「主体参考跨生成」＝R2V 模式</td><td>屏③ cast_method 分支点；屏② 镜3 行</td><td><span class="tag warn">spike m8</span> r2v 跨生成保脸实证后定归属</td></tr>
+            <tr><td>④ 多场景化抽帧（视频样本→多场景创作）</td><td><b>展开链</b>（串②③，不是第四种生成模式）</td><td>屏③ 锚点库 → 屏④ 展开链/逐镜循环</td><td><span class="tag blue">P0 核心增量</span> 前置＝锚点固化＋L2 门禁</td></tr>
+          </tbody>
+        </table>
+        <div class="note"><b>若你的"四路"指场景维度</b>（音乐/MV/剧场/视频自由创作）：屏① 四张场景卡即四路，方案 §5.4–5.7 逐一覆盖——两个维度本方案都给了答案，请指认你指的是哪一组，或两组都要调整。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ ⑦ 资产管理（双模式） ═══════════════ -->
+  <div class="screen" id="s6">
+    <div class="card">
+      <div class="card-h">资产 TAB · 一库双索引（标准资产与场景资产同库同纪律）
+        <span class="hint">方案 §5.10 · 不新起第九张库；差异只在索引与面</span></div>
+      <div class="card-b">
+        <div class="row">
+          <span class="grow meta">模式过滤</span>
+          <span class="seg"><button class="on" onclick="assetFilter(this)">全部</button><button onclick="assetFilter(this)">标准</button><button onclick="assetFilter(this)">场景</button></span>
+          <span class="meta">＋ 场景分组视图（场景卡→role 分组）· 标准平铺分页＝回归锚点不动（10 条/页 · createdAt 倒序 · 两步删除）</span>
+        </div>
+        <div class="note">role 词表（机检）：<span class="tag">source</span> <span class="tag purple">anchor</span> <span class="tag purple">keyframe</span> <span class="tag purple">take</span> <span class="tag purple">film</span> <span class="tag">standard</span>（存量回填，迁移不重写字节）＋ scene 索引 <span class="kbd">{sceneId, stepId}</span>（标准资产 null）。手机形态＝卡片列表（§5.9），点开放大/下载桥复用。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">场景分组视图 · MV·《城市夜行》（scene.mv）<span class="hint">末行删除按钮＝IN_USE 演示</span></div>
+      <div class="card-b">
+        <div class="meta" style="margin:4px 0 6px"><span class="tag purple">anchor 身份锚点</span>（viewRefs 固化 · adopted）</div>
+        <div class="row"><span class="tag purple">👤</span><span class="grow"><span class="name">女主·锚点帧 t3</span><div class="meta">sha256:9a1f… · 源=定妆视频 mr-lvet3b · consent 真人 72h（继承源）· used_by 3（镜1/3/5）</div></span><span class="tag green">approved</span><button class="btn sm danger" onclick="delDemo()">删除</button></div>
+        <div class="row"><span class="tag purple">👤</span><span class="grow"><span class="name">女主·锚点帧 t8</span><div class="meta">sha256:c47d… · 源=定妆视频 · consent 继承 · used_by 2（镜5/7）</div></span><span class="tag green">approved</span><button class="btn sm danger" onclick="delDemo()">删除</button></div>
+        <div class="meta" style="margin:10px 0 6px"><span class="tag purple">keyframe 关键帧</span></div>
+        <div class="row"><span class="tag">🏠</span><span class="grow"><span class="name">场景卡·木屋（t2i 源图）</span><div class="meta">role=source · 被锚点/关键帧引用 1 · visibility=session（升 scene-scope 须拍板卡）</div></span><span class="tag">draft</span><button class="btn sm">拍板</button></div>
+        <div class="meta" style="margin:10px 0 6px"><span class="tag purple">take 镜头样片</span>（候选池 draft→adopt→retired · compose 只消费 adopted）</div>
+        <div class="row"><span class="tag">镜1</span><span class="grow"><span class="name">take #2 · origin=user_reshoot</span><div class="meta">重拍追加不覆盖旧 take（审计看失败史）· L2 均值 0.52</div></span><span class="tag green">adopted</span></div>
+        <div class="row"><span class="tag">镜2</span><span class="grow"><span class="name">take #1 · L2 0.31 未过门禁</span><div class="meta">系统补拍 take #2 排队（free · 计费诚信）</div></span><span class="tag warn">draft</span></div>
+        <div class="meta" style="margin:10px 0 6px"><span class="tag purple">film 成片</span></div>
+        <div class="row"><span class="tag">🎬</span><span class="grow"><span class="name">成片 draft · 音轨 sha256 待对账</span><div class="meta">lineage.scene={scene.mv, steps[...]} · 每镜 parentAssets=[锚点,分镜行] · 判据表见屏④</div></span><span class="tag">draft</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">标准分组（平铺·回归锚点）<span class="hint">与场景资产同库；role=standard · scene 索引 null</span></div>
+      <div class="card-b">
+        <div class="row"><span class="tag">🖼</span><span class="grow"><span class="name">t2i 单镜 512×512</span><div class="meta">sha256:7b3e… · 标准创作 · 2026-12-08 · publish ✓</div></span><span class="tag">standard</span></div>
+        <div class="row"><span class="tag">🎵</span><span class="grow"><span class="name">Lo-fi 夜曲 30s</span><div class="meta">sha256:5f0a… · 标准创作（音乐场景产物同规则入组）· 2026-12-05</div></span><span class="tag">standard</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">四条传播规则 ＋ 删除演示<span class="hint">方案 §5.10 · v0.1 缺口补齐处</span></div>
+      <div class="card-b">
+        <div class="row"><span class="tag warn">1</span><span class="grow meta"><b>TTL/consent 传播</b>：派生物继承源 {consent,ttlMs}；源 72h 到期⇒锚点随之到期；源被物理删⇒派生物 ORPHANED（GHOST_ASSET 族），reuse/publish fail-closed。</span></div>
+        <div class="row"><span class="tag warn">2</span><span class="grow meta"><b>删除引用计数沿用</b>：usedBy 取自血缘（gc.mjs 既有）；场景引用进 parentAssets 自动计入；IN_USE 文案点名 sceneId/镜号。</span></div>
+        <div class="row"><span class="tag warn">3</span><span class="grow meta"><b>take 池</b>：draft→adopt→retired；重拍追加不覆盖；compose 只消费 adopted。</span></div>
+        <div class="row"><span class="tag warn">4</span><span class="grow meta"><b>复用与可见性</b>：refAssets 可指任意资产（跨模式复用允许）；角色卡跨场景走「复用已有角色」＋used_by 选择器；visibility 升档只经拍板卡。</span></div>
+        <div class="note warn" id="delDemoBox" style="display:none"><b>删除被拒（IN_USE）</b>：女主·锚点帧 t3 → 引用计数 3：MV·城市夜行 镜1 / 镜3 / 镜5（点名 sceneId/镜号，不裸 assetId）。要删先解除场景引用或走审批。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+  function go(i,btn){
+    document.querySelectorAll('.screen').forEach((s,idx)=>s.classList.toggle('show',idx===i));
+    document.querySelectorAll('nav button').forEach((b,idx)=>b.classList.toggle('active',idx===i));
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+  function setPhone(on){
+    document.body.classList.toggle('phone',on);
+    const a=document.getElementById('vpPc'),b=document.getElementById('vpPh');
+    if(a){a.classList.toggle('primary',!on);b.classList.toggle('primary',on)}
+    if(location.hash!==(on?'#phone':''))history.replaceState(null,'',on?'#phone':'#');
+  }
+  if(location.hash==='#phone')setPhone(true);else setPhone(false);
+  let toastTimer=null;
+  function toast(msg){
+    const t=document.getElementById('toast');
+    t.textContent=msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),3200);
+  }
+  // ── 屏② 锚点循环：无锚→1锚→2锚，派生模式联动 ──
+  const anchorStates=[
+    {chips:['＋ 加锚点'],mode:'<span class="tag">T2V · 自由创作</span>'},
+    {chips:['👤 女主卡 ×1'],mode:'<span class="tag blue">I2V · 首帧条件化</span>'},
+    {chips:['👤 女主卡','🏠 场景卡'],mode:'<span class="tag purple">R2V · 主体参考 ×2</span>'},
+  ];
+  const anchorState={1:1,2:0,3:2};
+  function cycleAnchor(n){
+    anchorState[n]=(anchorState[n]+1)%3;
+    const st=anchorState[n];
+    document.getElementById('anchor'+n).innerHTML=anchorStates[st].chips
+      .map(c=>'<span class="anchorchip" onclick="cycleAnchor('+n+')">'+c+'</span>').join(' ');
+    document.getElementById('mode'+n).innerHTML=anchorStates[st].mode;
+  }
+  // ── 屏③ 抽帧宫格：13 帧＋SP6 风格分数，点选 → viewRefs 计数 ──
+  const frameScores=[0.64,0.56,0.43,0.36,0.23,0.14,0.09,0.31,0.44,0.54,0.48,0.41,0.37];
+  const selFrames=new Set([3,8]);
+  function renderFrames(){
+    const g=document.getElementById('frameGrid');
+    g.innerHTML=frameScores.map((s,i)=>{
+      const cls=s>=0.4?'hi':(s>=0.2?'mid':'lo');
+      const sel=selFrames.has(i)?' sel':'';
+      return '<div class="frame'+sel+'" onclick="toggleFrame('+i+')" title="帧 t'+i+'s · 身份分 '+s.toFixed(2)+'">'+
+        '<span class="ck">✓</span><span class="score '+cls+'">'+s.toFixed(2)+'</span><span class="t">t'+i+'s</span></div>';
+    }).join('');
+    document.getElementById('selCount').textContent=selFrames.size;
+  }
+  function toggleFrame(i){
+    if(selFrames.has(i))selFrames.delete(i);else selFrames.add(i);
+    renderFrames();
+
+  // ── 屏⑦ 资产双模式：过滤芯片切换＋删除 IN_USE 演示 ──
+  function assetFilter(btn){
+    btn.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('on'));
+    btn.classList.add('on');
+    toast('过滤='+btn.textContent+'（线框示意；真实现走 asset{list} 增 role/scene 过滤参数，Host 侧查询不下沉客户端）');
+  }
+  function delDemo(){
+    const box=document.getElementById('delDemoBox');
+    box.style.display='block';
+    box.scrollIntoView({behavior:'smooth',block:'nearest'});
+    toast('删除被拒 IN_USE：引用计数取自血缘，拒删并列出引用方（gc.mjs 既有机制）');
+  }
+  }
+  function selN(){return selFrames.size}
+  renderFrames();
+</script>
+</body>
+</html>

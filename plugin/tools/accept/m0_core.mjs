@@ -611,7 +611,7 @@ function simulateClientModule(src) {
 /** 占用形状断言（正例过、变异副本必须抛 —— anti-vacuity 用同一函数）。 */
 function assertClientOccupancy(reg, toolNames) {
   const keys = reg.toolviews.map((r) => r.key).sort();
-  deepEq(keys, [...toolNames].sort(), 'tool.call.toolview 的占用键集合必须恰为四个 media_* wire name');
+  deepEq(keys, [...toolNames].sort(), 'tool.call.toolview 的占用键集合必须恰为五个 media_* wire name（2026-12-09 W4 media_scene 入册）');
   for (const r of reg.toolviews) {
     eq(r.name, 'tool.call.toolview', 'toolview 注册的槽位名');
     ok(typeof r.id === 'string' && r.id.includes('dsh-media-core'), `toolview 注册 id 必须点名本插件（实得 ${r.id}）`);
@@ -639,7 +639,7 @@ async function caseUiSlots(h) {
     return { detail: `id=${captured.id}` };
   });
 
-  await h.test('占用①：四个 media_* 工具各占一个 tool.call.toolview（key=wire name，与工具定义对账）', () => {
+  await h.test('占用①：五个 media_* 工具各占一个 tool.call.toolview（key=wire name，与工具定义对账；2026-12-09 W4 media_scene 入册）', () => {
     const { reg } = simulateClientModule(src);
     assertClientOccupancy(reg, toolNames);
     deepEq([...manifest.MEDIA_TOOL_NAMES].sort(), [...toolNames].sort(), '声明面（ui-manifest）必须与工具线 wire name 一致');
@@ -758,13 +758,13 @@ async function caseUiSlots(h) {
 
   await h.test('卸载后槽位无占用：effect disposer 跑完后 toolview/actionCards/locale 注册全清空', () => {
     const { reg } = simulateClientModule(src);
-    ok(reg.toolviews.length === 4 && reg.cards.length === 1, `卸载前占用计数不对（toolview=${reg.toolviews.length} card=${reg.cards.length}）`);
+    ok(reg.toolviews.length === 5 && reg.cards.length === 4, `卸载前占用计数不对（toolview=${reg.toolviews.length} card=${reg.cards.length}）`);
     for (const d of reg.disposers) d();
     deepEq(reg.toolviews, [], '卸载后 tool.call.toolview 不得有任何本插件占用');
     deepEq(reg.cards, [], '卸载后评审卡占用不得残留');
     deepEq(Object.keys(reg.locales), [], '卸载后 locale 命名空间不得残留');
     ok(reg.decls.every((d) => d.disposed), 'inject 声明必须全部撤销');
-    return { detail: '4 toolview + 1 card + locale 全清空' };
+    return { detail: '5 toolview + 4 card + locale 全清空' };
   });
 
   // ── 源码 grep 四连（每条独立断言，红文点名命中项）──────────────────────
@@ -1413,7 +1413,9 @@ async function caseTools(h, ctx) {
       return { skipped: true, reason: `impl core=${ctx.impl?.kind || '?'} 是骨架替身：它的工具面没有 parameters/required，这条只有真实现能通过（--strict 下 skipped 计红）` };
     }
     const ts = await coreWith.tools();
-    eq(ts.length, 4, '四个工具');
+    // 2026-12-09 W4：+media_scene（场景创作状态机，noExternalActions 豁免位见 definitions.mjs）。
+    // 原四工具的逐条判据不变，只扩计数 4→5；循环内 parameters/required 机检对 media_scene 同样生效。
+    eq(ts.length, 5, '五个工具（原四＋media_scene）');
     for (const t of ts) {
       ok(t.parameters && t.parameters.type === 'object', `${t.name} 必须带 parameters.type==='object'（真实现才给得出这张表）`);
       ok(Object.keys(t.parameters.properties || {}).length > 0, `${t.name} 的 parameters.properties 不能为空`);
@@ -1429,12 +1431,13 @@ async function caseTools(h, ctx) {
     return { detail: '四个工具均带 JSON Schema 参数面（替身给不出 → 只有真实现能过这条）' };
   });
 
-  await h.test('四工具齐且命名精确', () => {
+  await h.test('五工具齐且命名精确', () => {
+    // 2026-12-09 W4：+media_scene（场景创作状态机）。原四工具名称/顺序不变，尾插 scene。
     const names = coreWith.tools().map((t) => t.name);
-    deepEq(names, ['media_generate', 'media_job', 'media_asset', 'media_service'], '四工具名称/顺序');
+    deepEq(names, ['media_generate', 'media_job', 'media_asset', 'media_service', 'media_scene'], '五工具名称/顺序');
     return { detail: names.join(', ') };
   });
-  await h.test('四工具与 Host 方法一一对应（双射，无孤儿方法）', () => {
+  await h.test('五工具与 Host 方法一一对应（双射，无孤儿方法）', () => {
     const tools = coreWith.tools();
     const methods = Object.keys(coreWith.hostMethods());
     const mapped = tools.map((t) => t.hostMethod);

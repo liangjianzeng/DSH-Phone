@@ -6,7 +6,7 @@
 //
 // 占用面（槽位实名 2026-12-05 经 cordis_inspect client/Slots/listSubTree 现取现核，
 // docs/archive/build-plan-m0.md Day 25 要求；与实时不符即停等，不照抄文档）：
-//   ① `tool.call.toolview`（keyed by wire name，scope session）：四个 media_* 工具
+//   ① `tool.call.toolview`（keyed by wire name，scope session）：五个 media_* 工具（2026-12-09 W4 media_scene 入对称面）
 //      的行内联渲染 —— 图像缩略 / 音频条 / 视频首帧 + 进度。key 集合与
 //      src/client/ui-manifest.mjs 的 MEDIA_TOOL_NAMES 逐字一致（判据机检对账）。
 //   ② `media.review` 评审卡：本插件经 `ctx.actionCards.register({ action, locale, Body })`
@@ -57,8 +57,18 @@ window.__ModuleLoader__.load({
     // ── 常量（与 src/client/ui-manifest.mjs 同源；判据逐字对账）─────────────
     const PLUGIN_ID = '@local/dsh-media-core';
     const LOCALE_NS = 'mediaReview';
-    const TOOL_NAMES = ['media_generate', 'media_job', 'media_asset', 'media_service'];
-    const REVIEW_VERBS = ['accept', 'reroll', 'variation', 'publish', 'retry-with-model'];
+    const TOOL_NAMES = ['media_generate', 'media_job', 'media_asset', 'media_service', 'media_scene'];
+    // 2026-12-09 W4：media_scene 入客户端占用对称面（M0-19）。其 toolview 走通用 block 推导
+    // 内联视图（mediaInlineModel：无 kind ⇒ 诚实 pending 态，不猜内容）；场景创作主面在
+    // 创作页签子页签＋资产页签模式芯片，本占用只保证「工具定义↔客户端占用键」双射在册。
+    // 评审卡 verb——既有族（评审 v1.0 钉死，**逐字保留**；ReviewCardBody 按钮行消费，
+    // data-verb 锚点；m0_core 判据：五 verb 按钮集合逐字一致）。
+    const REVIEW_VERBS_BASE = ['accept', 'reroll', 'variation', 'publish', 'retry-with-model'];
+    // W4③（2026-12-09）场景拍板卡 verb 扩展清单（**additive 尾插**，既有五 verb 不动）：
+    // confirm-cast＝定妆候选拍板 / fix-anchor＝首帧锚点固化拍板 / confirm-film＝收片拍板。
+    const SCENE_GATE_VERBS = ['confirm-cast', 'fix-anchor', 'confirm-film'];
+    // verb 总表（消费点：SceneGateCardBody 动词标签分流＋注册区逐 verb 注册卡体）。
+    const REVIEW_VERBS = REVIEW_VERBS_BASE.concat(SCENE_GATE_VERBS);
 
     // M1-11：右栏页签（key＝tab type 定义 id＝kind；与 m11-criteria 钉死的字面量一致）
     const TAB_ASSETS = 'assets';
@@ -90,7 +100,8 @@ window.__ModuleLoader__.load({
     // M1-11：数据面 Remote 命名空间与 Host 方法（与 src/tools/index.mjs callHost 同批）
     const REMOTE_NS = 'media';
     // 功能 B（2026-12-07）：+config（图形化配置 CRUD 数据缝，Host 侧 kernel.configApi）。
-    const REMOTE_METHODS = ['job', 'asset', 'service', 'config'];
+    // 2026-12-09 W4：+scene（场景状态机数据缝，Host 侧 kernel.callHost('scene') 拦截）。
+    const REMOTE_METHODS = ['job', 'asset', 'service', 'config', 'scene'];
 
     // ── P1-3（2026-12-08）：fetch 后备通道 ─────────────────────────────────
     // remote.media 主路缺席/抛错时退回 Host 的 /media/panel HTTP 路由
@@ -130,6 +141,22 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // ── 2026-12-09 W10：Provider/模型**显示**标签本地化（用户点名"界面这里显示是英文一会改好"）──
+    // 登记名仍是身份（sha 对表/配方查找用原值，value 不变）；本表只改 option 显示文本。
+    // 未在册 ⇒ 回落原名＋挂 data-media-label-miss 锚点（漂移可见，不造词、不吞）。
+    const PROVIDER_LABEL = {
+      'video-gen': '视频生成', 'music': '音乐生成', 'comfyui-image': '图像生成',
+      'voice-kokoro': '配音克隆', 'supertest': '配音测试',
+    };
+    const MODEL_LABEL = {
+      'minimax-h3-fl2va-int8': 'MiniMax H3 视频（int8 量化）',
+      'ltx-2.5-22b-distilled-nvfp4': 'LTX 2.5 视频（NVFP4 蒸馏）',
+      'acestep-v15-turbo': 'ACE-Step 1.5 Turbo（音乐）',
+      'qwen-image-2.1-turbo-gguf-q5km': 'Qwen-Image 2.1 Turbo（图像）',
+      'kokoro-82m': 'Kokoro 82M（配音）',
+    };
+    const labelAttrs = (map, key) => (map[key] ? {} : { 'data-media-label-miss': key });
+
     const DICT = {
       en: {
         thumbnail: 'image asset', audio: 'audio asset', video: 'video first frame',
@@ -156,7 +183,8 @@ window.__ModuleLoader__.load({
         createProvider: 'Provider', createAuto: 'Auto (pick by kind)',
         createModel: 'Model', createModelAuto: 'Default (provider registered)',
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
-        createParamsTitle: 'Provider parameters', createCompositionTitle: 'Composition (video)',
+        // UX 打磨（2026-12-09 lead 差距清单 G-2）：标题加"很少动"人话注记。
+        createParamsTitle: 'Provider parameters (rarely touched)', createCompositionTitle: 'Composition (video)',
         createDuration: 'Duration (s)', createSeed: 'Seed',
         createModeTitle: 'Mode & recipe', createModeHint: 'Available modes: {modes} — mode derives from kind + ref image + recipe, not hand-picked',
         // 2026-12-09 fusion control: mode segment labels + t-mode ref hint.
@@ -263,11 +291,107 @@ window.__ModuleLoader__.load({
         fpsChipsLabel: 'Frame rate', vocalChipsLabel: 'Vocal language',
         musicChipsTitle: 'Music settings',
         seedRandom: 'Random', defaultPlaceholder: 'default {v}',
-        ppMoreToggle: 'more params (no default, rarely used)',
+        // UX 打磨（2026-12-09 G-2）：计数并入按钮文案（{n} 占位），收起态独立词。
+        ppMoreToggle: 'more params ({n})', ppLessToggle: 'less',
         resQualityLabel: 'quality', resQualitySd: 'SD', resQualityHd: 'HD',
         framesNote: '~{n} frames @ {fps}fps — server snaps to its frame grid',
         resStep32Hint: 'width/height should be multiples of 32 (server frame-grid snapping)',
         videoResAutoHint: 'h3 default 832×480 · ltx default 512×512',
+        // W5-W8（2026-12-09）：场景创作（SceneStudio）词表——en/zh 对称，不许硬编码绕过 i18n。
+        createModeStd: 'Standard', createModeScene: 'Scenes',
+        sceneStudioTitle: 'Scene Studio',
+        sceneSeamAbsent: 'Scene data seam not connected — remote media scene unavailable',
+        sceneMyScenes: 'My scenes ({n})',
+        sceneContinue: 'Continue', sceneView: 'View', sceneStalled: 'stalled',
+        sceneGateApprove: 'Approve', sceneP2Planned: 'P2 planned',
+        sceneCreate: 'Create', sceneStepsUnit: 'steps',
+        // UX 打磨（2026-12-09 G-2/G-6）：内部纪律话改用户话——P2 说明讲"先做什么"，
+        // 不再暴露"注册表 steps 为空/不假实现"内部口径。
+        scenePlannedNote: 'P2 planned: single-episode quality chain comes first; multi-episode format is for later discussion.',
+        sceneBoardSave: 'Save storyboard', sceneBoardSubmit: 'Submit storyboard',
+        sceneBoardAddRow: '+ Add shot', sceneBoardRemove: 'Remove', sceneAnchorAdd: 'Add anchor',
+        sceneShotPlaceholder: 'one-line shot description',
+        sceneShotGenerate: 'Generate', sceneShotAttach: 'Attach take', sceneShotReview: 'Review pass',
+        sceneNoRows: 'Storyboard empty — go back to the board step and fill it first.',
+        sceneBack: 'Back', sceneAdvance: 'Advance', sceneChargeBtn: 'Charge',
+        sceneActionFailed: 'Action failed', sceneFormSave: 'Save',
+        sceneCostLabel: 'cost (gpuMs)',
+        sceneSongEmpty: 'No audio assets in library — generate music first (music scene or Standard tab).',
+        sceneCastLabel: 'Character source image',
+        sceneConsentNote: 'Live-action consent: used only for this role generation, not for training (72h TTL, re-collect after expiry).',
+        scenePortraitGenerate: 'Generate portrait clip', scenePortraitAnchor: 'Solidify as anchor',
+        scenePortraitNoCast: 'Pick a character image in the cast step first (i2v first frame).',
+        sceneFramesEmpty: 'No role=frame assets yet — generate a portrait clip first.',
+        sceneCriteriaTitle: 'Film criteria',
+        sceneCriterionLength: 'Length: |film − Σ shot durations| ≤ 0.5s (ffprobe measured)',
+        sceneCriterionFace: 'Identity: per-shot frames pass the gate, mean ≥ threshold (real distribution)',
+        sceneCriterionCompliance: 'Compliance: ai_label, subtitle lexicon, no engine names user-facing',
+        sceneCriterionLedger: 'Ledger: Σdelta == balance, quote snapshot hash matches actual charge',
+        sceneScriptLabel: 'Script',
+        sceneMusicIntent: 'Intent', sceneMusicStyle: 'Style / voice', sceneMusicLyrics: 'Lyrics / structure',
+        sceneEmptyList: 'No scenes yet — pick a type card to create, or switch back to Standard.',
+        sceneLoading: 'Loading scene data…',
+        sceneNoImages: 'No image assets — anchor/frame pickers are empty',
+        sceneAssetsEmpty: 'Asset library empty',
+        sceneGateUserHint: 'This step needs your approval — the decision stays with the human (the agent may fill or suggest, never approve for you).',
+        sceneGateShotHint: 'Shot gate: per-shot review; advancing records the decision.',
+        sceneCompletedNote: 'Scene completed — artifacts live in the Assets tab.',
+        sceneSaveOk: 'Saved', sceneAdvanced: 'Advanced', sceneCreated: 'Scene created',
+        // W4③（2026-12-09）：场景拍板卡 verb 标签＋卡体词（en/zh 对称，不许硬编码绕过 i18n）。
+        verbConfirmCast: 'Confirm cast', verbFixAnchor: 'Fix anchor', verbConfirmFilm: 'Confirm film',
+        sceneGateNoScene: 'Scene context missing (no sceneId provided) — cannot approve from here; open the approval card from within the scene.',
+        fldScene: 'Scene', fldStepId: 'Step', fldSceneType: 'Type',
+        // W1⑦（2026-12-09）：资产 TAB 模式/role 过滤词表（role 词表与 src/core/asset-index.mjs ROLE_VALUES 同源）。
+        assetModeStandard: 'Standard grid', assetModeScene: 'Scene groups',
+        assetRoleEmpty: 'No assets with this role',
+        assetSceneUnbound: 'Not bound to a scene',
+        assetSceneTypeMissing: 'Type badge unavailable (scene data seam not connected)',
+        assetRoleNoField: 'List carries no role field — role filter unavailable here',
+        // UX 打磨（2026-12-09 G-2）：role 芯片显示文本改人话（data 值＝词表原值不动，机检锚点保留）。
+        roleSource: 'source', roleAnchor: 'anchor', roleKeyframe: 'keyframe', roleTake: 'take',
+        roleFilm: 'film', roleStandard: 'standard', roleFrame: 'frame',
+        // ── UX 打磨（2026-12-09 lead 差距清单 G-1/G-2/G-3/G-5）：新词 en 侧（与 zh 逐键对称）──
+        // G-1 分镜步空态指向动作（加镜引导）；shoot 步仍用 sceneNoRows（先回分镜步）。
+        sceneNoRowsBoard: 'Storyboard is empty — tap "+ Add shot" to start filling in; save, then submit.',
+        // G-2 步骤条 gate 说明人话化（user/shot/auto 三态；词表外回落原值）。
+        sceneGateNeedYou: 'your approval needed', sceneGateShotShort: 'per-shot review', sceneGateAutoShort: 'automatic',
+        // G-2 状态徽章：live ⇒ 可用（枚举其余原值呈现，UI 不造词）。
+        sceneStatusLive: 'ready',
+        // G-3 场景 home 四卡一句话适用说明。
+        sceneCardDescVideoFree: 'Single-shot free creation, optional first-frame lock',
+        sceneCardDescMv: 'Lyrics + storyboard + film chain',
+        sceneCardDescMusic: 'Instrumental music generation',
+        // w17-theater（2026-12-09 Q7 拍板 ⇒ live）：卡描述从 P2 占位口径改五步链口径。
+        sceneCardDescTheater: 'Multi-episode drama chain: outline → boards → shoot → review → film',
+        // G-3 标准创作表单顶部示例提示（提交语义已有 createHint 说明行，不重复）。
+        createExampleHint: 'Try: "a shiba inu wearing glasses, sunlight by the window" / negative: blurry, extra fingers',
+        // G-2 扣账旁 gpu 口径人话化（占位＋非法输入提示）。
+        sceneCostPlaceholder: 'generation GPU cost (ms)', sceneCostInvalid: 'charge needs a GPU cost (ms) greater than 0',
+        // G-5 phone 形态资产面板折叠条（{n}＝资产数）。
+        assetCollapseBar: 'Assets ({n})',
+        // 2026-12-09 UX 施工（用户「过滤筛选项怎么搞到一块」）：资产筛选工具条分组小标签
+        // （视图/角色/类型/排序/搜索）——en/zh 逐键对称。
+        filterViewLabel: 'View', filterRoleLabel: 'Role', filterTypeLabel: 'Type',
+        filterSortLabel: 'Sort', filterSearchLabel: 'Search',
+        // ── w17-theater（2026-12-09）：剧场 · 短剧多集链词表（Q7 拍板 ⇒ P2 占位推翻，live）——与 zh 侧逐键对称。
+        sceneTheaterEpAdd: '+ Add episode',
+        sceneTheaterLoglinePlaceholder: 'one-line logline for this episode',
+        sceneTheaterOutlineSave: 'Save outline',
+        sceneTheaterOutlineApprove: 'Approve outline',
+        sceneTheaterOutlineEmpty: 'No episodes yet — add at least one episode and write its logline.',
+        sceneTheaterEpisode: 'Episode {n}',
+        sceneTheaterBoardSave: 'Save episode board',
+        sceneTheaterBoardSubmit: 'Submit chain boards',
+        sceneTheaterBoardEpEmpty: 'This episode has no board rows yet — tap "+ Add shot".',
+        sceneTheaterAnchorInheritHint: 'The anchor picker also lists anchors adopted in earlier episodes (cross-episode face lock).',
+        sceneTheaterAdoptAnchor: 'Adopt as anchor (later episodes may reference)',
+        sceneTheaterInheritedAnchors: 'Cross-episode anchors (viewRefs baseline)',
+        sceneTheaterL2Hint: 'L2 face-lock scoring is a VLM call — it consumes session quota, not free.',
+        sceneTheaterFilmAttach: 'Attach episode film',
+        sceneTheaterChainOverview: 'Episode chain overview',
+        sceneTheaterChainNoFilm: 'no film yet',
+        sceneTheaterChainStats: 'boards {b} · takes {t} · anchors {a} · films {f}',
+        sceneTheaterFilmApprove: 'Approve chain film',
       },
       zh: {
         thumbnail: '图像产物', audio: '音频产物', video: '视频产物',
@@ -294,7 +418,8 @@ window.__ModuleLoader__.load({
         createProvider: 'Provider', createAuto: '自动（按类型选）',
         createModel: '模型', createModelAuto: '默认（provider 登记值）',
         // P1-1（2026-12-08）：扩字段——providerParams 动态参数 / 构图 / seed
-        createParamsTitle: 'Provider 参数', createCompositionTitle: '构图（视频）',
+        // UX 打磨（2026-12-09 lead 差距清单 G-2）：标题加"很少动"人话注记。
+        createParamsTitle: 'Provider 参数（很少动）', createCompositionTitle: '构图（视频）',
         createDuration: '时长（秒）', createSeed: '种子',
         createModeTitle: '模式与配方', createModeHint: '可用模式：{modes}——模式由 类型+参考图+配方 派生，非手选',
         // 2026-12-09 融合控件：模式段标签＋t 模式参考图提示。
@@ -399,11 +524,107 @@ window.__ModuleLoader__.load({
         fpsChipsLabel: '帧率', vocalChipsLabel: '人声语言',
         musicChipsTitle: '音乐设置',
         seedRandom: '随机', defaultPlaceholder: '默认 {v}',
-        ppMoreToggle: '更多参数（无默认·不常用）',
+        // UX 打磨（2026-12-09 G-2）：计数并入按钮文案（{n} 占位），收起态独立词。
+        ppMoreToggle: '更多参数（{n} 项）', ppLessToggle: '收起',
         resQualityLabel: '清晰度', resQualitySd: '标清', resQualityHd: '高清',
         framesNote: '约 {n} 帧 @ {fps}fps——服务端按帧数网格吸附',
         resStep32Hint: '宽高建议为 32 的倍数（服务端帧数网格吸附）',
         videoResAutoHint: 'h3 默认 832×480 · ltx 默认 512×512',
+        // W5-W8（2026-12-09）：场景创作（SceneStudio）词表——与 en 侧逐键对称。
+        createModeStd: '标准创作', createModeScene: '场景创作',
+        sceneStudioTitle: '场景创作',
+        sceneSeamAbsent: '场景数据缝未接通——remote media 的 scene 方法不可用',
+        sceneMyScenes: '我的场景（{n}）',
+        sceneContinue: '续做', sceneView: '查看', sceneStalled: '停摆',
+        sceneGateApprove: '拍板通过', sceneP2Planned: 'P2 规划中',
+        sceneCreate: '创建', sceneStepsUnit: '步',
+        // UX 打磨（2026-12-09 G-2/G-6）：内部纪律话改用户话——P2 说明讲"先做什么"，
+        // 不再暴露"注册表 steps 为空/不假实现"内部口径。
+        scenePlannedNote: 'P2 规划中：先保证单集质量链，多集形态后议。',
+        sceneBoardSave: '保存分镜', sceneBoardSubmit: '提交分镜',
+        sceneBoardAddRow: '+ 加镜', sceneBoardRemove: '删', sceneAnchorAdd: '加锚点',
+        sceneShotPlaceholder: '一句话画面',
+        sceneShotGenerate: '生成', sceneShotAttach: '挂账 take', sceneShotReview: '评审通过',
+        sceneNoRows: '分镜表为空——先回分镜步填写。',
+        sceneBack: '返回', sceneAdvance: '推进', sceneChargeBtn: '扣账',
+        sceneActionFailed: '操作失败', sceneFormSave: '保存',
+        sceneCostLabel: '开销（gpuMs）',
+        sceneSongEmpty: '曲库无音频产物——可先走音乐场景（或标准创作）生成。',
+        sceneCastLabel: '角色原图',
+        sceneConsentNote: '真人授权：仅本次角色生成，不用于训练（72h TTL，过期重新采集）。',
+        scenePortraitGenerate: '生成定妆', scenePortraitAnchor: '固化为锚点',
+        scenePortraitNoCast: '先在选角步选定角色原图（i2v 首帧）。',
+        sceneFramesEmpty: '尚无 role=frame 抽帧资产——先生成定妆视频。',
+        sceneCriteriaTitle: '成片判据',
+        sceneCriterionLength: '片长：|成片 − Σ镜头时长| ≤ 0.5s（ffprobe 实测）',
+        sceneCriterionFace: '保脸：每镜抽帧过门禁、均值 ≥ 阈值（真实分布定）',
+        sceneCriterionCompliance: '合规：ai_label 标识、字幕禁词、用户面无引擎型号名',
+        sceneCriterionLedger: '账本：Σdelta == balance、报价快照 hash 与实扣一致',
+        sceneScriptLabel: '剧本',
+        sceneMusicIntent: '意图', sceneMusicStyle: '风格/声音', sceneMusicLyrics: '歌词/结构',
+        sceneEmptyList: '还没有场景——点类型卡创建，或切回标准创作。',
+        sceneLoading: '场景数据加载中…',
+        sceneNoImages: '无图像资产——锚点/帧选择为空',
+        sceneAssetsEmpty: '资产库为空',
+        sceneGateUserHint: '此步需用户拍板——拍板权在人（agent 可代填、可建议，不可代拍）。',
+        sceneGateShotHint: '镜头门禁：逐镜评审；推进记录拍板痕迹。',
+        sceneCompletedNote: '场景已完成——产物到资产页签查看。',
+        sceneSaveOk: '已保存', sceneAdvanced: '已推进', sceneCreated: '场景已创建',
+        // W4③（2026-12-09）：场景拍板卡 verb 标签＋卡体词——与 en 侧逐键对称。
+        verbConfirmCast: '定妆拍板', verbFixAnchor: '锚点固化拍板', verbConfirmFilm: '收片拍板',
+        sceneGateNoScene: '缺少场景上下文（未提供 sceneId）——无法在这里拍板，请从场景内打开拍板卡。',
+        fldScene: '场景', fldStepId: '步骤', fldSceneType: '类型',
+        // W1⑦（2026-12-09）：资产 TAB 模式/role 过滤词表——与 en 侧逐键对称。
+        assetModeStandard: '标准平铺', assetModeScene: '场景分组',
+        assetRoleEmpty: '该角色下无资产',
+        assetSceneUnbound: '未挂场景',
+        assetSceneTypeMissing: '类型徽章不可用（场景数据缝未接通）',
+        assetRoleNoField: '列表未带 role 字段——此处 role 过滤不可用',
+        // UX 打磨（2026-12-09 G-2）：role 芯片显示文本改人话（data 值＝词表原值不动，机检锚点保留）。
+        roleSource: '源图', roleAnchor: '锚点帧', roleKeyframe: '关键帧', roleTake: 'take',
+        roleFilm: '成片', roleStandard: '标准', roleFrame: '帧',
+        // ── UX 打磨（2026-12-09 lead 差距清单 G-1/G-2/G-3/G-5）：新词 zh 侧（与 en 逐键对称）──
+        // G-1 分镜步空态指向动作（加镜引导）；shoot 步仍用 sceneNoRows（先回分镜步）。
+        sceneNoRowsBoard: '分镜表为空——点「＋加镜」开始填写；保存后可提交。',
+        // G-2 步骤条 gate 说明人话化（user/shot/auto 三态；词表外回落原值）。
+        sceneGateNeedYou: '需你拍板', sceneGateShotShort: '逐镜评审', sceneGateAutoShort: '自动推进',
+        // G-2 状态徽章：live ⇒ 可用（枚举其余原值呈现，UI 不造词）。
+        sceneStatusLive: '可用',
+        // G-3 场景 home 四卡一句话适用说明。
+        sceneCardDescVideoFree: '单镜头自由创作，首帧锁可选',
+        sceneCardDescMv: '歌词＋分镜＋成片链',
+        sceneCardDescMusic: '纯音乐生成',
+        // w17-theater（2026-12-09 Q7 拍板 ⇒ live）：卡描述从 P2 占位口径改五步链口径。
+        sceneCardDescTheater: '多集短剧链：分集大纲→分镜→拍摄→评审→收片',
+        // G-3 标准创作表单顶部示例提示（提交语义已有 createHint 说明行，不重复）。
+        createExampleHint: '试输入：一只戴眼镜的柴犬，窗边阳光／负面：模糊、多余手指',
+        // G-2 扣账旁 gpu 口径人话化（占位＋非法输入提示）。
+        sceneCostPlaceholder: '生成耗 GPU（ms）', sceneCostInvalid: '扣账需填大于 0 的 GPU 耗时（ms）',
+        // G-5 phone 形态资产面板折叠条（{n}＝资产数）。
+        assetCollapseBar: '资产（{n}）',
+        // 2026-12-09 UX 施工（用户「过滤筛选项怎么搞到一块」）：资产筛选工具条分组小标签
+        // （视图/角色/类型/排序/搜索）——与 en 侧逐键对称。
+        filterViewLabel: '视图', filterRoleLabel: '角色', filterTypeLabel: '类型',
+        filterSortLabel: '排序', filterSearchLabel: '搜索',
+        // ── w17-theater（2026-12-09）：剧场 · 短剧多集链词表——与 en 侧逐键对称。
+        sceneTheaterEpAdd: '＋加集',
+        sceneTheaterLoglinePlaceholder: '本集一句话剧情（logline）',
+        sceneTheaterOutlineSave: '保存大纲',
+        sceneTheaterOutlineApprove: '拍板大纲',
+        sceneTheaterOutlineEmpty: '还没有分集——先加集并写一句话剧情。',
+        sceneTheaterEpisode: '第 {n} 集',
+        sceneTheaterBoardSave: '保存本集分镜',
+        sceneTheaterBoardSubmit: '提交集链分镜',
+        sceneTheaterBoardEpEmpty: '本集还没有分镜行——点「＋加镜」。',
+        sceneTheaterAnchorInheritHint: '锚点选择器同时列出前集已固化锚点（跨集保脸）。',
+        sceneTheaterAdoptAnchor: '固化为锚点（后续集可引用）',
+        sceneTheaterInheritedAnchors: '跨集锚点（viewRefs 基线）',
+        sceneTheaterL2Hint: 'L2 保脸评分是 VLM 调用：消耗会话配额、不免费。',
+        sceneTheaterFilmAttach: '挂账本集成片',
+        sceneTheaterChainOverview: '集链总览',
+        sceneTheaterChainNoFilm: '尚无成片',
+        sceneTheaterChainStats: '分镜 {b} 行 · take {t} · 锚点 {a} · 成片 {f}',
+        sceneTheaterFilmApprove: '拍板集链收片',
       },
     };
 
@@ -585,6 +806,9 @@ window.__ModuleLoader__.load({
     // 选项来源：loadCaps（Body 包装注入，走 remote.media config.capabilities，
     // 与创作页签同一数据缝）；details.provider/model（agent 发卡时若带了则预选）。
     // 能力缝未接通 ⇒ 明说 + 退自由输入（provider 名用户自己敲，不猜不编）。
+    // W4③（2026-12-09）：场景三 verb（confirm-cast/fix-anchor/confirm-film）**不走本卡体**
+    // ——各自注册卡体（见 SceneGateCardBody 与注册区）；本卡体只渲染既有五 verb
+    // （REVIEW_VERBS_BASE；m0_core 锚点：五 verb 按钮集合＋data-verb 逐字不动）。
     function ReviewCardBody(props) {
       const act = props && props.act;
       const t = props && props.t;
@@ -634,18 +858,18 @@ window.__ModuleLoader__.load({
           providerOptions.length
             ? h('select', { style: pickStyle, value: retryProvider, onChange: (e) => setRetryProvider(e.target.value), 'data-media-retry-provider': true },
               h('option', { value: '' }, label('retryKeepProvider')),
-              providerOptions.map((p) => h('option', { key: p, value: p }, p)))
+              providerOptions.map((p) => h('option', { key: p, value: p, ...labelAttrs(PROVIDER_LABEL, p) }, PROVIDER_LABEL[p] || p)))
             : h('input', { type: 'text', style: pickStyle, value: retryProvider, placeholder: label('createProvider'), onChange: (e) => setRetryProvider(e.target.value), 'data-media-retry-provider': true }),
           modelOptions.length
             ? h('select', { style: pickStyle, value: retryModel, onChange: (e) => setRetryModel(e.target.value), 'data-media-retry-model': true },
               h('option', { value: '' }, label('createModelAuto')),
-              modelOptions.map((m) => h('option', { key: m, value: m }, m)))
+              modelOptions.map((m) => h('option', { key: m, value: m, ...labelAttrs(MODEL_LABEL, m) }, MODEL_LABEL[m] || m)))
             : h('input', { type: 'text', style: pickStyle, value: retryModel, placeholder: label('createModel'), onChange: (e) => setRetryModel(e.target.value), 'data-media-retry-model': true })),
         h('div', { style: row },
           h('button', { type: 'button', style: btnStyle(true), disabled: !canConfirm, onClick: confirmRetry, 'data-media-retry-confirm': true }, label('retryConfirm')),
           h('button', { type: 'button', style: btnStyle(false), onClick: () => setRetryOpen(false), 'data-media-retry-cancel': true }, label('retryCancel')))) : null;
       return h('div', { 'data-media-review': 'media.review', style: row },
-        REVIEW_VERBS.map((verb) => h('button', {
+        REVIEW_VERBS_BASE.map((verb) => h('button', {
           key: verb, type: 'button', 'data-verb': verb,
           style: btnStyle(verb === 'accept'),
           onClick: () => {
@@ -655,6 +879,74 @@ window.__ModuleLoader__.load({
           },
         }, verbLabel(verb))),
         picker);
+    }
+
+    // ── W4③（2026-12-09）：场景拍板卡 Body（confirm-cast/fix-anchor/confirm-film）──────
+    // 与 ReviewCardBody 同构、轻复用其纪律（act/t 由 actionCards 框架下发；按钮只经
+    // 注入句柄发调用，不自拼 RPC、不读宿主 DOM）。场景上下文：
+    //   confirm-cast＝定妆候选拍板 / fix-anchor＝首帧锚点固化拍板 / confirm-film＝收片拍板。
+    // 卡体只展示场景/资产摘要＋拍板按钮；拍板＝loadRemote('scene',
+    // {action:'advance', decision:'approved'})——user gate 推进唯一入口，拍板权在人
+    // （agent 可代填、可建议，不可代拍）。details.sceneId 缺席 ⇒ 按钮禁用＋明说原因
+    // （不猜 sceneId、不寄空 payload）；结果如实上屏（成功/失败都不装）。
+    // 锚点：根 data-media-verb="<verb>"＋data-media-scene-gate-card；拍板按钮
+    // data-media-scene-gate-approve。
+    function SceneGateCardBody(props) {
+      const t = props && props.t;
+      const verb = props && props.verb;
+      const loadRemote = props && typeof props.loadRemote === 'function' ? props.loadRemote : null;
+      const details = (props && props.proposal && typeof props.proposal.details === 'object' && props.proposal.details) || null;
+      const label = (key) => (typeof t === 'function' ? t(key) : (DICT.zh[key] || key));
+      const sceneId = details && typeof details.sceneId === 'string' && details.sceneId.trim() ? details.sceneId.trim() : '';
+      const [busy, setBusy] = useState(false);
+      const [note, setNote] = useState(null);          // {ok, text}——拍板结果如实上屏
+      const canApprove = !!sceneId && !!loadRemote && !busy;
+      const doApprove = () => {
+        if (!canApprove) return;
+        setBusy(true);
+        setNote(null);
+        Promise.resolve(loadRemote('scene', { action: 'advance', sceneId, decision: 'approved' }))
+          .then((out) => {
+            setBusy(false);
+            const next = out && typeof out === 'object' ? (out.nextStep ?? null) : null;
+            setNote({ ok: true, text: `${label('sceneAdvanced')}${next ? `：${next}` : ''}` });
+          })
+          .catch((e) => { setBusy(false); setNote({ ok: false, text: `${label('sceneActionFailed')}：${sceneErrText(e)}` }); });
+      };
+      const verbLabel = verb === 'confirm-cast' ? label('verbConfirmCast')
+        : (verb === 'fix-anchor' ? label('verbFixAnchor') : label('verbConfirmFilm'));
+      // 摘要行：场景/类型/步骤——缺席走"未知"（未知≠0 纪律），不编数据。
+      const sumRow = (fieldKey, value, anchor) => h('span', {
+        style: PS.cell, ...(value == null ? {} : { [anchor]: String(value) }),
+      },
+        h('span', { style: PS.key }, `${label(fieldKey)}:`),
+        h('span', { style: PS.val }, isMissing(value) ? unknownLabel(t) : String(value)));
+      const btnStyle = {
+        border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 6,
+        background: 'var(--dsw-alias-state-success-primary)', color: 'var(--dsw-alias-bg-base)',
+        padding: '4px 12px', fontSize: 12, cursor: 'pointer', opacity: canApprove ? 1 : 0.5,
+      };
+      return h('div', {
+        style: { display: 'flex', flexDirection: 'column', gap: 6, padding: '4px 0' },
+        'data-media-scene-gate-card': verb || '', 'data-media-verb': verb || '',
+      },
+        h('span', { style: { fontSize: 12, fontWeight: 600 }, 'data-media-scene-gate-verb-label': verb || '' }, verbLabel),
+        h('div', { style: PS.row, 'data-media-scene-gate-summary': true },
+          sumRow('fldScene', sceneId, 'data-media-scene-gate-scene'),
+          sumRow('fldSceneType', details && details.type, 'data-media-scene-gate-type'),
+          sumRow('fldStepId', details && details.stepId, 'data-media-scene-gate-step')),
+        sceneId ? null : h('span', {
+          style: { fontSize: 11, color: 'var(--dsw-alias-state-warn-primary)' }, 'data-media-scene-gate-no-scene': true,
+        }, label('sceneGateNoScene')),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+          h('button', {
+            type: 'button', style: btnStyle, disabled: !canApprove, onClick: doApprove,
+            'data-media-scene-gate-approve': true,
+          }, busy ? label('loadingLabel') : label('sceneGateApprove')),
+          note ? h('span', {
+            style: { fontSize: 11, color: note.ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)' },
+            'data-media-scene-gate-note': note.ok ? 'ok' : 'err',
+          }, note.text) : null));
     }
 
     // ══ M1-11：右栏四页签 + Settings + composer dock ════════════════════════
@@ -799,6 +1091,49 @@ window.__ModuleLoader__.load({
       const dur = rec && Number.isFinite(rec.durationS) && rec.durationS > 0 ? rec.durationS : null;
       if (dur != null) parts.push(humanDuration(dur * 1000)); // manifest 单位秒；humanDuration 口径毫秒，边界换算
       return parts.join(' · ');
+    }
+
+    // ── UX 打磨（2026-12-09 lead 差距清单 G-4）：资产行友好名构件 ──────────────
+    // 显示名改「{类型} · {mm-dd hh:mm} · {所属场景名或「未挂场景」}」；
+    // 原 sha 前缀降级为次行 meta（机检锚点 data-media-asset* 原样保留）。
+    // 纪律不变：类型词走 DICT（未在册 kind 回落 titleAsset，不造词）；时间缺失走
+    // timeUnobserved（不编时间）；场景名＝场景标题＞sceneId＞未挂场景（不猜）。
+    function assetKindWord(rec, t) {
+      const dict = typeof t === 'function' ? ((k) => String(t(k))) : ((k) => DICT.zh[k]);
+      const kindKey = rec && rec.kind && KIND_TITLE_KEYS[rec.kind] ? KIND_TITLE_KEYS[rec.kind] : 'titleAsset';
+      return dict(kindKey);
+    }
+    /** 紧凑时间（mm-dd hh:mm）：createdAt 优先/updatedAt 兜底/都无显"时间未观测"。 */
+    function assetShortTime(rec, t) {
+      const ms = Number.isFinite(rec && rec.createdAt) ? rec.createdAt
+        : (Number.isFinite(rec && rec.updatedAt) ? rec.updatedAt : null);
+      if (ms == null) return tk(t, 'timeUnobserved');
+      try {
+        const d = new Date(ms);
+        const p = (x) => String(x).padStart(2, '0');
+        return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+      } catch { return String(ms); }
+    }
+    /** 次行 meta 的尺寸/格式/时长段（friendlyTitle 去类型头——类型已进显示名，不重复）。 */
+    function assetDetailMeta(rec, t) {
+      const parts = [];
+      const w = rec && Number.isFinite(rec.width) ? rec.width : null;
+      const hgt = rec && Number.isFinite(rec.height) ? rec.height : null;
+      if (w != null && hgt != null) parts.push(`${w}×${hgt}`);
+      else if (w != null) parts.push(String(w));
+      else if (hgt != null) parts.push(String(hgt));
+      const mime = rec && rec.mime ? String(rec.mime) : '';
+      if (mime) parts.push((mime.split('/')[1] || mime).toUpperCase());
+      const dur = rec && Number.isFinite(rec.durationS) && rec.durationS > 0 ? rec.durationS : null;
+      if (dur != null) parts.push(humanDuration(dur * 1000));
+      return parts.join(' · ');
+    }
+    /** 所属场景名：场景标题＞sceneId＞「未挂场景」（sceneMeta 缺席回落 sceneId，不猜）。 */
+    function assetSceneName(vr, sceneMeta, t) {
+      const sceneId = vr && vr.scene && typeof vr.scene === 'object' && typeof vr.scene.sceneId === 'string' ? vr.scene.sceneId : '';
+      if (!sceneId) return tk(t, 'assetSceneUnbound');
+      const s = (sceneMeta || []).find((x) => x && x.sceneId === sceneId);
+      return s && s.title ? String(s.title) : sceneId;
     }
 
     /** 字段值人性化呈现：bytes→humanBytes、durationMs→humanDuration、时间戳→humanTime、
@@ -1071,10 +1406,9 @@ window.__ModuleLoader__.load({
         if (msg) parts.push(String(msg));
         return parts.length ? parts.join(' · ') : null;
       };
+      // 2026-12-09 UX 施工（lead 裁决②：资产面板同款嵌套跟进）：内层自渲「队列」标题＋刷新删除——
+      // 外层（页签 chip/分区头）已渲 queueTitle；head 内无独特控件（纯标题＋刷新），整块删。
       return h('div', { style: PS.root, 'data-media-panel': 'queue' },
-        h('div', { style: PS.head },
-          h('span', { style: PS.title }, tk(t, 'queueTitle')),
-          refreshButton(t, props && props.refresh)),
         jobs === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : jobs.length === 0
@@ -1147,11 +1481,18 @@ function assetPreview(item, t, onImageClick, altText) {
     // list 返回只有 assetIds[] 与 total：列表行渲染 assetId，total 进消息位。
     // 单项 summary 经 get 取回后渲染（mime/bytes/width/height/durationMs/sha256/
     // truth/compliance 逐字）；未取回前该行只有 id + summaryPending，不编摘要。
+    // W1⑦（2026-12-09）：模式过滤芯片（standard＝今天平铺【回归锚点逐字不动】/
+    // scene＝按 sceneId 分组视图，组头＝sceneId＋类型徽章）＋role 过滤芯片（7 词表值）。
+    // 分组视图手机形态沿用 SceneStudio 的 formFactor 判据（单列堆叠）。
+    // role 词表与 src/core/asset-index.mjs ROLE_VALUES 同源（selfcheck 交叉对账）。
+    const ASSET_ROLE_VALUES = ['source', 'anchor', 'keyframe', 'take', 'film', 'standard', 'frame'];
+    // 2026-12-09T23:5x 修复 role 芯片标签：旧 `role_${r}` snake 键取不到 DICT camelCase 键⇒回落原值泄漏工程师词汇；
+    // 改映射表零括号直取（防手滑括号）。键与 DICT roleSource… 逐字同源。
+    const ROLE_LABEL_KEY = { source: 'roleSource', anchor: 'roleAnchor', keyframe: 'roleKeyframe', take: 'roleTake', film: 'roleFilm', standard: 'roleStandard', frame: 'roleFrame' };
     function AssetPanel(props) {
       const t = props && props.t;
       const payload = props && props.data;
       const summaries = (props && props.summaries) || null;
-      const ids = payload && Array.isArray(payload.assetIds) ? payload.assetIds : null;
       // 批次 A（2026-12-08）：列表工具状态（搜索/排序/筛选/分页——纯客户端视图变换）。
       // 2026-12-09 用户要求：默认时间倒序（最新在前）；host list 也已按时间倒序下发，
       // 客户端再排一次是稳态（旧数据/无 items 退回路径同序）。
@@ -1159,6 +1500,24 @@ function assetPreview(item, t, onImageClick, altText) {
       const [sort, setSort] = useState('timeDesc');
       const [filterVal, setFilterVal] = useState('');
       const [page, setPage] = useState(1);
+      // W1⑦（2026-12-09）：双模＋role 过滤（additive——standard 平铺＝回归锚点不动）。
+      // 模式芯片：standard＝今天平铺 / scene＝按 sceneId 分组（组头＝sceneId＋类型徽章）；
+      // role 芯片：7 词表值，激活 ⇒ 数据缝换 loadRemote('asset',{action:'list',role})
+      // 取数结果；loadRemote 缺席 ⇒ 全量上客户端过滤 role 兜底（别假设索引一定在，spec §1）。
+      const loadRemote = props && typeof props.loadRemote === 'function' ? props.loadRemote : null;
+      const [assetMode, setAssetMode] = useState('standard');   // standard | scene
+      const [roleFilter, setRoleFilter] = useState('');         // ''＝全部；其余＝role 词表值
+      const [roleData, setRoleData] = useState(null);           // role 过滤取数结果；null＝未取/无过滤
+      const [roleError, setRoleError] = useState(null);         // 取数失败原因（如实上屏）
+      const [sceneMeta, setSceneMeta] = useState(null);        // 场景列表（组头类型徽章源）；null＝未取
+      const [sceneMetaError, setSceneMetaError] = useState(null);
+      const [formFactor, setFormFactor] = useState('pc');
+      const rootRef = useRef(null);
+      const filtering = roleFilter !== '';
+      // 有效数据源：role 过滤激活 ⇒ 取数结果（loadRemote 在场）或原 payload（缺席兜底路）；
+      // 否则＝今天的 props.data 路径（standard 平铺逐字回归）。
+      const effPayload = filtering ? (loadRemote ? roleData : payload) : payload;
+      const effIds = effPayload && Array.isArray(effPayload.assetIds) ? effPayload.assetIds : null;
       // 2026-12-09 用户要求：删除（两步确认）。delState[id] = {confirming, busy, note}；
       // 首点删除 ⇒ confirming（行内出"确认删除？/确认/取消"）；再点确认 ⇒ approve:true 走
       // host gc 四步回收；结果如实上屏（usedBy>0 拒删回显占用者），成功 ⇒ 清行 + refresh。
@@ -1166,6 +1525,9 @@ function assetPreview(item, t, onImageClick, altText) {
       const [delState, setDelState] = useState({});
       // 2026-12-09 用户要求：图片点击放大预览——lightbox 全屏浮层（点任意处关闭）。
       const [lightbox, setLightbox] = useState(null);
+      // G-5（2026-12-09 lead 差距清单）：phone 形态资产面板默认折叠（创作面独占主路径）。
+      // collapseUser：null＝随形态默认（phone 折叠/pc 展开）；true/false＝用户手动态优先。
+      const [collapseUser, setCollapseUser] = useState(null);
       const doDelete = (id, force) => {
         if (!deleteAsset) return;
         setDelState((s) => ({ ...s, [id]: { ...(s[id] || {}), busy: true, note: null, inUse: false } }));
@@ -1202,113 +1564,298 @@ function assetPreview(item, t, onImageClick, altText) {
             setDelState((s) => ({ ...s, [id]: { confirming: true, busy: false, note: String((e && e.message) || e) } }));
           });
       };
-      return h('div', { style: PS.root, 'data-media-panel': 'assets' },
-        h('div', { style: PS.head },
-          h('span', { style: PS.title }, tk(t, 'assetsTitle')),
-          refreshButton(t, props && props.refresh)),
+      // W1⑦：role 过滤芯片 ⇒ loadRemote('asset',{action:'list',role}) 取数（Host 走
+      // 索引/全扫过滤；客户端再按 role 复核一道是索引失步的双保险）。失败 ⇒ 原因上屏。
+      // loadRemote 缺席 ⇒ 不取数（数据缝走 effPayload 的客户端过滤兜底路）。
+      useEffect(() => {
+        if (!roleFilter || !loadRemote) { setRoleData(null); setRoleError(null); return; }
+        let dead = false;
+        setRoleError(null);
+        Promise.resolve(loadRemote('asset', { action: 'list', role: roleFilter }))
+          .then((out) => { if (!dead) { setRoleData(out && typeof out === 'object' ? out : null); setRoleError(null); } })
+          .catch((e) => { if (!dead) { setRoleData(null); setRoleError(sceneErrText(e)); } });
+        return () => { dead = true; };
+      }, [roleFilter, loadRemote]);
+      // W1⑦：scene 模式组头类型徽章源＝场景列表（sceneId→type）。缝缺席 ⇒ 徽章
+      // 明说不可用（不编类型）。只取一次（sceneMeta/sceneMetaError 在场即停）。
+      useEffect(() => {
+        if (assetMode !== 'scene' || !loadRemote || sceneMeta || sceneMetaError) return;
+        Promise.resolve(loadRemote('scene', { action: 'list' }))
+          .then((out) => { setSceneMeta(out && Array.isArray(out.scenes) ? out.scenes : []); })
+          .catch((e) => { setSceneMetaError(sceneErrText(e)); });
+      }, [assetMode, loadRemote]);
+      // W8 形态判定（沿用 SceneStudio 判据：容器宽<720 或 pointer:coarse ⇒ phone）。
+      // 测试缝 formFactorOverride 直接指定（Node 判据环境无 DOM）。
+      useEffect(() => {
+        const override = props && props.formFactorOverride;
+        if (override === 'pc' || override === 'phone') { setFormFactor(override); return; }
+        try {
+          const el = rootRef.current;
+          const w = el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect().width : 0;
+          const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+            ? window.matchMedia('(pointer:coarse)').matches === true : false;
+          setFormFactor(sceneFormFactor(w, coarse));
+        } catch { setFormFactor('pc'); }
+      }, [props && props.formFactorOverride]);
+      // G-5：折叠态＝用户手动态优先，否则随形态（phone 默认折叠）。
+      // 计数＝有效数据源条数（effIds 优先/total 兜底/无 ⇒ '?'，不编数）。
+      const collapsed = collapseUser === null ? formFactor === 'phone' : collapseUser === true;
+      const assetCount = effIds ? effIds.length
+        : (effPayload && Number.isFinite(effPayload.total) ? effPayload.total : null);
+      // 2026-12-09 UX 施工（用户「资产下面怎么还套这一层资产」）：内层「资产」标题＋刷新行删除——
+      // 一个面板只留一个标题（右栏＝页签 chip、主区域＝分区头，外层已渲 assetsTitle）。内层刷新
+      // 与外层 doLoad 是同一函数（props.refresh 最终解析为 MediaTabBody 的 doLoad，只重取资产
+      // 列表；不重取 sceneMeta/role 词表——那两个各有专属 effect），职责重复 ⇒ 删（主区域另有
+      // 页级 refreshAll）。若将来要"重取 sceneMeta"这类独特职责刷新，挂筛选工具条小图标钮，
+      // 不再回双标题。phone 折叠条「资产（N）」保留不动（G-5）。
+      // lead 裁决（2026-12-09）：右栏刷新钮**不补**——用户面向面是主区域（外层页签头已有
+      // 「资产＋刷新」），右栏是会话面板非媒体面，不堆冗余控件。
+      // 折叠条锚点 data-media-asset-collapse="collapsed|expanded"（新登记；仅 phone 形态渲染，
+      // PC 形态不渲染＝双栏/平铺现状不动）。
+      const collapseBar = formFactor === 'phone'
+        ? h('button', {
+          type: 'button',
+          style: { ...PS.btn, width: '100%', textAlign: 'left', minHeight: 34 },
+          onClick: () => setCollapseUser(!collapsed),
+          'data-media-asset-collapse': collapsed ? 'collapsed' : 'expanded',
+        }, `${collapsed ? '▸ ' : '▾ '}${tk(t, 'assetCollapseBar').replace('{n}', assetCount == null ? '?' : String(assetCount))}`)
+        : null;
+      // phone 且折叠 ⇒ 只渲折叠条（列表面让位创作主路径）。
+      if (formFactor === 'phone' && collapsed) {
+        return h('div', { style: PS.root, ref: rootRef, 'data-media-panel': 'assets' }, collapseBar);
+      }
+      return h('div', { style: PS.root, ref: rootRef, 'data-media-panel': 'assets' },
+        collapseBar,
+        // 2026-12-09 UX 施工（用户「过滤筛选项怎么搞到一块」）：筛选工具条两行收拢＋分组小标签
+        // （PS.meta 字号）。行1＝视图 [标准平铺|场景分组] · 角色 [全部|7 词表值]；行2（标准平铺
+        // 视图，见下）＝类型/排序/搜索。纪律：data-* 锚点值逐字不动
+        // （data-media-asset-mode/-mode-chips/-role-chips/-role-filter）；芯片按钮文案与交互
+        // （setAssetMode/setRoleFilter＋setPage(1)）逐字不动（scene-ui2 钉）。
+        h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+          h('span', { style: PS.meta }, tk(t, 'filterViewLabel')),
+          // W1⑦：模式过滤芯片（additive——平铺工具条/分页锚点不动）。
+          // standard＝今天平铺【回归锚点逐字不动】；scene＝按 sceneId 分组视图。
+          // 锚点：data-media-asset-mode="standard|scene"。
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }, 'data-media-asset-mode-chips': true },
+            [{ m: 'standard', key: 'assetModeStandard' }, { m: 'scene', key: 'assetModeScene' }].map(({ m, key }) => h('button', {
+              key: m, type: 'button',
+              style: { ...PS.btn, background: assetMode === m ? 'var(--dsw-alias-state-business-primary)' : undefined, color: assetMode === m ? 'var(--dsw-alias-bg-layer-0)' : undefined, fontWeight: assetMode === m ? 600 : 400 },
+              onClick: () => { setAssetMode(m); setPage(1); },
+              'data-media-asset-mode': m,
+            }, tk(t, key)))),
+          h('span', { style: PS.meta }, tk(t, 'filterRoleLabel')),
+          // W1⑦：role 过滤芯片（7 词表值＋全部）。锚点：data-media-asset-role-filter="<role|all>"。
+          // 点中同一 role＝取消过滤；换 role＝重发 loadRemote('asset',{action:'list',role})。
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }, 'data-media-asset-role-chips': true },
+            h('button', {
+              key: 'all', type: 'button',
+              style: { ...PS.btn, background: !filtering ? 'var(--dsw-alias-state-business-primary)' : undefined, color: !filtering ? 'var(--dsw-alias-bg-layer-0)' : undefined, fontWeight: !filtering ? 600 : 400 },
+              onClick: () => { setRoleFilter(''); setPage(1); },
+              'data-media-asset-role-filter': 'all',
+            }, tk(t, 'filterAll')),
+            ASSET_ROLE_VALUES.map((r) => h('button', {
+              key: r, type: 'button',
+              style: { ...PS.btn, background: roleFilter === r ? 'var(--dsw-alias-state-business-primary)' : undefined, color: roleFilter === r ? 'var(--dsw-alias-bg-layer-0)' : undefined, fontWeight: roleFilter === r ? 600 : 400 },
+              onClick: () => { setRoleFilter(roleFilter === r ? '' : r); setPage(1); },
+              'data-media-asset-role-filter': r,
+              // 2026-12-09T23:4x 修复：标签键 camelCase（roleSource…），旧 `role_${r}` snake 取不到键⇒回落原值泄漏工程师词汇（w16 文案曾未真正上芯片，测试只钉锚点未钉文案）。
+            }, tk(t, ROLE_LABEL_KEY[r]))))),
         // 2026-12-09 用户要求：图片放大预览浮层——fixed 全屏（DOM 位置无关，紧跟头部即可）；
         // 点任意处关闭；图加载失败时浮层内如实显 alt（不装"已放大"）。
         lightbox ? h('div', {
           style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'zoom-out', padding: 12, boxSizing: 'border-box' },
           onClick: () => setLightbox(null), 'data-media-lightbox': 'true',
         }, h('img', { src: lightbox.url, alt: lightbox.title || '', style: { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 6 }, 'data-media-lightbox-img': 'true' })) : null,
-        ids === null
-          ? h('div', { style: PS.empty }, tk(t, 'noData'))
-          : ids.length === 0
-            ? h('div', { style: PS.empty }, tk(t, 'emptyList'))
-            : (function () {
+        // W1⑦：role 过滤取数在途/失败 ⇒ 专属状态（不拿"暂无数据"冒充加载中/失败）。
+        filtering && loadRemote && !roleData && !roleError
+          ? h('div', { style: PS.empty, 'data-media-asset-role-loading': true }, tk(t, 'loadingLabel'))
+          : filtering && loadRemote && roleError
+            ? h('div', { style: PS.empty, 'data-media-asset-role-error': true }, `${tk(t, 'loadFailedLabel')}: ${roleError}`)
+            : effIds === null
+              ? h('div', { style: PS.empty }, tk(t, 'noData'))
+              : effIds.length === 0
+                ? h('div', { style: PS.empty }, filtering ? tk(t, 'assetRoleEmpty') : tk(t, 'emptyList'))
+                : (function () {
               // 功能 A（2026-12-07）：优先用 list 附带的 items（含 mime/kind/objectUrl），
               // 无 items（旧契约/判据环境）退回 assetIds + summaries。
               // 批次 A（2026-12-08）：标题改 friendlyTitle（kind·尺寸·格式·时长），
               // assetId 降级为短哈希芯片 + 复制按钮（完整值在 title 提示与复制里）。
-              const items = payload && Array.isArray(payload.items) ? payload.items : null;
+              // W1⑦：数据源随 role 过滤切到 effPayload（缝缺席 ⇒ 客户端过滤兜底路）。
+              const items = effPayload && Array.isArray(effPayload.items) ? effPayload.items : null;
               const entries = items
                 ? items.map((it) => ({ id: it.assetId, item: it }))
-                : ids.map((id) => ({ id, item: null }));
+                : effIds.map((id) => ({ id, item: null }));
+              // W1⑦：ids-only（无 items）＋role 过滤激活 ⇒ 没有 role 字段可滤 ⇒ 明说
+              // "过滤不可用"（不拿空集冒充"该角色无资产"）。
+              if (filtering && !items) {
+                return h('div', { style: PS.empty, 'data-media-asset-role-unsupported': true }, tk(t, 'assetRoleNoField'));
+              }
               // 扁平视图行（列表工具在扁平字段上搜索/排序/筛选；item 字段摊平）。
-              const viewRows = entries.map(({ id, item }) => ({ assetId: id, ...(item || {}) }));
+              const viewRowsAll = entries.map(({ id, item }) => ({ assetId: id, ...(item || {}) }));
+              // W1⑦：客户端 role 复核双保险——loadRemote 缺席时这是唯一过滤路；
+              // loadRemote 在场时 Host 已滤（索引/全扫），此为 no-op（manifest 是真相，不猜）。
+              const viewRows = filtering ? viewRowsAll.filter((r) => (r.role ?? null) === roleFilter) : viewRowsAll;
+              const entryOf = new Map(entries.map((e) => [e.id, e]));
+              // 行渲染（标准平铺与场景分组视图共用——markup/锚点逐字一致，W1⑦ 加性提取）。
+              const rowFor = (vr) => {
+                const id = vr.assetId;
+                const entry = entryOf.get(id) || { id, item: null };
+                const item = entry.item;
+                const has = summaries && Object.prototype.hasOwnProperty.call(summaries, id);
+                const summary = has ? summaries[id] : undefined;
+                const url = item && item.objectUrl ? item.objectUrl : null;
+                const mime = (item && item.mime) || '';
+                const isPlayable = mime.indexOf('audio/') === 0 || mime.indexOf('video/') === 0;
+                // 友好标题的数据源：items 字段优先，summary 兜底（都不猜）。
+                const titleRec = {
+                  kind: (item && item.kind) || null,
+                  width: Number.isFinite(vr.width) ? vr.width : (summary ? summary.width : undefined),
+                  height: Number.isFinite(vr.height) ? vr.height : (summary ? summary.height : undefined),
+                  mime: mime || (summary ? summary.mime : ''),
+                  durationS: Number.isFinite(vr.durationS) ? vr.durationS : (summary ? summary.durationS : undefined),
+                };
+                // G-4（2026-12-09 lead 差距清单）：显示名改「{类型} · {mm-dd hh:mm} ·
+                // {所属场景名或「未挂场景」}」；sha 前缀＋尺寸/格式/时长＋完整时间降级
+                // 为次行 meta（data-media-asset* 机检锚点原样保留，复制/提示行为不变）。
+                const kindWord = assetKindWord(titleRec, t);
+                const shortTime = assetShortTime(vr, t);
+                const sceneName = assetSceneName(vr, sceneMeta, t);
+                const detailMeta = assetDetailMeta(titleRec, t);
+                return h('div', { key: id, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                  h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                    h('span', { style: { fontSize: 13, fontWeight: 600 }, 'data-media-asset-title': id }, `${kindWord} · ${shortTime} · ${sceneName}`)),
+                  h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }, 'data-media-asset-meta': id },
+                    h('span', {
+                      style: { ...PS.meta, border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 4, padding: '0 4px', cursor: 'copy' },
+                      title: String(id), 'data-media-asset': id, 'data-media-asset-copy': id,
+                      onClick: () => { copyText(id); },
+                    }, shortHash(id)),
+                    detailMeta ? h('span', { style: PS.meta }, detailMeta) : null,
+                    // 批次 G2：产出时间（createdAt 优先/updatedAt 兜底/都无显"时间未观测"）
+                    h('span', { style: PS.meta, 'data-media-asset-time': id }, assetTimeText(vr, t))),
+                  // 2026-12-09 用户要求：图片点击放大——整图可点（zoom-in 光标），
+                  // lightbox 全屏看原图；alt 同步给资产标题（失败时不再满屏"预览"）。
+                  url ? assetPreview(item, t, () => setLightbox({ url, title: friendlyTitle(titleRec, t) }), friendlyTitle(titleRec, t)) : null,
+                  h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+                    // 2026-12-09 用户要求：下载与 DSH-Phone APK 劫持下载接线——
+                    // APK 桥（window.__dshArtifactBridge）认 data-file-path chip，title 放
+                    // 带扩展名导出链接（桥按扩展名判资源型 ⇒ 走 SFTP 下载分支，路径即真文件）；
+                    // 桌面浏览器无桥 ⇒ 同元素原生 <a download> HTTP 下载（download 属性给保存名）。
+                    url ? h('a', {
+                      href: url,
+                      download: (item && item.downloadName) || id,
+                      title: (item && item.exportPath) || url,
+                      'data-file-path': (item && item.exportPath) || '',
+                      style: PS.btn, 'data-media-asset-download': id,
+                    }, tk(t, 'downloadLabel')) : null,
+                    // 2026-12-09 用户要求：删除按钮＋行内两步确认（首点出确认问，再点才删）。
+                    // deleteAsset 句柄缺席 ⇒ 不渲染（判据/旧通道环境同 QueuePanel 降级纪律）。
+                    deleteAsset ? h('span', { style: { display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }, 'data-media-asset-del': id },
+                      (delState[id] && delState[id].confirming) ? h('span', { style: PS.meta, 'data-media-asset-del-q': id }, tk(t, 'deleteConfirmQ')) : null,
+                      (delState[id] && delState[id].confirming)
+                        ? h('button', { type: 'button', style: PS.btn, disabled: !!(delState[id] && delState[id].busy), onClick: () => doDelete(id), 'data-media-asset-del-confirm': id }, (delState[id] && delState[id].busy) ? tk(t, 'deleteBusy') : tk(t, 'deleteConfirmBtn'))
+                        : h('button', { type: 'button', style: PS.btn, onClick: () => setDelState((s) => ({ ...s, [id]: { confirming: true, busy: false, note: null } })), 'data-media-asset-del-btn': id }, tk(t, 'deleteLabel')),
+                      (delState[id] && delState[id].confirming)
+                        ? h('button', { type: 'button', style: PS.btn, disabled: !!(delState[id] && delState[id].busy), onClick: () => setDelState((s) => { const n = { ...s }; delete n[id]; return n; }), 'data-media-asset-del-cancel': id }, tk(t, 'deleteCancel'))
+                        : null,
+                      // 2026-12-09：IN_USE 拒删后给强制删除入口（gc 原生支持 force；
+                      // 下游血缘会被 gc 断链标记，引用方显"断链"不显假数据）。
+                      (delState[id] && delState[id].inUse)
+                        ? h('button', { type: 'button', style: PS.btn, disabled: !!(delState[id] && delState[id].busy), onClick: () => doDelete(id, true), 'data-media-asset-del-force': id }, tk(t, 'deleteForce'))
+                        : null,
+                      (delState[id] && delState[id].note) ? h('span', { style: PS.meta, 'data-media-asset-del-note': id }, delState[id].note) : null) : null,
+                    url && isPlayable ? h('span', { style: PS.meta }, tk(t, 'playbackNote')) : null,
+                    has ? null : h('span', { style: PS.meta }, tk(t, 'summaryPending'))),
+                  has
+                    ? recordRow(['mime', 'bytes', 'width', 'height', 'durationS', 'sha256', 'truth', 'compliance'], summary, t, (f, v) => {
+                      if (f === 'compliance') return complianceCell(v, t);
+                      if (f === 'truth') return truthCell(v, t);
+                      return fmtField(f, v, t);
+                    })
+                    : null);
+              };
+              // W1⑦：scene 模式——按 sceneId 分组（组头＝sceneId＋类型徽章）；
+              // 手机形态（W8 规则沿用 SceneStudio 判据）单列堆叠。
+              if (assetMode === 'scene') {
+                const sorted = viewRows.slice().sort((a, b) => rowTime(b) - rowTime(a));
+                const groups = [];
+                const byScene = new Map();
+                for (const vr of sorted) {
+                  const info = vr.scene && typeof vr.scene === 'object' && typeof vr.scene.sceneId === 'string' && vr.scene.sceneId ? vr.scene : null;
+                  const key = info ? info.sceneId : '';
+                  if (!byScene.has(key)) { byScene.set(key, []); groups.push(key); }
+                  byScene.get(key).push(vr);
+                }
+                const typeOf = (sceneId) => {
+                  const s = (sceneMeta || []).find((x) => x && x.sceneId === sceneId);
+                  return s && typeof s.type === 'string' ? s.type : null;
+                };
+                return h('div', {
+                  style: { display: 'grid', gridTemplateColumns: formFactor === 'phone' ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: 8, alignItems: 'start' },
+                  'data-media-asset-groups': true,
+                  'data-media-asset-groups-cols': formFactor === 'phone' ? 1 : 2,
+                  'data-media-form-factor': formFactor,
+                }, groups.length === 0
+                  ? h('div', { style: PS.empty, 'data-media-list-empty': true }, filtering && !String(query || '').trim() ? tk(t, 'assetRoleEmpty') : tk(t, 'emptyList'))
+                  : groups.map((key) => {
+                    const list = byScene.get(key);
+                    const type = key ? typeOf(key) : null;
+                    return h('div', {
+                      key: key || '__unbound__',
+                      style: { border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 6, padding: 8, display: 'flex', flexDirection: 'column', gap: 6, background: 'var(--dsw-alias-bg-layer-1)', minWidth: 0 },
+                      'data-media-asset-group': key || 'unbound',
+                    },
+                      h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }, 'data-media-asset-group-head': key || 'unbound' },
+                        h('span', { style: { fontSize: 12, fontWeight: 600 }, 'data-media-asset-group-scene': key || 'unbound' }, key || tk(t, 'assetSceneUnbound')),
+                        key
+                          ? (type
+                            ? h('span', { style: { ...PS.meta, border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 4, padding: '0 4px' }, 'data-media-asset-group-type': type }, type)
+                            : h('span', { style: PS.meta, 'data-media-asset-group-type-missing': true }, sceneMetaError ? `${tk(t, 'assetSceneTypeMissing')}——${sceneMetaError}` : tk(t, 'assetSceneTypeMissing')))
+                          : null,
+                        h('span', { style: PS.meta }, `×${list.length}`)),
+                      list.map((vr) => rowFor(vr)));
+                  }));
+              }
               const filterOptions = [...new Set(viewRows.map((r) => r.kind).filter(Boolean))];
               const tool = applyListTools(viewRows, { query, sort, filter: filterVal ? { field: 'kind', value: filterVal } : null, page });
-              const entryOf = new Map(entries.map((e) => [e.id, e]));
+              // 2026-12-09 UX 施工：行2＝类型/排序/搜索（分组小标签 PS.meta）。不复用 ListToolbar——
+              // 它被 queue/services/models 三面板共用（那三家工具条保持原序无标签形态，不动）；
+              // 资产面要分组标签＋类型→排序→搜索序。控件锚点/选项文案与 ListToolbar 逐字同款
+              // （data-media-list-toolbar/-filter/-sort/-search＋filterAll/sort* 词表），行为仍走
+              // setFilterVal/setSort/setQuery（纯客户端视图变换，数据缝不动）。
               return h('div', { style: PS.section },
-                h(ListToolbar, {
-                  t, query, onQuery: setQuery, sort, onSort: setSort,
-                  filter: filterVal ? { field: 'kind', value: filterVal } : null,
-                  onFilter: setFilterVal, filterOptions, page, onPage: setPage,
-                }),
+                h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }, 'data-media-list-toolbar': true },
+                  h('span', { style: PS.meta }, tk(t, 'filterTypeLabel')),
+                  filterOptions.length
+                    ? h('select', {
+                      style: { ...PS.btn, cursor: 'pointer' }, value: filterVal || '',
+                      onChange: (e) => setFilterVal(e.target.value), 'data-media-list-filter': true,
+                    },
+                      h('option', { value: '' }, tk(t, 'filterAll')),
+                      filterOptions.map((v) => h('option', { key: v, value: v }, String(v))))
+                    : null,
+                  h('span', { style: PS.meta }, tk(t, 'filterSortLabel')),
+                  h('select', {
+                    style: { ...PS.btn, cursor: 'pointer' }, value: sort || '',
+                    onChange: (e) => setSort(e.target.value), 'data-media-list-sort': true,
+                  },
+                    h('option', { value: '' }, tk(t, 'sortLabel')),
+                    h('option', { value: 'timeDesc' }, tk(t, 'sortTimeDesc')),
+                    h('option', { value: 'timeAsc' }, tk(t, 'sortTimeAsc')),
+                    h('option', { value: 'name' }, tk(t, 'sortName'))),
+                  h('span', { style: PS.meta }, tk(t, 'filterSearchLabel')),
+                  h('input', {
+                    type: 'search', style: { ...PS.btn, flex: 1, minWidth: 90, cursor: 'text', textAlign: 'left' },
+                    value: query || '', placeholder: tk(t, 'searchPlaceholder'),
+                    onChange: (e) => setQuery(e.target.value), 'data-media-list-search': true,
+                  })),
                 tool.visible.length === 0
-                  ? h('div', { style: PS.empty, 'data-media-list-empty': true }, tk(t, 'noSearchHit'))
-                  : tool.visible.map((vr) => {
-                    const id = vr.assetId;
-                    const entry = entryOf.get(id) || { id, item: null };
-                    const item = entry.item;
-                    const has = summaries && Object.prototype.hasOwnProperty.call(summaries, id);
-                    const summary = has ? summaries[id] : undefined;
-                    const url = item && item.objectUrl ? item.objectUrl : null;
-                    const mime = (item && item.mime) || '';
-                    const isPlayable = mime.indexOf('audio/') === 0 || mime.indexOf('video/') === 0;
-                    // 友好标题的数据源：items 字段优先，summary 兜底（都不猜）。
-                    const titleRec = {
-                      kind: (item && item.kind) || null,
-                      width: Number.isFinite(vr.width) ? vr.width : (summary ? summary.width : undefined),
-                      height: Number.isFinite(vr.height) ? vr.height : (summary ? summary.height : undefined),
-                      mime: mime || (summary ? summary.mime : ''),
-                      durationS: Number.isFinite(vr.durationS) ? vr.durationS : (summary ? summary.durationS : undefined),
-                    };
-                    return h('div', { key: id, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-                      h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
-                        h('span', { style: { fontSize: 13, fontWeight: 600 }, 'data-media-asset-title': id }, friendlyTitle(titleRec, t)),
-                        h('span', {
-                          style: { ...PS.meta, border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 4, padding: '0 4px', cursor: 'copy' },
-                          title: String(id), 'data-media-asset': id, 'data-media-asset-copy': id,
-                          onClick: () => { copyText(id); },
-                        }, shortHash(id)),
-                        // 批次 G2：产出时间（createdAt 优先/updatedAt 兜底/都无显"时间未观测"）
-                        h('span', { style: PS.meta, 'data-media-asset-time': id }, assetTimeText(vr, t))),
-                      // 2026-12-09 用户要求：图片点击放大——整图可点（zoom-in 光标），
-                      // lightbox 全屏看原图；alt 同步给资产标题（失败时不再满屏"预览"）。
-                      url ? assetPreview(item, t, () => setLightbox({ url, title: friendlyTitle(titleRec, t) }), friendlyTitle(titleRec, t)) : null,
-                      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
-                        // 2026-12-09 用户要求：下载与 DSH-Phone APK 劫持下载接线——
-                        // APK 桥（window.__dshArtifactBridge）认 data-file-path chip，title 放
-                        // 带扩展名导出链接（桥按扩展名判资源型 ⇒ 走 SFTP 下载分支，路径即真文件）；
-                        // 桌面浏览器无桥 ⇒ 同元素原生 <a download> HTTP 下载（download 属性给保存名）。
-                        url ? h('a', {
-                          href: url,
-                          download: (item && item.downloadName) || id,
-                          title: (item && item.exportPath) || url,
-                          'data-file-path': (item && item.exportPath) || '',
-                          style: PS.btn, 'data-media-asset-download': id,
-                        }, tk(t, 'downloadLabel')) : null,
-                        // 2026-12-09 用户要求：删除按钮＋行内两步确认（首点出确认问，再点才删）。
-                        // deleteAsset 句柄缺席 ⇒ 不渲染（判据/旧通道环境同 QueuePanel 降级纪律）。
-                        deleteAsset ? h('span', { style: { display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }, 'data-media-asset-del': id },
-                          (delState[id] && delState[id].confirming) ? h('span', { style: PS.meta, 'data-media-asset-del-q': id }, tk(t, 'deleteConfirmQ')) : null,
-                          (delState[id] && delState[id].confirming)
-                            ? h('button', { type: 'button', style: PS.btn, disabled: !!(delState[id] && delState[id].busy), onClick: () => doDelete(id), 'data-media-asset-del-confirm': id }, (delState[id] && delState[id].busy) ? tk(t, 'deleteBusy') : tk(t, 'deleteConfirmBtn'))
-                            : h('button', { type: 'button', style: PS.btn, onClick: () => setDelState((s) => ({ ...s, [id]: { confirming: true, busy: false, note: null } })), 'data-media-asset-del-btn': id }, tk(t, 'deleteLabel')),
-                          (delState[id] && delState[id].confirming)
-                            ? h('button', { type: 'button', style: PS.btn, disabled: !!(delState[id] && delState[id].busy), onClick: () => setDelState((s) => { const n = { ...s }; delete n[id]; return n; }), 'data-media-asset-del-cancel': id }, tk(t, 'deleteCancel'))
-                            : null,
-                          // 2026-12-09：IN_USE 拒删后给强制删除入口（gc 原生支持 force；
-                          // 下游血缘会被 gc 断链标记，引用方显"断链"不显假数据）。
-                          (delState[id] && delState[id].inUse)
-                            ? h('button', { type: 'button', style: PS.btn, disabled: !!(delState[id] && delState[id].busy), onClick: () => doDelete(id, true), 'data-media-asset-del-force': id }, tk(t, 'deleteForce'))
-                            : null,
-                          (delState[id] && delState[id].note) ? h('span', { style: PS.meta, 'data-media-asset-del-note': id }, delState[id].note) : null) : null,
-                        url && isPlayable ? h('span', { style: PS.meta }, tk(t, 'playbackNote')) : null,
-                        has ? null : h('span', { style: PS.meta }, tk(t, 'summaryPending'))),
-                      has
-                        ? recordRow(['mime', 'bytes', 'width', 'height', 'durationS', 'sha256', 'truth', 'compliance'], summary, t, (f, v) => {
-                          if (f === 'compliance') return complianceCell(v, t);
-                          if (f === 'truth') return truthCell(v, t);
-                          return fmtField(f, v, t);
-                        })
-                        : null);
-                  }),
+                  ? h('div', { style: PS.empty, 'data-media-list-empty': true }, filtering && !String(query || '').trim() ? tk(t, 'assetRoleEmpty') : tk(t, 'noSearchHit'))
+                  : tool.visible.map((vr) => rowFor(vr)),
                 h(ListPager, { t, page: tool.page, pageCount: tool.pageCount, onPage: setPage, total: tool.total, alwaysShow: true }));
             })(),
-        messageLine(payload && payload.total, t, (v) => tk(t, 'totalLabel').replace('{n}', String(v))));
+        // W1⑦：total 随有效数据源（role 过滤激活 ⇒ 滤后 total；standard ⇒ 原契约逐字）。
+        messageLine(effPayload && effPayload.total, t, (v) => tk(t, 'totalLabel').replace('{n}', String(v))));
     }
 
     /** truth 呈现（批次 A）：布尔走 yes/no 词表，degradation 原值，缺失走未知。 */
@@ -1381,10 +1928,9 @@ function assetPreview(item, t, onImageClick, altText) {
       const [page, setPage] = useState(1);
       const svcFilterOptions = services ? [...new Set(services.map((s) => s && s.provider).filter(Boolean))] : [];
       const svcTool = applyListTools(services, { query, filter: filterVal ? { field: 'provider', value: filterVal } : null, page });
+      // 2026-12-09 UX 施工（lead 裁决②：资产面板同款嵌套跟进）：内层自渲「服务」标题＋刷新删除——
+      // 外层（页签 chip/分区头）已渲 servicesTitle；head 内无独特控件（纯标题＋刷新），整块删。
       return h('div', { style: PS.root, 'data-media-panel': 'services' },
-        h('div', { style: PS.head },
-          h('span', { style: PS.title }, tk(t, 'servicesTitle')),
-          refreshButton(t, props && props.refresh)),
         services === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : services.length === 0
@@ -1452,10 +1998,9 @@ function assetPreview(item, t, onImageClick, altText) {
       const [sort, setSort] = useState('');
       const [page, setPage] = useState(1);
       const modelTool = applyListTools(models, { query, sort, page });
+      // 2026-12-09 UX 施工（lead 裁决②：资产面板同款嵌套跟进）：内层自渲「模型」标题＋刷新删除——
+      // 外层（页签 chip/分区头）已渲 modelsTitle；head 内无独特控件（纯标题＋刷新），整块删。
       return h('div', { style: PS.root, 'data-media-panel': 'models' },
-        h('div', { style: PS.head },
-          h('span', { style: PS.title }, tk(t, 'modelsTitle')),
-          refreshButton(t, props && props.refresh)),
         models === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : models.length === 0
@@ -1620,6 +2165,1042 @@ function assetPreview(item, t, onImageClick, altText) {
       return fam ? CREATE_DEFAULTS[fam] : null;
     }
 
+    // ══ W5/W6/W7/W8（2026-12-09）：场景创作 SceneStudio ═════════════════════
+    // 数据缝：remote.media.scene（Host 真相＝src/core/scene-engine.mjs ＋
+    // src/tools/scene-surface.mjs）：registry/list/get/create/advance/charge/
+    // add-asset/set-data/stall-check。spec：docs/spec-scene-ui.md §3。
+    // 纪律：
+    //   · 缝缺席 ⇒ 空态明说原因（sceneSeamAbsent＋reason），不编数据不白屏；
+    //   · steps 空/planned 的注册项＝P2 徽章＋禁用按钮＋note（不假实现；theater 已于
+    //     2026-12-09 Q7 拍板转 live 五步链，不再命中此分支——分支保留给未来 planned 类型）；
+    //   · 场景面不出网：生成步＝构建 media_generate 指令文本经 props.send 喂会话，
+    //     文本格式与标准创作 buildInstruction 逐字同（回归锚点）；
+    //   · 拍板权在人：user gate 推进唯一入口＝拍板通过（decision=approved）；
+    //   · 步骤/闸门语义以 registry 数据为准（scene-engine.mjs 是真相），UI 不镜像词表。
+    const SCENE_PHONE_MAX_WIDTH = 720;   // W8：容器宽 < 720px ⇒ 手机规则
+
+    /** W8 形态判定（纯函数，判据直测）：宽<720 或 pointer:coarse ⇒ phone；否则 pc。 */
+    function sceneFormFactor(width, coarse) {
+      if (Number.isFinite(width) && width > 0 && width < SCENE_PHONE_MAX_WIDTH) return 'phone';
+      if (coarse === true) return 'phone';
+      return 'pc';
+    }
+
+    /** 注册表归一为数组形：Host 真相是数组（scene-engine.mjs registry()）；
+     *  spec §1 描述 keyed object——两形都收，不猜（认不出 ⇒ null，上屏原因）。 */
+    function normalizeSceneRegistry(raw) {
+      if (Array.isArray(raw)) return raw.filter((r) => r && typeof r === 'object');
+      if (raw && typeof raw === 'object') {
+        return Object.entries(raw).map(([type, r]) => ({ ...(r && typeof r === 'object' ? r : {}), type: (r && r.type) || type }));
+      }
+      return null;
+    }
+
+    /** 分镜行派生模式（与既有 recipeModes 同口径，不让用户手选错）：
+     *  无锚⇒t2v；≥1 锚⇒r2v（**Q5 拍板 2026-12-09T21:4x：cast_method 默认分支＝r2v
+     *  主体参考/保脸**，w18 分数表均值 0.48≥SP6 中位 0.39 支持）；i2v 首帧条件化＝
+     *  显式选项（融合控件手选），不再自动派生。旧映射 1 锚⇒i2v 被推翻。 */
+    function deriveShotMode(anchorCount) {
+      const n = Math.max(0, Number(anchorCount) || 0);
+      return n === 0 ? 't2v' : 'r2v';
+    }
+
+    /** 场景生成指令：与标准创作 buildInstruction 同一文本格式（回归锚点，逐字同）。 */
+    function buildSceneInstruction(payload) {
+      return `请调用 media_generate 工具，参数：${JSON.stringify(payload, null, 0)}`;
+    }
+
+    /** 错误文本提取（Error.message 优先；其余 String，不吞）。 */
+    const sceneErrText = (e) => (e && e.message ? String(e.message) : String(e));
+
+    /** 分镜行归一（set-data 往返的本地编辑态形状）：content/durationS/anchors[]。 */
+    function sceneNormRow(r) {
+      return {
+        content: String((r && r.content) ?? ''),
+        durationS: String((r && r.durationS) ?? ''),
+        anchors: Array.isArray(r && r.anchors) ? r.anchors.slice() : [],
+      };
+    }
+
+    /**
+     * 场景创作三视图（home/list/wizard）。props 消费：t/send/loadRemote/loadRefs/back；
+     * 测试缝：formFactorOverride（'pc'|'phone' 直接指定形态，Node 判据无 DOM 可测）。
+     * 状态机语义全部来自 Host（scene-engine.mjs）；本组件只做呈现与拍板/挂账转发。
+     */
+    function SceneStudio(props) {
+      const t = props && props.t;
+      const send = props && typeof props.send === 'function' ? props.send : null;
+      const loadRemote = props && typeof props.loadRemote === 'function' ? props.loadRemote : null;
+      const loadRefs = props && typeof props.loadRefs === 'function' ? props.loadRefs : null;
+      const back = props && typeof props.back === 'function' ? props.back : null;
+
+      const [view, setView] = useState('home');        // home | list | wizard
+      const [registry, setRegistry] = useState(null);  // 归一数组；null=未取到
+      const [scenes, setScenes] = useState(null);      // 场景列表；null=未取到
+      const [current, setCurrent] = useState(null);    // 续做场景全记录（get 返回）
+      const [images, setImages] = useState(null);      // 图像资产（锚点/首帧选）；null=未取
+      const [assets, setAssets] = useState(null);      // 全量资产（take 挂账/frame 宫格）；null=未取
+      const [songLib, setSongLib] = useState(null);    // 曲库（mv song 步懒取）；null=未取
+      const [busy, setBusy] = useState(false);
+      const [error, setError] = useState(null);        // 缝失败原因（明说，不白屏）
+      const [seamAbsent, setSeamAbsent] = useState(false); // registry+list 双败 ⇒ 缝缺席口径
+      const [rows, setRows] = useState(null);          // 分镜表本地编辑态
+      const [formData, setFormData] = useState(null);  // 文本类字段本地编辑态（剧本/定妆/意图/风格/歌词）
+      // w17-theater（2026-12-09）：多集链本地编辑态——集迭代不新增引擎原语，
+      // data.episodes 顶层键（setData 一层合并）＋episodeBoards 按集键 rows＋集光标。
+      // no 位置定（=i+1，非用户填）：episodeBoards 键与 shotLabel E{no} 前缀不漂移。
+      const [theaterEps, setTheaterEps] = useState(null);        // [{logline}]；null=未加载
+      const [theaterBoards, setTheaterBoards] = useState(null);  // { "<no>": rows[] }
+      const [theaterEpIdx, setTheaterEpIdx] = useState(0);       // 当前步的集光标（外层迭代器位置）
+      const [note, setNote] = useState(null);          // 动作结果上屏 {ok, text}
+      const [consent, setConsent] = useState(false);   // MV 选角真人授权勾选
+      const [selFrame, setSelFrame] = useState('');    // 定妆抽帧宫格选定
+      const [costMs, setCostMs] = useState('');        // 扣账输入
+      const [formFactor, setFormFactor] = useState('pc');
+      const rootRef = useRef(null);
+      const loadedRef = useRef(false);
+      const songRef = useRef(false);
+
+      // W8 形态判定：容器宽测量＋pointer:coarse（matchMedia 缺席 ⇒ 只按宽度，诚实降级）。
+      // 测试缝 formFactorOverride 直接指定（Node 判据环境无 DOM）。
+      useEffect(() => {
+        const override = props && props.formFactorOverride;
+        if (override === 'pc' || override === 'phone') { setFormFactor(override); return; }
+        try {
+          const el = rootRef.current;
+          const w = el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect().width : 0;
+          const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+            ? window.matchMedia('(pointer:coarse)').matches === true : false;
+          setFormFactor(sceneFormFactor(w, coarse));
+        } catch { setFormFactor('pc'); }
+      }, [props && props.formFactorOverride]);
+
+      // 挂载并发取数：registry＋场景列表＋全量资产（take 挂账/frame 宫格）＋图像（loadRefs）。
+      // 任一失败 ⇒ error 明说哪条缝断了；成功部分照常渲染（不白屏、不编数据）。
+      // registry+list 双败 ⇒ seamAbsent（"场景数据缝未接通"口径，spec §0.3）。
+      useEffect(() => {
+        if (!loadRemote || loadedRef.current) return;
+        loadedRef.current = true;
+        (async () => {
+          const errs = [];
+          const [regRes, listRes, assetRes] = await Promise.allSettled([
+            loadRemote('scene', { action: 'registry' }),
+            loadRemote('scene', { action: 'list' }),
+            loadRemote('asset', { action: 'list' }),
+          ]);
+          if (regRes.status === 'fulfilled') {
+            const reg = normalizeSceneRegistry(regRes.value && regRes.value.registry);
+            setRegistry(reg || []);
+            if (!reg) errs.push('registry：返回形状不认识');
+          } else errs.push(`registry：${sceneErrText(regRes.reason)}`);
+          if (listRes.status === 'fulfilled') {
+            setScenes(listRes.value && Array.isArray(listRes.value.scenes) ? listRes.value.scenes : []);
+          } else errs.push(`list：${sceneErrText(listRes.reason)}`);
+          if (assetRes.status === 'fulfilled') {
+            setAssets(assetRes.value && Array.isArray(assetRes.value.items) ? assetRes.value.items : []);
+          } else errs.push(`asset list：${sceneErrText(assetRes.reason)}`);
+          if (regRes.status === 'rejected' && listRes.status === 'rejected') setSeamAbsent(true);
+          if (errs.length) setError(errs.join('；'));
+        })();
+        if (loadRefs) {
+          // 图像缝（与标准创作同一 loadRefs 缝）：缺席/失败 ⇒ 空清单（选择器空态，不挡向导）。
+          Promise.resolve(loadRefs())
+            .then((out) => {
+              const items = out && Array.isArray(out.items) ? out.items.filter((it) => it && /^image\//.test(String(it.mime || ''))) : [];
+              setImages(items);
+            })
+            .catch(() => setImages([]));
+        }
+      }, [loadRemote, loadRefs]);
+
+      // mv song 步：曲库懒取 loadRemote('asset',{kind:'audio'})（spec §3.4）；
+      // 缝缺席/空 ⇒ 诚实空态明说，不编数据。
+      useEffect(() => {
+        if (!current || current.type !== 'mv' || songRef.current || !loadRemote) return;
+        const steps = (registry || []);
+        const reg = steps.find((r) => r && r.type === 'mv');
+        const stepId = reg && Array.isArray(reg.steps) && reg.steps[Number(current.stepIndex) || 0] ? reg.steps[Number(current.stepIndex) || 0].id : null;
+        if (stepId !== 'song') return;
+        songRef.current = true;
+        Promise.resolve(loadRemote('asset', { action: 'list', kind: 'audio' }))
+          .then((out) => {
+            const items = out && Array.isArray(out.items) ? out.items
+              : (out && Array.isArray(out.assetIds) ? out.assetIds.map((id) => ({ assetId: id })) : []);
+            setSongLib(items);
+          })
+          .catch(() => setSongLib([]));
+      }, [current && current.sceneId, current && current.stepIndex, registry, loadRemote]);
+
+      const ff = formFactor;
+      const phone = ff === 'phone';
+      // W8 手机规则：主按钮全宽、触控目标 ≥34px；步骤条纵排、宫格 2 列在各 body 内落实。
+      const btnStyle = (primary) => ({
+        ...PS.btn,
+        minHeight: phone ? 34 : undefined,
+        width: phone && primary ? '100%' : undefined,
+        background: primary ? 'var(--dsw-alias-state-business-primary)' : undefined,
+        color: primary ? 'var(--dsw-alias-bg-layer-0)' : undefined,
+        fontWeight: primary ? 600 : 400,
+        opacity: busy ? 0.6 : 1,
+        cursor: busy ? 'not-allowed' : 'pointer',
+      });
+      const selectStyle = { ...FORM_INPUT_STYLE, cursor: 'pointer' };
+      const textareaStyle = { ...FORM_INPUT_STYLE, minHeight: 80, resize: 'vertical', fontFamily: 'inherit' };
+      const labelStyle = { fontSize: 11, color: 'var(--dsw-alias-label-secondary)' };
+
+      const regOf = (type) => (registry || []).find((r) => r && r.type === type) || null;
+      const curReg = current ? regOf(current.type) : null;
+      const curSteps = curReg && Array.isArray(curReg.steps) ? curReg.steps : [];
+      const stepIndex = current ? (Number(current.stepIndex) || 0) : 0;
+      const curStep = curSteps[stepIndex] || null;
+      const rowsList = Array.isArray(rows) ? rows : [];
+      const completed = !!(current && current.status === 'completed');
+
+      // ── 动作转发（全部走同一条 loadRemote 缝；结果如实上屏，不装成功）──────
+      const runAction = async (fn, okText) => {
+        if (!loadRemote) return null;
+        setBusy(true); setNote(null);
+        try {
+          const out = await fn();
+          setNote({ ok: true, text: okText });
+          return out;
+        } catch (e) {
+          setNote({ ok: false, text: `${tk(t, 'sceneActionFailed')}: ${sceneErrText(e)}` });
+          return null;
+        } finally { setBusy(false); }
+      };
+      const openScene = async (sceneId) => {
+        setBusy(true); setNote(null);
+        try {
+          const out = await loadRemote('scene', { action: 'get', sceneId });
+          const sc = out && out.scene;
+          if (!sc) throw new Error('get 返回缺 scene');
+          setCurrent(sc);
+          setRows(sc.data && Array.isArray(sc.data.rows) ? sc.data.rows.map(sceneNormRow) : []);
+          const d = sc.data && typeof sc.data === 'object' ? sc.data : {};
+          setFormData({
+            script: String(d.script ?? ''), portraitPrompt: String(d.portraitPrompt ?? ''),
+            intent: String(d.intent ?? ''), styleNote: String(d.styleNote ?? ''), lyrics: String(d.lyrics ?? ''),
+          });
+          setConsent(!!d.castConsent);
+          setSelFrame('');
+          // w17-theater：集大纲/集分镜编辑态从 Host 记录恢复（G4 续做——杀 App 反正面）。
+          setTheaterEps(Array.isArray(d.episodes) ? d.episodes.map((e) => ({ logline: String((e && e.logline) ?? '') })) : []);
+          setTheaterBoards(d.episodeBoards && typeof d.episodeBoards === 'object' && !Array.isArray(d.episodeBoards)
+            ? Object.fromEntries(Object.entries(d.episodeBoards).map(([k, v]) => [k, Array.isArray(v) ? v.map(sceneNormRow) : []]))
+            : {});
+          setTheaterEpIdx(0);
+          setView('wizard');
+        } catch (e) { setNote({ ok: false, text: `${tk(t, 'sceneActionFailed')}: ${sceneErrText(e)}` }); }
+        finally { setBusy(false); }
+      };
+      const doCreate = async (type) => {
+        setBusy(true); setNote(null);
+        try {
+          const out = await loadRemote('scene', { action: 'create', type, title: '' });
+          const sc = out && out.scene;
+          if (!sc || !sc.sceneId) throw new Error('create 返回缺 scene');
+          setNote({ ok: true, text: tk(t, 'sceneCreated') });
+          await openScene(sc.sceneId);
+        } catch (e) { setNote({ ok: false, text: `${tk(t, 'sceneActionFailed')}: ${sceneErrText(e)}` }); }
+        finally { setBusy(false); }
+      };
+      // 推进后的记录同步：data.rows 在场则重置编辑态（set-data 一层合并，rows 持久）。
+      const syncAfterAdvance = (sc) => {
+        if (!sc) return;
+        setCurrent(sc);
+        if (sc.data && Array.isArray(sc.data.rows)) setRows(sc.data.rows.map(sceneNormRow));
+      };
+      const doAdvance = (decision) => runAction(async () => {
+        const out = await loadRemote('scene', { action: 'advance', sceneId: current.sceneId, decision });
+        syncAfterAdvance(out && out.scene);
+        return out;
+      }, tk(t, 'sceneAdvanced'));
+      const doSetData = (data) => runAction(async () => {
+        const out = await loadRemote('scene', { action: 'set-data', sceneId: current.sceneId, data });
+        if (out && out.scene) setCurrent(out.scene);
+        return out;
+      }, tk(t, 'sceneSaveOk'));
+      const doCharge = () => {
+        const n = Number(costMs);
+        // G-2（2026-12-09）：非法输入提示改用户话（旧文案直接回显 gpuMs 标签）。
+        if (!Number.isFinite(n) || n <= 0) { setNote({ ok: false, text: tk(t, 'sceneCostInvalid') }); return; }
+        runAction(async () => {
+          const out = await loadRemote('scene', { action: 'charge', sceneId: current.sceneId, costMs: n });
+          if (out && out.scene) setCurrent(out.scene);
+          return out;
+        }, tk(t, 'sceneSaveOk'));
+      };
+      const doAddAsset = (assetId, role, shotLabel) => runAction(async () => {
+        const out = await loadRemote('scene', { action: 'add-asset', sceneId: current.sceneId, assetId, role, shotLabel: shotLabel || undefined });
+        if (out && out.scene) setCurrent(out.scene);
+        return out;
+      }, tk(t, 'sceneSaveOk'));
+      const fdSet = (k, v) => setFormData((prev) => ({ ...(prev || {}), [k]: v }));
+      const fdSave = (keys) => {
+        const data = {};
+        for (const k of keys) data[k] = (formData && formData[k]) || '';
+        return doSetData(data);
+      };
+      // 列表刷新（进 list 视图前现取）：挂载期取的是旧快照，新建/推进后的
+      // 场景要在这里追上。失败 ⇒ 保留旧列表（下轮进入再试，与 MediaTabBody
+      // 轮询同纪律：不装成功、不清空）。
+      const refreshScenes = async () => {
+        if (!loadRemote) return;
+        try {
+          const out = await loadRemote('scene', { action: 'list' });
+          setScenes(out && Array.isArray(out.scenes) ? out.scenes : []);
+        } catch { /* 保留旧列表 */ }
+      };
+      // 生成指令喂会话：与标准创作同一 send 通道、同一文本格式（回归锚点）。
+      const sendInstruction = (payload) => {
+        if (!send) { setNote({ ok: false, text: tk(t, 'createNoSession') }); return; }
+        setNote(null);
+        Promise.resolve().then(() => send(buildSceneInstruction(payload)))
+          .then((r) => setNote({ ok: true, text: r && r.created ? tk(t, 'createSentCreated') : tk(t, 'createSent') }))
+          .catch((e) => setNote({ ok: false, text: `${tk(t, 'createSendFailed')}: ${sceneErrText(e)}` }));
+      };
+      // 分镜行 → media_generate payload（模式由锚点数派生，与 recipeModes 同口径）。
+      // 注：r2v 配方的显式 recipeId 是工具线/agent 侧的事（h3 r2v 必须显式），
+      // 场景面只保证 refAssets 与 prompt 的 <Picture i> 约定不缺位。
+      const shotPayload = (row) => {
+        const spec = { kind: 'video', prompt: String(row.content || '').trim() };
+        const anchors = Array.isArray(row.anchors) ? row.anchors : [];
+        if (anchors.length === 1) spec.refAssets = [{ assetId: anchors[0], role: 'img2img' }];
+        else if (anchors.length >= 2) spec.refAssets = anchors.map((id) => ({ assetId: id, role: 'img2img' }));
+        const d = Number(row.durationS);
+        if (Number.isFinite(d) && d > 0 && d <= 600) spec.composition = { durationS: d };
+        return { spec };
+      };
+
+      // ── home：四类型卡＋我的场景入口 ─────────────────────────────────────
+      const homeBody = () => h('div', { style: PS.section, 'data-media-scene-home': true },
+        registry === null
+          ? h('div', { style: PS.empty }, tk(t, 'sceneLoading'))
+          : h('div', { style: { display: 'grid', gridTemplateColumns: phone ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: 8 }, 'data-media-scene-cards': true },
+            registry.map((r) => {
+              const steps = Array.isArray(r.steps) ? r.steps : [];
+              // steps 空或 planned 的注册项＝P2 规划中：徽章＋禁用按钮＋note，不假实现。
+              // （theater 已于 2026-12-09 Q7 拍板转 live 五步链，不再命中；分支保留给未来 planned 类型。）
+              const planned = r.status === 'planned' || steps.length === 0;
+              // G-3（2026-12-09）：四卡一句话适用说明（词表外 type 不渲染，不造词）。
+              const descKey = { 'video-free': 'sceneCardDescVideoFree', mv: 'sceneCardDescMv', music: 'sceneCardDescMusic', theater: 'sceneCardDescTheater' }[r.type] || null;
+              return h('div', { key: r.type, style: PS.row, 'data-media-scene-card': r.type },
+                h('span', { style: PS.title }, String(r.title || r.type)),
+                h('span', { style: PS.meta }, `${steps.length} ${tk(t, 'sceneStepsUnit')}`),
+                // 状态徽章：G-2（2026-12-09）live ⇒ 人话「可用/ready」（data 锚点值＝枚举原值不动）；
+                // 其余枚举原值呈现（词表之家在 Host，UI 不造词）；planned 走 P2 专徽。
+                planned
+                  ? h('span', { style: { ...PS.meta, color: 'var(--dsw-alias-state-warn-primary)' }, 'data-media-scene-p2': r.type }, tk(t, 'sceneP2Planned'))
+                  : h('span', { style: PS.meta, 'data-media-scene-card-status': r.status }, r.status === 'live' ? tk(t, 'sceneStatusLive') : String(r.status)),
+                descKey ? h('div', { style: PS.meta, 'data-media-scene-card-desc': r.type }, tk(t, descKey)) : null,
+                planned ? h('div', { style: PS.meta, 'data-media-scene-p2-note': r.type }, tk(t, 'scenePlannedNote')) : null,
+                h('div', { style: { display: 'flex', gap: 6 } },
+                  h('button', {
+                    type: 'button', style: btnStyle(!planned), disabled: busy || planned,
+                    title: planned ? tk(t, 'sceneP2Planned') : undefined,
+                    onClick: () => doCreate(r.type), 'data-media-scene-create': r.type,
+                  }, tk(t, 'sceneCreate'))));
+            })),
+        h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
+          h('button', {
+            type: 'button', style: PS.btn, onClick: () => { setView('list'); refreshScenes(); }, 'data-media-scene-my': true,
+          }, tk(t, 'sceneMyScenes').replace('{n}', scenes === null ? '?' : String(scenes.length)))));
+
+      // ── list：场景列表（type 徽章＋title＋status＋进度＋预算条＋续做）──────
+      const listBody = () => h('div', { style: PS.section, 'data-media-scene-list': true },
+        h('div', { style: { display: 'flex', gap: 6 } },
+          h('button', { type: 'button', style: PS.btn, onClick: () => setView('home'), 'data-media-scene-to-home': true }, tk(t, 'sceneBack'))),
+        scenes === null
+          ? h('div', { style: PS.empty }, tk(t, 'sceneLoading'))
+          : scenes.length === 0
+            ? h('div', { style: PS.empty, 'data-media-scene-list-empty': true }, tk(t, 'sceneEmptyList'))
+            : scenes.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).map((sc) => {
+              const stalled = sc.status === 'stalled';   // G1 停摆上屏：红色明说
+              const pct = Number.isFinite(sc.budgetCap) && sc.budgetCap > 0 && Number.isFinite(sc.budgetUsed)
+                ? Math.min(100, Math.round((sc.budgetUsed / sc.budgetCap) * 100)) : null;
+              return h('div', { key: sc.sceneId, style: PS.row, 'data-media-scene-row': sc.sceneId },
+                h('span', { style: { ...PS.meta, border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 10, padding: '0 6px', width: 'fit-content' }, 'data-media-scene-row-type': sc.type }, String(sc.type)),
+                h('span', { style: { ...PS.title, minWidth: 0, overflowWrap: 'anywhere' } }, String(sc.title || sc.sceneId)),
+                h('span', {
+                  style: { ...PS.meta, color: stalled ? 'var(--dsw-alias-state-error-primary)' : (sc.status === 'paused' ? 'var(--dsw-alias-state-warn-primary)' : undefined) },
+                  'data-media-scene-row-status': sc.status,
+                }, stalled ? tk(t, 'sceneStalled') : String(sc.status)),
+                h('span', { style: PS.meta, 'data-media-scene-row-progress': true },
+                  `${Number.isFinite(sc.stepIndex) ? sc.stepIndex : '?'}/${Number.isFinite(sc.stepCount) ? sc.stepCount : '?'}`),
+                pct === null ? null : h('div', {
+                  style: { gridColumn: '1 / -1', height: 6, background: 'var(--dsw-alias-bg-layer-1)', borderRadius: 4, overflow: 'hidden' },
+                  'data-media-scene-row-budget': true,
+                }, h('i', { style: { display: 'block', height: '100%', width: `${pct}%`, background: 'var(--dsw-alias-state-business-primary)' } })),
+                h('button', {
+                  type: 'button', style: PS.btn, disabled: busy, onClick: () => openScene(sc.sceneId),
+                  'data-media-scene-continue': sc.sceneId,
+                }, sc.status === 'completed' ? tk(t, 'sceneView') : tk(t, 'sceneContinue')));
+            }));
+
+      // ── 分镜表编辑器（video-free board / mv board 共用；spec §3.4）─────────
+      const setRow = (i, patch) => setRows((prev) => {
+        const base = Array.isArray(prev) ? prev : [];
+        const next = base.slice();
+        next[i] = { ...sceneNormRow(next[i]), ...patch };
+        return next;
+      });
+      const boardBody = () => h('div', { style: PS.section, 'data-media-scene-step': 'board' },
+        // G-1（2026-12-09 lead 差距清单）：分镜步空态指向动作（＋加镜引导）——
+        // 旧文案"先回分镜步填写"在 board 步自指不通；shoot 步仍用 sceneNoRows。
+        rowsList.length === 0
+          ? h('div', { style: PS.meta }, tk(t, 'sceneNoRowsBoard'))
+          : rowsList.map((row, i) => {
+            const mode = deriveShotMode(row.anchors.length);   // 派生模式徽章（t2v/i2v/r2v 自动标）
+            return h('div', { key: i, style: PS.row, 'data-media-scene-board-row': i },
+              h('span', { style: PS.meta }, `#${i + 1}`),
+              h('input', {
+                type: 'text', style: FORM_INPUT_STYLE, value: row.content, placeholder: tk(t, 'sceneShotPlaceholder'),
+                onChange: (e) => setRow(i, { content: e.target.value }), 'data-media-scene-board-content': i,
+              }),
+              h('input', {
+                type: 'number', min: 0, style: FORM_INPUT_STYLE, value: row.durationS, placeholder: tk(t, 'createDuration'),
+                onChange: (e) => setRow(i, { durationS: e.target.value }), 'data-media-scene-board-duration': i,
+              }),
+              // 锚点图 select（images）：选中即加入该行锚点列表（支持 ≥2 ⇒ r2v 派生）。
+              h('select', {
+                style: selectStyle, value: '',
+                onChange: (e) => {
+                  const v = e.target.value;
+                  if (!v) return;
+                  setRow(i, { anchors: [...(row.anchors || []).filter((x) => x !== v), v] });
+                },
+                'data-media-scene-board-anchor': i,
+              },
+                h('option', { value: '' }, images === null ? tk(t, 'loadingLabel') : (images.length ? `+ ${tk(t, 'sceneAnchorAdd')}` : tk(t, 'sceneNoImages'))),
+                (images || []).map((it) => h('option', { key: it.assetId, value: it.assetId }, shortHash(it.assetId)))),
+              h('span', { style: PS.meta, 'data-media-scene-board-mode': mode }, mode),
+              (row.anchors || []).map((aid) => h('button', {
+                key: aid, type: 'button', style: { ...PS.btn, fontSize: 10 },
+                onClick: () => setRow(i, { anchors: row.anchors.filter((x) => x !== aid) }),
+                'data-media-scene-board-anchor-remove': `${i}:${aid}`,
+              }, `× ${shortHash(aid)}`)),
+              h('button', {
+                type: 'button', style: PS.btn,
+                onClick: () => setRows((prev) => (Array.isArray(prev) ? prev : []).filter((_, j) => j !== i)),
+                'data-media-scene-board-remove': i,
+              }, tk(t, 'sceneBoardRemove')));
+          }),
+        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+          h('button', {
+            type: 'button', style: PS.btn, disabled: busy,
+            onClick: () => setRows((prev) => [...(Array.isArray(prev) ? prev : []), { content: '', durationS: '', anchors: [] }]),
+            'data-media-scene-board-add': true,
+          }, tk(t, 'sceneBoardAddRow')),
+          h('button', {
+            type: 'button', style: btnStyle(false), disabled: busy, onClick: () => doSetData({ rows: rowsList }),
+            'data-media-scene-board-save': true,
+          }, tk(t, 'sceneBoardSave')),
+          // 提交分镜：user gate ⇒ 拍板按钮（approved）；shot/auto gate ⇒ 直接推进。
+          curStep && curStep.gate && curStep.gate.kind === 'user'
+            ? h('button', {
+              type: 'button', style: btnStyle(true), disabled: busy,
+              onClick: () => doAdvance('approved'), 'data-media-scene-board-submit': true,
+            }, tk(t, 'sceneBoardSubmit'))
+            : h('button', {
+              type: 'button', style: btnStyle(false), disabled: busy,
+              onClick: () => doAdvance(), 'data-media-scene-board-submit': true,
+            }, tk(t, 'sceneBoardSubmit'))));
+
+      // ── 开机/逐镜（video-free shoot / mv shoot 共用）──────────────────────
+      const shootBody = () => h('div', { style: PS.section, 'data-media-scene-step': 'shoot' },
+        rowsList.length === 0
+          ? h('div', { style: PS.empty }, tk(t, 'sceneNoRows'))
+          : rowsList.map((row, i) => h('div', { key: i, style: PS.row, 'data-media-scene-shot-row': i },
+            h('span', { style: PS.meta }, `镜${i + 1}`),
+            h('span', { style: { ...PS.meta, minWidth: 0, overflowWrap: 'anywhere' } }, row.content || '—'),
+            h('span', { style: PS.meta, 'data-media-scene-shot-mode': deriveShotMode(row.anchors.length) }, deriveShotMode(row.anchors.length)),
+            // [生成指令]：构建 media_generate 文本经 send（场景面不出网，票在 media_generate 那边出）。
+            h('button', {
+              type: 'button', style: PS.btn, disabled: busy || !String(row.content || '').trim(),
+              onClick: () => sendInstruction(shotPayload(row)), 'data-media-scene-shot-generate': i,
+            }, tk(t, 'sceneShotGenerate')),
+            // [挂账 take]：add-asset role=take shotLabel=镜号（重拍计数由 Host 记）。
+            h('select', {
+              style: selectStyle, value: '',
+              onChange: (e) => { if (e.target.value) doAddAsset(e.target.value, 'take', `镜${i + 1}`); },
+              'data-media-scene-shot-take': i,
+            },
+              h('option', { value: '' }, assets === null ? tk(t, 'loadingLabel') : (assets.length ? `+ ${tk(t, 'sceneShotAttach')}` : tk(t, 'sceneAssetsEmpty'))),
+              (assets || []).map((a) => h('option', { key: a.assetId, value: a.assetId }, `${a.kind && KIND_TITLE_KEYS[a.kind] ? tk(t, KIND_TITLE_KEYS[a.kind]) : (a.kind || '?')} · ${shortHash(a.assetId)}`))),
+            // [评审通过]：gate 拍板（user gate 只认 approved；shot gate 记录拍板痕迹）。
+            h('button', {
+              type: 'button', style: PS.btn, disabled: busy,
+              onClick: () => doAdvance('approved'), 'data-media-scene-shot-review': i,
+            }, tk(t, 'sceneShotReview')))));
+
+      // ── 评审收片（video-free review / music verify 共用：take 清单＋拍板）──
+      const reviewBody = () => {
+        const sceneAssets = current && Array.isArray(current.assets) ? current.assets : [];
+        return h('div', { style: PS.section, 'data-media-scene-step': 'review' },
+          h('div', { style: PS.meta }, tk(t, 'sceneGateShotHint')),
+          sceneAssets.length === 0
+            ? h('div', { style: PS.empty, 'data-media-scene-takes-empty': true }, tk(t, 'sceneAssetsEmpty'))
+            : sceneAssets.map((a, i) => h('div', {
+              key: i, style: { display: 'flex', gap: 6, alignItems: 'center' }, 'data-media-scene-take': true,
+            // G-2（2026-12-09）：role 原值（take/frame/…）走 role 词表人话显示；
+            // 词表外回落原值（不造词）。shotLabel/短哈希照旧。
+            }, h('span', { style: PS.meta }, `${ASSET_ROLE_VALUES.includes(a.role) ? tk(t, `role_${a.role}`) : (a.role || '?')}${a.shotLabel ? ` · ${a.shotLabel}` : ''} · ${shortHash(a.assetId)}`))),
+          h('button', {
+            type: 'button', style: btnStyle(true), disabled: busy,
+            onClick: () => doAdvance('approved'), 'data-media-scene-review-pass': true,
+          }, tk(t, 'sceneShotReview')));
+      };
+
+      // ── mv song：曲库 select（懒取已在上）；选定 ⇒ set-data songAssetId ────
+      const songBody = () => h('div', { style: PS.section, 'data-media-scene-step': 'song' },
+        songLib === null
+          ? h('div', { style: PS.empty }, tk(t, 'loadingLabel'))
+          : songLib.length === 0
+            ? h('div', { style: PS.empty, 'data-media-scene-song-empty': true }, tk(t, 'sceneSongEmpty'))
+            : h('select', {
+              style: selectStyle, value: (current.data && current.data.songAssetId) || '',
+              onChange: (e) => doSetData({ songAssetId: e.target.value }), 'data-media-scene-song-select': true,
+            },
+              h('option', { value: '' }, '—'),
+              songLib.map((a) => h('option', { key: a.assetId, value: a.assetId }, shortHash(a.assetId)))));
+
+      // ── mv cast：图像 select＋consent 勾选（note 明说授权语义）────────────
+      const castBody = () => h('div', { style: PS.section, 'data-media-scene-step': 'cast' },
+        h('label', { style: labelStyle }, tk(t, 'sceneCastLabel')),
+        images === null
+          ? h('div', { style: PS.empty }, tk(t, 'loadingLabel'))
+          : images.length === 0
+            ? h('div', { style: PS.empty, 'data-media-scene-cast-empty': true }, tk(t, 'sceneNoImages'))
+            : h('select', {
+              style: selectStyle, value: (current.data && current.data.castAssetId) || '',
+              onChange: (e) => doSetData({ castAssetId: e.target.value }), 'data-media-scene-cast-select': true,
+            },
+              h('option', { value: '' }, '—'),
+              images.map((it) => h('option', { key: it.assetId, value: it.assetId }, shortHash(it.assetId)))),
+        h('label', { style: { display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 6 } },
+          h('input', {
+            type: 'checkbox', style: { marginTop: 2 }, checked: consent,
+            onChange: (e) => { const v = e.target.checked === true; setConsent(v); doSetData({ castConsent: v }); },
+            'data-media-scene-cast-consent': true,
+          }),
+          h('span', { style: PS.meta }, tk(t, 'sceneConsentNote'))));
+
+      // ── mv portrait：定妆（i2v 指令＋role=frame 首帧宫格＋固化锚点）────────
+      const portraitBody = () => {
+        const frameAssets = (assets || []).filter((a) => a && a.role === 'frame');
+        const castAssetId = current.data && current.data.castAssetId;
+        const gridCols = phone ? 2 : 4;   // W8：宫格 4 列→2 列（手机）
+        return h('div', { style: PS.section, 'data-media-scene-step': 'portrait' },
+          h('label', { style: labelStyle }, tk(t, 'scenePortraitGenerate')),
+          h('textarea', {
+            style: textareaStyle, value: (formData && formData.portraitPrompt) || '',
+            onChange: (e) => fdSet('portraitPrompt', e.target.value), 'data-media-scene-portrait-prompt': true,
+          }),
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+            h('button', {
+              type: 'button', style: btnStyle(true), disabled: busy || !castAssetId,
+              title: castAssetId ? undefined : tk(t, 'scenePortraitNoCast'),
+              // i2v 定妆指令：角色原图当首帧（一条生成内自洽，脸不漂——SP6 实证口径）。
+              onClick: () => sendInstruction({
+                spec: {
+                  kind: 'video',
+                  prompt: String((formData && formData.portraitPrompt) || '').trim(),
+                  refAssets: castAssetId ? [{ assetId: castAssetId, role: 'img2img' }] : undefined,
+                },
+              }),
+              'data-media-scene-portrait-generate': true,
+            }, tk(t, 'scenePortraitGenerate')),
+            h('button', {
+              type: 'button', style: PS.btn, disabled: busy,
+              onClick: () => fdSave(['portraitPrompt']), 'data-media-scene-portrait-save': true,
+            }, tk(t, 'sceneFormSave'))),
+          frameAssets.length === 0
+            ? h('div', { style: PS.empty, 'data-media-scene-frames-empty': true }, tk(t, 'sceneFramesEmpty'))
+            : h('div', {
+              style: { display: 'grid', gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`, gap: 8 },
+              'data-media-scene-framegrid': true, 'data-media-scene-framegrid-cols': gridCols,
+            }, frameAssets.map((a) => h('div', {
+              key: a.assetId, role: 'button', tabIndex: 0,
+              onClick: () => setSelFrame(a.assetId === selFrame ? '' : a.assetId),
+              style: {
+                border: `1px solid ${a.assetId === selFrame ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-border-l1)'}`,
+                borderRadius: 8, aspectRatio: '3 / 4', cursor: 'pointer', minHeight: phone ? 34 : undefined,
+                background: 'var(--dsw-alias-bg-layer-1)', display: 'flex', alignItems: 'flex-end', overflow: 'hidden',
+              },
+              'data-media-scene-frame': a.assetId,
+              'data-media-scene-frame-sel': a.assetId === selFrame ? 'true' : 'false',
+            }, a.objectUrl
+              ? h('img', { src: a.objectUrl, alt: shortHash(a.assetId), loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover' } })
+              : h('span', { style: PS.meta }, shortHash(a.assetId))))),
+          h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+            // 选定 ⇒ 固化为锚点（add-asset role=anchor；内容寻址资产，可被后续镜头引用）。
+            h('button', {
+              type: 'button', style: btnStyle(true), disabled: busy || !selFrame,
+              onClick: () => doAddAsset(selFrame, 'anchor'), 'data-media-scene-portrait-anchor': true,
+            }, tk(t, 'scenePortraitAnchor')),
+            h('span', { style: PS.meta }, tk(t, 'sceneGateUserHint'))));
+      };
+
+      // ── 文本类步骤（mv script / music intent·style·lyrics）：表单＋set-data ─
+      const textStep = (fieldKey, stepId, labelKey) => h('div', { style: PS.section, 'data-media-scene-step': stepId },
+        h('label', { style: labelStyle }, labelKey ? tk(t, labelKey) : fieldKey),
+        h('textarea', {
+          style: textareaStyle, value: (formData && formData[fieldKey]) || '',
+          onChange: (e) => fdSet(fieldKey, e.target.value), 'data-media-scene-form': fieldKey,
+        }),
+        h('div', { style: { display: 'flex', gap: 6 } },
+          h('button', {
+            type: 'button', style: PS.btn, disabled: busy,
+            onClick: () => fdSave([fieldKey]), 'data-media-scene-form-save': fieldKey,
+          }, tk(t, 'sceneFormSave'))));
+
+      // ── music generate：生成步＝send 指令（场景面不出网）──────────────────
+      const musicGenerateBody = () => h('div', { style: PS.section, 'data-media-scene-step': 'generate' },
+        h('div', { style: PS.meta }, tk(t, 'createHint')),
+        h('button', {
+          type: 'button', style: btnStyle(true), disabled: busy,
+          onClick: () => sendInstruction({
+            spec: { kind: 'music', prompt: String((formData && (formData.lyrics || formData.intent)) || '').trim() },
+          }),
+          'data-media-scene-music-generate': true,
+        }, tk(t, 'sceneShotGenerate')));
+
+      // ── 成片（mv film / music master）：criteria 清单展示＋gate 拍板 ───────
+      const filmBody = () => h('div', { style: PS.section, 'data-media-scene-step': 'film' },
+        h('div', { style: PS.sectionTitle }, tk(t, 'sceneCriteriaTitle')),
+        ['sceneCriterionLength', 'sceneCriterionFace', 'sceneCriterionCompliance', 'sceneCriterionLedger']
+          .map((k) => h('div', { key: k, style: PS.meta, 'data-media-scene-criterion': k }, tk(t, k))),
+        h('button', {
+          type: 'button', style: btnStyle(true), disabled: busy,
+          onClick: () => doAdvance('approved'), 'data-media-scene-film-approve': true,
+        }, tk(t, 'sceneGateApprove')));
+
+      // ── w17-theater（2026-12-09）：剧场 · 短剧多集链五步体（Q7 拍板 ⇒ P2 占位推翻）。
+      // 建模披露（lead 硬约束：不新造引擎原语优先）：
+      //   · 集迭代＝客户端外层迭代器（集光标 theaterEpIdx）＋数据建模：data.episodes 顶层键
+      //     （setData 一层合并合法）＋episodeBoards 按集键 rows＋shotLabel 按集分组（E{no}-镜{k}，
+      //     Host reshoots 按 shotLabel 键控 ⇒ 重拍计数天然按集分组）；引擎状态机保持扁平五步。
+      //   · 锚点跨集继承＝role=anchor 挂账记录（shotLabel=E{no} 标记所属集）：第 N 集评审固化的
+      //     锚点进后续集分镜的锚点选择器与生成 payload refAssets（viewRefs 语义的设计落地＝
+      //     adopted 锚点资产被后续集引用；identity-gate L2 链以同锚点为比较基准）。
+      //   · DOM 锚点新登记 data-media-theater-* 前缀族（旧锚点逐字不动——分镜/评审复用是
+      //     原语级复用：sceneNormRow/deriveShotMode/shotPayload/sendInstruction/doSetData/
+      //     doAddAsset/doAdvance 同一条缝，不另抄第二份语义）。
+      const theaterEpsList = Array.isArray(theaterEps) ? theaterEps : [];
+      const theaterEpClamp = (i) => Math.max(0, Math.min(Number(i) || 0, Math.max(0, theaterEpsList.length - 1)));
+      const theaterRowsOf = (epNo) => {
+        const v = theaterBoards && theaterBoards[String(epNo)];
+        return Array.isArray(v) ? v.map(sceneNormRow) : [];
+      };
+      // 已固化锚点（跨集继承载体）：场景自身 role=anchor 挂账记录（shotLabel=E{no} 属集标记）。
+      const theaterAdoptedAnchors = () => (current && Array.isArray(current.assets) ? current.assets : [])
+        .filter((a) => a && a.role === 'anchor');
+      // 集光标条（board/shoot/review 共用的外层迭代器）：点击换集，选中态高亮。
+      const theaterEpBar = () => h('div', {
+        style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }, 'data-media-theater-epbar': true,
+      }, theaterEpsList.map((e, i) => h('button', {
+        key: i, type: 'button',
+        style: { ...PS.btn, borderColor: i === theaterEpClamp(theaterEpIdx) ? 'var(--dsw-alias-state-business-primary)' : undefined },
+        onClick: () => setTheaterEpIdx(i), 'data-media-theater-episode-chip': i,
+        'data-media-theater-episode-sel': i === theaterEpClamp(theaterEpIdx) ? 'true' : 'false',
+      }, tk(t, 'sceneTheaterEpisode').replace('{n}', String(i + 1)))));
+      // 分集大纲（step 1，gate user）：rows＝[{no, logline}]（no 位置定）；空大纲拍板键禁用（诚实）。
+      const theaterSetOutlineRow = (i, patch) => setTheaterEps((prev) => {
+        const base = Array.isArray(prev) ? prev : [];
+        const next = base.slice();
+        next[i] = { ...(next[i] || {}), ...patch };
+        return next;
+      });
+      const theaterOutlineBody = () => {
+        const eps = theaterEpsList;
+        const normalized = eps.map((e, i) => ({ no: i + 1, logline: String(e.logline || '') }));
+        return h('div', { style: PS.section, 'data-media-theater-outline': true },
+          eps.length === 0
+            ? h('div', { style: PS.meta, 'data-media-theater-outline-empty': true }, tk(t, 'sceneTheaterOutlineEmpty'))
+            : eps.map((e, i) => h('div', { key: i, style: PS.row, 'data-media-theater-outline-row': i },
+              h('span', { style: PS.meta }, `#${i + 1}`),
+              h('input', {
+                type: 'text', style: FORM_INPUT_STYLE, value: e.logline || '', placeholder: tk(t, 'sceneTheaterLoglinePlaceholder'),
+                onChange: (ev) => theaterSetOutlineRow(i, { logline: ev.target.value }), 'data-media-theater-outline-logline': i,
+              }),
+              h('button', {
+                type: 'button', style: PS.btn,
+                onClick: () => setTheaterEps((prev) => (Array.isArray(prev) ? prev : []).filter((_, j) => j !== i)),
+                'data-media-theater-outline-remove': i,
+              }, tk(t, 'sceneBoardRemove')))),
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+            h('button', {
+              type: 'button', style: PS.btn, disabled: busy,
+              onClick: () => setTheaterEps((prev) => [...(Array.isArray(prev) ? prev : []), { logline: '' }]),
+              'data-media-theater-outline-add': true,
+            }, tk(t, 'sceneTheaterEpAdd')),
+            h('button', {
+              type: 'button', style: btnStyle(false), disabled: busy,
+              onClick: () => doSetData({ episodes: normalized }), 'data-media-theater-outline-save': true,
+            }, tk(t, 'sceneTheaterOutlineSave')),
+            // 拍板权在人：user gate ⇒ 拍板按钮；空大纲 ⇒ 禁用＋明说（不拿空链冒充拍板过）。
+            h('button', {
+              type: 'button', style: btnStyle(true), disabled: busy || eps.length === 0,
+              title: eps.length === 0 ? tk(t, 'sceneTheaterOutlineEmpty') : tk(t, 'sceneGateUserHint'),
+              onClick: () => doAdvance('approved'), 'data-media-theater-outline-approve': true,
+            }, tk(t, 'sceneTheaterOutlineApprove'))));
+      };
+      // 集分镜行编辑（按集键写本地编辑态；一层合并保存时整 map 上 Host）。
+      const theaterSetBoardRow = (epNo, i, patch) => setTheaterBoards((prev) => {
+        const base = prev && typeof prev === 'object' ? { ...prev } : {};
+        const rowsArr = Array.isArray(base[String(epNo)]) ? base[String(epNo)].map(sceneNormRow) : [];
+        rowsArr[i] = { ...sceneNormRow(rowsArr[i]), ...patch };
+        base[String(epNo)] = rowsArr;
+        return base;
+      });
+      // 分集分镜（step 2，gate user）：集为外层迭代器；行编辑器与 video-free board 同构
+      // （content/duration/锚点 select/派生模式徽章），锚点 select 增列前集已固化锚点（继承）。
+      const theaterBoardBody = () => {
+        if (theaterEpsList.length === 0) {
+          return h('div', { style: PS.section, 'data-media-theater-board': true },
+            h('div', { style: PS.empty, 'data-media-theater-no-eps': true }, tk(t, 'sceneTheaterOutlineEmpty')));
+        }
+        const epNo = theaterEpClamp(theaterEpIdx) + 1;
+        const rows = theaterRowsOf(epNo);
+        const adopted = theaterAdoptedAnchors();
+        const saveAll = () => {
+          const boards = theaterBoards && typeof theaterBoards === 'object' ? { ...theaterBoards } : {};
+          boards[String(epNo)] = rows;
+          return doSetData({ episodeBoards: boards });
+        };
+        return h('div', { style: PS.section, 'data-media-theater-board': true },
+          theaterEpBar(),
+          h('div', { style: PS.meta, 'data-media-theater-board-ep': epNo }, tk(t, 'sceneTheaterEpisode').replace('{n}', String(epNo))),
+          rows.length === 0
+            ? h('div', { style: PS.meta }, tk(t, 'sceneTheaterBoardEpEmpty'))
+            : rows.map((row, i) => {
+              const mode = deriveShotMode(row.anchors.length);
+              return h('div', { key: i, style: PS.row, 'data-media-theater-board-row': i },
+                h('span', { style: PS.meta }, `E${epNo}-镜${i + 1}`),
+                h('input', {
+                  type: 'text', style: FORM_INPUT_STYLE, value: row.content, placeholder: tk(t, 'sceneShotPlaceholder'),
+                  onChange: (ev) => theaterSetBoardRow(epNo, i, { content: ev.target.value }), 'data-media-theater-board-content': i,
+                }),
+                h('input', {
+                  type: 'number', min: 0, style: FORM_INPUT_STYLE, value: row.durationS, placeholder: tk(t, 'createDuration'),
+                  onChange: (ev) => theaterSetBoardRow(epNo, i, { durationS: ev.target.value }), 'data-media-theater-board-duration': i,
+                }),
+                // 锚点 select：库图像＋前集已固化锚点（跨集保脸继承；属集标记照登）。
+                h('select', {
+                  style: selectStyle, value: '',
+                  onChange: (ev) => {
+                    const v = ev.target.value;
+                    if (!v) return;
+                    theaterSetBoardRow(epNo, i, { anchors: [...(row.anchors || []).filter((x) => x !== v), v] });
+                  },
+                  'data-media-theater-board-anchor': i,
+                },
+                  h('option', { value: '' }, images === null ? tk(t, 'loadingLabel') : (images.length || adopted.length ? `+ ${tk(t, 'sceneAnchorAdd')}` : tk(t, 'sceneNoImages'))),
+                  (images || []).map((it) => h('option', { key: it.assetId, value: it.assetId }, shortHash(it.assetId))),
+                  adopted.map((a, ai) => h('option', { key: `adopted-${ai}-${a.assetId}`, value: a.assetId }, `${shortHash(a.assetId)}${a.shotLabel ? ` · ${a.shotLabel}` : ''}`))),
+                h('span', { style: PS.meta, 'data-media-theater-board-mode': mode }, mode),
+                (row.anchors || []).map((aid) => h('button', {
+                  key: aid, type: 'button', style: { ...PS.btn, fontSize: 10 },
+                  onClick: () => theaterSetBoardRow(epNo, i, { anchors: row.anchors.filter((x) => x !== aid) }),
+                  'data-media-theater-board-anchor-remove': `${i}:${aid}`,
+                }, `× ${shortHash(aid)}`)),
+                h('button', {
+                  type: 'button', style: PS.btn,
+                  onClick: () => setTheaterBoards((prev) => {
+                    const b = prev && typeof prev === 'object' ? { ...prev } : {};
+                    b[String(epNo)] = (Array.isArray(b[String(epNo)]) ? b[String(epNo)] : []).filter((_, j) => j !== i);
+                    return b;
+                  }),
+                  'data-media-theater-board-remove': i,
+                }, tk(t, 'sceneBoardRemove')));
+            }),
+          h('div', { style: PS.meta, 'data-media-theater-board-inherit-hint': true }, tk(t, 'sceneTheaterAnchorInheritHint')),
+          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
+            h('button', {
+              type: 'button', style: PS.btn, disabled: busy,
+              onClick: () => theaterSetBoardRow(epNo, rows.length, { content: '', durationS: '', anchors: [] }),
+              'data-media-theater-board-add': true,
+            }, tk(t, 'sceneBoardAddRow')),
+            h('button', {
+              type: 'button', style: btnStyle(false), disabled: busy, onClick: saveAll,
+              'data-media-theater-board-save': true,
+            }, tk(t, 'sceneTheaterBoardSave')),
+            // 提交集链分镜：user gate ⇒ 拍板按钮（approved）；其余 gate ⇒ 直接推进。
+            curStep && curStep.gate && curStep.gate.kind === 'user'
+              ? h('button', {
+                type: 'button', style: btnStyle(true), disabled: busy,
+                onClick: () => doAdvance('approved'), 'data-media-theater-board-submit': true,
+              }, tk(t, 'sceneTheaterBoardSubmit'))
+              : h('button', {
+                type: 'button', style: btnStyle(false), disabled: busy,
+                onClick: () => doAdvance(), 'data-media-theater-board-submit': true,
+              }, tk(t, 'sceneTheaterBoardSubmit'))));
+      };
+      // 单集循环（step 3，gate shot）：逐集 rows 复用 shotPayload/sendInstruction 同一条生成缝；
+      // take 挂账 shotLabel=E{no}-镜{k}（重拍计数按集分组——Host reshoots 键控原语，披露选择）。
+      // 步级推进走底部按钮区（gate shot）——不在行内放推进键（逐集循环中推进会跳过其余集）。
+      const theaterShootBody = () => {
+        if (theaterEpsList.length === 0) {
+          return h('div', { style: PS.section, 'data-media-theater-shoot': true },
+            h('div', { style: PS.empty, 'data-media-theater-no-eps': true }, tk(t, 'sceneTheaterOutlineEmpty')));
+        }
+        const epNo = theaterEpClamp(theaterEpIdx) + 1;
+        const rows = theaterRowsOf(epNo);
+        return h('div', { style: PS.section, 'data-media-theater-shoot': true },
+          theaterEpBar(),
+          rows.length === 0
+            ? h('div', { style: PS.empty }, tk(t, 'sceneNoRows'))
+            : rows.map((row, i) => h('div', { key: i, style: PS.row, 'data-media-theater-shot-row': i },
+              h('span', { style: PS.meta }, `E${epNo}-镜${i + 1}`),
+              h('span', { style: { ...PS.meta, minWidth: 0, overflowWrap: 'anywhere' } }, row.content || '—'),
+              h('span', { style: PS.meta, 'data-media-theater-shot-mode': deriveShotMode(row.anchors.length) }, deriveShotMode(row.anchors.length)),
+              // [生成指令]：与 video-free/mv shoot 同一条 buildSceneInstruction 缝（回归锚点格式）。
+              h('button', {
+                type: 'button', style: PS.btn, disabled: busy || !String(row.content || '').trim(),
+                onClick: () => sendInstruction(shotPayload(row)), 'data-media-theater-shot-generate': i,
+              }, tk(t, 'sceneShotGenerate')),
+              // [挂账 take]：shotLabel 按集分组（E{no}-镜{k}）。
+              h('select', {
+                style: selectStyle, value: '',
+                onChange: (ev) => { if (ev.target.value) doAddAsset(ev.target.value, 'take', `E${epNo}-镜${i + 1}`); },
+                'data-media-theater-shot-take': i,
+              },
+                h('option', { value: '' }, assets === null ? tk(t, 'loadingLabel') : (assets.length ? `+ ${tk(t, 'sceneShotAttach')}` : tk(t, 'sceneAssetsEmpty'))),
+                (assets || []).map((a) => h('option', { key: a.assetId, value: a.assetId }, `${a.kind && KIND_TITLE_KEYS[a.kind] ? tk(t, KIND_TITLE_KEYS[a.kind]) : (a.kind || '?')} · ${shortHash(a.assetId)}`))))),
+          h('div', { style: PS.meta }, tk(t, 'sceneGateShotHint')));
+      };
+      // 分集评审（step 4，gate user）：逐集 take 清单＋[固化为锚点]（role=anchor shotLabel=E{no}）
+      // ＋跨集锚点（viewRefs 基线）展示＋L2 保脸评分链成本注记（identity-gate 同口径：不免费）。
+      const theaterReviewBody = () => {
+        if (theaterEpsList.length === 0) {
+          return h('div', { style: PS.section, 'data-media-theater-review': true },
+            h('div', { style: PS.empty, 'data-media-theater-no-eps': true }, tk(t, 'sceneTheaterOutlineEmpty')));
+        }
+        const epNo = theaterEpClamp(theaterEpIdx) + 1;
+        const allAssets = current && Array.isArray(current.assets) ? current.assets : [];
+        const takes = allAssets.filter((a) => a && a.role === 'take' && String(a.shotLabel || '').startsWith(`E${epNo}-`));
+        const adopted = theaterAdoptedAnchors();
+        return h('div', { style: PS.section, 'data-media-theater-review': true },
+          theaterEpBar(),
+          h('div', { style: PS.meta, 'data-media-theater-review-ep': epNo }, tk(t, 'sceneTheaterEpisode').replace('{n}', String(epNo))),
+          h('div', { style: PS.meta, 'data-media-theater-review-l2-hint': true }, tk(t, 'sceneTheaterL2Hint')),
+          takes.length === 0
+            ? h('div', { style: PS.empty, 'data-media-theater-review-takes-empty': true }, tk(t, 'sceneAssetsEmpty'))
+            : takes.map((a, i) => h('div', {
+              key: i, style: { display: 'flex', gap: 6, alignItems: 'center' }, 'data-media-theater-review-take': true,
+            },
+              h('span', { style: PS.meta }, `${a.shotLabel || ''} · ${shortHash(a.assetId)}`),
+              // 固化为锚点：后续集分镜锚点 select/生成 payload 可引用（保脸跨集核心）。
+              h('button', {
+                type: 'button', style: PS.btn, disabled: busy,
+                onClick: () => doAddAsset(a.assetId, 'anchor', `E${epNo}`), 'data-media-theater-review-adopt': i,
+              }, tk(t, 'sceneTheaterAdoptAnchor')))),
+          h('div', { style: PS.meta, 'data-media-theater-review-inherited': true },
+            `${tk(t, 'sceneTheaterInheritedAnchors')}：${adopted.length ? adopted.map((a) => `${shortHash(a.assetId)}${a.shotLabel ? `(${a.shotLabel})` : ''}`).join('、') : '—'}`),
+          h('button', {
+            type: 'button', style: btnStyle(true), disabled: busy,
+            onClick: () => doAdvance('approved'), 'data-media-theater-review-pass': true,
+          }, tk(t, 'sceneShotReview')));
+      };
+      // 集链收片（step 5，gate user）：各集 film 挂账（role=film shotLabel=E{no}）＋集链总览上屏
+      // （每集：logline＋分镜/take/锚点/成片计数——Host 记录是真相，本地编辑态不冒充）。
+      const theaterFilmBody = () => {
+        const eps = theaterEpsList;
+        const allAssets = current && Array.isArray(current.assets) ? current.assets : [];
+        const videoAssets = (assets || []).filter((a) => a && a.kind === 'video');
+        const hostBoards = current && current.data && current.data.episodeBoards && typeof current.data.episodeBoards === 'object' && !Array.isArray(current.data.episodeBoards)
+          ? current.data.episodeBoards : {};
+        const statOf = (epNo) => ({
+          b: Array.isArray(hostBoards[String(epNo)]) ? hostBoards[String(epNo)].length : 0,
+          t: allAssets.filter((a) => a && a.role === 'take' && String(a.shotLabel || '').startsWith(`E${epNo}-`)).length,
+          a: allAssets.filter((a) => a && a.role === 'anchor' && a.shotLabel === `E${epNo}`).length,
+          f: allAssets.filter((a) => a && a.role === 'film' && a.shotLabel === `E${epNo}`).length,
+        });
+        return h('div', { style: PS.section, 'data-media-theater-film': true },
+          h('div', { style: PS.sectionTitle }, tk(t, 'sceneTheaterChainOverview')),
+          eps.length === 0
+            ? h('div', { style: PS.empty, 'data-media-theater-no-eps': true }, tk(t, 'sceneTheaterOutlineEmpty'))
+            : h('div', { 'data-media-theater-chain-overview': true },
+              eps.map((e, i) => {
+                const epNo = i + 1;
+                const st = statOf(epNo);
+                const films = allAssets.filter((a) => a && a.role === 'film' && a.shotLabel === `E${epNo}`);
+                return h('div', { key: i, style: PS.row, 'data-media-theater-film-episode': epNo },
+                  h('span', { style: PS.title }, tk(t, 'sceneTheaterEpisode').replace('{n}', String(epNo))),
+                  h('span', { style: { ...PS.meta, minWidth: 0, overflowWrap: 'anywhere' } }, String(e.logline || '—')),
+                  h('span', { style: PS.meta, 'data-media-theater-chain-stats': epNo },
+                    tk(t, 'sceneTheaterChainStats')
+                      .replace('{b}', String(st.b)).replace('{t}', String(st.t))
+                      .replace('{a}', String(st.a)).replace('{f}', String(st.f))),
+                  films.length === 0
+                    ? h('span', { style: PS.meta, 'data-media-theater-film-none': epNo }, tk(t, 'sceneTheaterChainNoFilm'))
+                    : films.map((a, j) => h('span', { key: j, style: PS.meta, 'data-media-theater-film': `${epNo}:${a.assetId}` }, shortHash(a.assetId))),
+                  // 本集成片挂账：select 视频资产 ⇒ role=film＋shotLabel=E{no}（集链聚合）。
+                  h('select', {
+                    style: selectStyle, value: '', disabled: busy || videoAssets.length === 0,
+                    onChange: (ev) => { if (ev.target.value) doAddAsset(ev.target.value, 'film', `E${epNo}`); },
+                    'data-media-theater-film-select': epNo,
+                  },
+                    h('option', { value: '' }, videoAssets.length ? `+ ${tk(t, 'sceneTheaterFilmAttach')}` : tk(t, 'sceneAssetsEmpty')),
+                    videoAssets.map((a) => h('option', { key: a.assetId, value: a.assetId }, shortHash(a.assetId)))));
+              })),
+          h('button', {
+            type: 'button', style: btnStyle(true), disabled: busy,
+            onClick: () => doAdvance('approved'), 'data-media-theater-film-approve': true,
+          }, tk(t, 'sceneTheaterFilmApprove')));
+      };
+      // theater 步路由（stepId ⇒ 五步体；词表外 ⇒ 未知占位，与 mv/music 路由同构）。
+      const theaterStepBody = (stepId) => {
+        if (stepId === 'outline') return theaterOutlineBody();
+        if (stepId === 'board') return theaterBoardBody();
+        if (stepId === 'shoot') return theaterShootBody();
+        if (stepId === 'review') return theaterReviewBody();
+        if (stepId === 'film') return theaterFilmBody();
+        return h('div', { style: PS.empty }, unknownLabel(t));
+      };
+
+      // ── 按 (type, stepId) 路由步骤体（registry 是真相；词表外 ⇒ 未知占位）──
+      const mvStepBody = (stepId) => {
+        if (stepId === 'song') return songBody();
+        if (stepId === 'cast') return castBody();
+        if (stepId === 'portrait') return portraitBody();
+        if (stepId === 'script') return textStep('script', 'script', 'sceneScriptLabel');
+        if (stepId === 'board') return boardBody();
+        if (stepId === 'shoot') return shootBody();
+        if (stepId === 'film') return filmBody();
+        return h('div', { style: PS.empty }, unknownLabel(t));
+      };
+      const musicStepBody = (stepId) => {
+        if (stepId === 'intent') return textStep('intent', 'intent', 'sceneMusicIntent');
+        if (stepId === 'style') return textStep('styleNote', 'style', 'sceneMusicStyle');
+        if (stepId === 'lyrics') return textStep('lyrics', 'lyrics', 'sceneMusicLyrics');
+        if (stepId === 'generate') return musicGenerateBody();
+        if (stepId === 'verify') return reviewBody();
+        if (stepId === 'master') return filmBody();
+        return h('div', { style: PS.empty }, unknownLabel(t));
+      };
+
+      // ── wizard：步骤条（当前高亮、已过打勾）＋步骤体＋底部按钮区 ───────────
+      const stepBar = () => h('div', {
+        // W8：步骤条横排→纵排（手机）。
+        style: { display: 'flex', flexDirection: phone ? 'column' : 'row', gap: 6, flexWrap: phone ? 'nowrap' : 'wrap' },
+        'data-media-scene-steps': true,
+      }, curSteps.map((s, i) => {
+        const done = completed || i < stepIndex;
+        const on = !completed && i === stepIndex;
+        return h('button', {
+          key: s.id, type: 'button', disabled: true,
+          style: {
+            ...PS.btn, flex: phone ? undefined : 1, minWidth: 60, textAlign: 'center',
+            borderColor: on ? 'var(--dsw-alias-state-business-primary)' : (done ? 'var(--dsw-alias-state-success-primary)' : undefined),
+            color: done ? 'var(--dsw-alias-state-success-primary)' : (on ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)'),
+          },
+          'data-media-scene-step-chip': s.id,
+          'data-media-scene-step-state': done ? 'done' : (on ? 'on' : 'todo'),
+        }, `${i + 1} ${s.title}${done ? ' ✓' : ''}`);
+      }));
+      const wizardFoot = () => {
+        if (!current) return null;
+        const gateKind = curStep && curStep.gate ? curStep.gate.kind : null;
+        return h('div', {
+          style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: 6 },
+          'data-media-scene-wizard-foot': true,
+        },
+          h('button', {
+            type: 'button', style: PS.btn,
+            onClick: () => { setView('list'); setCurrent(null); setRows(null); setFormData(null); refreshScenes(); },
+            'data-media-scene-back': true,
+          }, tk(t, 'sceneBack')),
+          completed
+            ? h('span', { style: PS.meta, 'data-media-scene-completed': true }, tk(t, 'sceneCompletedNote'))
+            : h('span', { style: PS.meta, 'data-media-scene-step-meta': true },
+              // G-2（2026-12-09）：gate 口径人话化——user ⇒ 需你拍板（shot/auto 同改）；
+              // 词表外回落原值 gate:<kind>（不造词）。data 锚点不动。
+              `${stepIndex + 1}/${curSteps.length} · ${curStep ? curStep.title : '—'} · ${gateKind === 'user' ? tk(t, 'sceneGateNeedYou') : (gateKind === 'shot' ? tk(t, 'sceneGateShotShort') : (gateKind === 'auto' ? tk(t, 'sceneGateAutoShort') : `gate:${gateKind || '?'}`))}`),
+          !completed && gateKind === 'user'
+            ? h('button', {
+              type: 'button', style: btnStyle(true), disabled: busy,
+              onClick: () => doAdvance('approved'), 'data-media-scene-approve': true,
+            }, tk(t, 'sceneGateApprove'))
+            : !completed
+              ? h('button', {
+                type: 'button', style: btnStyle(false), disabled: busy,
+                onClick: () => doAdvance(), 'data-media-scene-advance': true,
+              }, tk(t, 'sceneAdvance'))
+              : null,
+          !completed ? h('span', { style: { display: 'inline-flex', gap: 4, alignItems: 'center' } },
+            h('input', {
+              type: 'number', min: 0, style: { ...FORM_INPUT_STYLE, width: 90 }, value: costMs,
+              // G-2（2026-12-09）：占位改"生成耗 GPU（ms）"人话（旧"开销（gpuMs）"内部口径）。
+              placeholder: tk(t, 'sceneCostPlaceholder'), onChange: (e) => setCostMs(e.target.value),
+              'data-media-scene-cost': true,
+            }),
+            h('button', {
+              type: 'button', style: PS.btn, disabled: busy, onClick: doCharge, 'data-media-scene-charge': true,
+            }, tk(t, 'sceneChargeBtn'))) : null);
+      };
+      const wizardBody = () => {
+        if (!current) return null;
+        // steps 空的注册项 ⇒ 整块 P2 note，不渲染假步骤（spec §3.4）。
+        // theater 已于 2026-12-09 Q7 拍板转 live 五步链，不再命中此分支；分支保留给未来 planned 类型。
+        if (!curReg || curSteps.length === 0) {
+          return h('div', { style: PS.section, 'data-media-scene-wizard': true },
+            h('div', { style: PS.empty, 'data-media-scene-p2-wizard': current.type }, tk(t, 'scenePlannedNote')));
+        }
+        const stepId = curStep ? curStep.id : null;
+        let body = null;
+        if (current.type === 'video-free') {
+          if (stepId === 'board') body = boardBody();
+          else if (stepId === 'shoot') body = shootBody();
+          else body = reviewBody();
+        } else if (current.type === 'mv') {
+          body = mvStepBody(stepId);
+        } else if (current.type === 'music') {
+          body = musicStepBody(stepId);
+        } else if (current.type === 'theater') {
+          // w17-theater（2026-12-09 Q7 拍板 ⇒ live）：五步链体路由（集迭代在体内外层）。
+          body = theaterStepBody(stepId);
+        } else {
+          body = h('div', { style: PS.empty }, tk(t, 'scenePlannedNote'));
+        }
+        return h('div', { style: PS.section, 'data-media-scene-wizard': true },
+          h('div', { style: PS.head },
+            h('span', { style: PS.title }, `${curReg.title} · ${String(current.title || '')}`)),
+          stepBar(),
+          body,
+          note ? h('div', {
+            style: { fontSize: 11, color: note.ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)' },
+            'data-media-scene-note': note.ok ? 'ok' : 'err',
+          }, note.text) : null,
+          wizardFoot());
+      };
+
+      // 返回标准创作按钮（back 由 CreatePanel 注入；任何视图都在场——不留死路）。
+      const backBtn = () => (back ? h('button', {
+        type: 'button', style: PS.btn, onClick: back, 'data-media-scene-back-std': true,
+      }, tk(t, 'createModeStd')) : null);
+
+      // 缝缺席（prop 缺席或 registry+list 双败）⇒ 空态明说原因，不编数据不白屏。
+      if (!loadRemote || seamAbsent) {
+        return h('div', { style: PS.root, ref: rootRef, 'data-media-scene-studio': true, 'data-media-form-factor': ff },
+          h('div', { style: PS.head }, h('span', { style: PS.title }, tk(t, 'sceneStudioTitle')), backBtn()),
+          h('div', { style: PS.empty, 'data-media-scene-seam-absent': true },
+            tk(t, 'sceneSeamAbsent'),
+            error ? `——${error}` : (loadRemote ? '' : `——${tk(t, 'noData')}`)));
+      }
+      let viewBody = null;
+      if (view === 'list') viewBody = listBody();
+      else if (view === 'wizard' && current) viewBody = wizardBody();
+      else viewBody = homeBody();
+      return h('div', { style: PS.root, ref: rootRef, 'data-media-scene-studio': true, 'data-media-form-factor': ff },
+        h('div', { style: PS.head }, h('span', { style: PS.title }, tk(t, 'sceneStudioTitle')), backBtn()),
+        error ? h('div', {
+          style: { fontSize: 11, color: 'var(--dsw-alias-state-error-primary)' }, 'data-media-scene-error': true,
+        }, `${tk(t, 'loadFailedLabel')}: ${error}`) : null,
+        viewBody);
+    }
+
     function CreatePanel(props) {
       const t = props && props.t;
       const send = props && typeof props.send === 'function' ? props.send : null;
@@ -1658,6 +3239,12 @@ function assetPreview(item, t, onImageClick, altText) {
       const [status, setStatus] = useState(null); // null | 'sending' | 'sent' | 'error'
       const [sentCreated, setSentCreated] = useState(false); // sent 是否落入新建的创作会话
       const [error, setError] = useState(null);
+      // W5（2026-12-09）：创作 TAB 内子页签——标准创作 | 场景创作（Q3 默认 A：
+      // 不加第六页签，五页签回归锚点不动）。scene ⇒ 整块让位给 SceneStudio。
+      const [mode, setMode] = useState('std');
+      // 测试缝：Node 判据环境 useState 降级为常量（本文件头部 hooks 回退），
+      // props.modeOverride 直接指定形态 ⇒ 判据可达 SceneStudio 分支。
+      const effMode = (props && (props.modeOverride === 'std' || props.modeOverride === 'scene')) ? props.modeOverride : mode;
 
       // 挂载即拉能力清单；kind 若不在实况清单里 ⇒ 归到首个可用 kind（不猜、不编）。
       useEffect(() => {
@@ -2102,8 +3689,27 @@ function assetPreview(item, t, onImageClick, altText) {
           });
       };
 
+      // 场景创作形态：标准表单整块让位（spec §2/§3.2）。back ⇒ 切回标准创作。
+      if (effMode === 'scene') return h(SceneStudio, { ...props, back: () => setMode('std') });
+      // 分段控件（锚点 data-media-create-mode="std|scene"；表单内既有
+      // data-media-create-mode=m 是模式段控件，值域不冲突、共存不撞锚）。
+      const segBtn = (m, labelKey) => h('button', {
+        type: 'button',
+        style: {
+          ...PS.btn, borderRadius: 0, border: 'none', padding: '6px 14px',
+          background: effMode === m ? 'var(--dsw-alias-state-business-primary)' : 'var(--dsw-alias-bg-layer-1)',
+          color: effMode === m ? 'var(--dsw-alias-bg-layer-0)' : 'var(--dsw-alias-label-secondary)',
+          fontWeight: effMode === m ? 600 : 400,
+        },
+        onClick: () => setMode(m), 'data-media-create-mode': m,
+      }, tk(t, labelKey));
       return h('div', { style: PS.root, 'data-media-panel': 'create' },
         h('div', { style: PS.head }, h('span', { style: PS.title }, tk(t, 'createTitle'))),
+        h('div', { style: { display: 'inline-flex', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, overflow: 'hidden', width: 'fit-content' }, 'data-media-create-submode': true },
+          segBtn('std', 'createModeStd'), segBtn('scene', 'createModeScene')),
+        // G-3（2026-12-09 lead 差距清单）：表单顶部示例提示一行（提交/确认卡/队列跟踪
+        // 语义已有下方 createHint 说明行——不重复，只补"怎么填"的示例）。
+        h('div', { style: PS.meta, 'data-media-create-example-hint': true }, tk(t, 'createExampleHint')),
         h('div', { style: PS.meta }, tk(t, 'createHint')),
         // 类型（注册表驱动：kinds 来自已注册 provider 的能力实况）
         h('div', { style: fieldStyle },
@@ -2124,14 +3730,14 @@ function assetPreview(item, t, onImageClick, altText) {
             onChange: (e) => { setProvider(e.target.value); setModel(''); setPparams({}); setResQuality('sd'); },
           },
             h('option', { value: '' }, tk(t, 'createAuto')),
-            providerOptions.map((p) => h('option', { key: p, value: p }, p)))),
+            providerOptions.map((p) => h('option', { key: p, value: p, ...labelAttrs(PROVIDER_LABEL, p) }, PROVIDER_LABEL[p] || p)))),
         // 模型（仅 provider 声明 'model' 参数时出现；选项＝media_models 登记实况）
         modelSupported
           ? h('div', { style: fieldStyle },
             h('label', { style: labelStyle }, tk(t, 'createModel')),
             h('select', { style: selectStyle, value: model, onChange: (e) => setModel(e.target.value), 'data-media-create-model': true },
               h('option', { value: '' }, tk(t, 'createModelAuto')),
-              modelOptions.map((m) => h('option', { key: m, value: m }, m))))
+              modelOptions.map((m) => h('option', { key: m, value: m, ...labelAttrs(MODEL_LABEL, m) }, MODEL_LABEL[m] || m))))
           : null,
         // P1-1：providerParams 动态参数（按生效 provider 的 declaredParams 渲染；数值白名单
         // → number 输入并转 int，其余按字符串。空值不下发；未声明键到不了这里）。
@@ -2148,7 +3754,9 @@ function assetPreview(item, t, onImageClick, altText) {
                   style: { ...CHIP_STYLE, background: 'transparent' },
                   onClick: () => setShowMorePp((v) => !v),
                   'data-media-create-pparam-more': true,
-                }, (showMorePp ? '▾ 收起' : `▸ ${tk(t, 'ppMoreToggle')}（${ppMoreKeys.length}）`)))
+                  // G-2（2026-12-09）：计数并入 DICT 文案（{n} 占位）；收起态走词表
+                  // （旧版硬编码中文"收起"＝批次 E i18n 泄漏同款，一并收编）。
+                }, (showMorePp ? `▾ ${tk(t, 'ppLessToggle')}` : `▸ ${tk(t, 'ppMoreToggle').replace('{n}', String(ppMoreKeys.length))}`)))
               : null)
           : null,
         // 批次 B（2026-12-08）：分辨率专用区块（用户点名的"最基础选择"）。
@@ -3072,7 +4680,10 @@ function assetPreview(item, t, onImageClick, altText) {
               // 漏了 loadRefs/ingestRef ⇒ 主区域创作页签 ingestFile 必走"无接缝"错误分支
               // （用户实证反复报"入库缝缺席——remote media 不可用"）。句柄原样透传，
               // 缺席由组件如实降级（与 cancelJob/deleteAsset 同款纪律）。
-              collapsed[s.panel] ? null : h(MediaTabBody, { panel: s.panel, data: s.data, load: s.load, loadCaps: s.loadCaps, send: s.send, refresh: s.refresh, svcAction: s.svcAction, cancelJob: s.cancelJob, deleteAsset: s.deleteAsset, loadRefs: s.loadRefs, ingestRef: s.ingestRef, t })))));
+              // W1⑦（2026-12-09）：loadRemote 同批补透传——主区域资产页签的 role 过滤
+              // 芯片走 loadRemote('asset',{action:'list',role})，漏传 ⇒ 主区域只能走
+              // 客户端过滤兜底（右栏页签路径走全量 props 不受扰）。
+              collapsed[s.panel] ? null : h(MediaTabBody, { panel: s.panel, data: s.data, load: s.load, loadCaps: s.loadCaps, send: s.send, refresh: s.refresh, svcAction: s.svcAction, cancelJob: s.cancelJob, deleteAsset: s.deleteAsset, loadRefs: s.loadRefs, ingestRef: s.ingestRef, loadRemote: s.loadRemote, t })))));
     }
 
     // ── 注册面 ────────────────────────────────────────────────────────────
@@ -3087,7 +4698,7 @@ function assetPreview(item, t, onImageClick, altText) {
         //    页签/Settings/dock 共用）。注册挂 ctx.effect：卸载即撤销。
         ctx.effect(() => ctx.locale.register(LOCALE_NS, { en: DICT.en, zh: DICT.zh }), 'media-client:locale');
 
-        // ② 工具行内联：四个 media_* 工具各注册一个 keyed toolview（key = wire name）。
+        // ② 工具行内联：五个 media_* 工具各注册一个 keyed toolview（key = wire name；2026-12-09 W4）。
         //    注册挂在插件 ctx 上：插件卸载即移除（判据"卸载后槽位无占用"）。
         for (const name of TOOL_NAMES) {
           ctx.effect(() => ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
@@ -3109,11 +4720,29 @@ function assetPreview(item, t, onImageClick, altText) {
           Body: (props) => h(ReviewCardBody, { ...props, loadCaps: () => fetchList('config', { action: 'capabilities' }) }),
         }), 'media-client:review-card');
 
+        // W4③（2026-12-09）：场景拍板卡 verb 扩展——三 verb 各注册卡体（与
+        // ReviewCardBody 同构、轻复用；SceneGateCardBody 只展示场景/资产摘要＋拍板按钮）。
+        // 拍板＝loadRemote('scene',{action:'advance',decision:'approved'})——user gate
+        // 推进唯一入口，拍板权在人。action key 契约＝media.review.<verb>（Host 侧发卡
+        // 对齐此键；Host 发卡接线在途，客户端先注册契约面，缺席 verb 不假渲染）。
+        // 迭代 REVIEW_VERBS 总表取扩展段（词表单一真相源，防两表漂移）。
+        for (const verb of REVIEW_VERBS.filter((v) => SCENE_GATE_VERBS.includes(v))) {
+          ctx.effect(() => ctx.actionCards.register({
+            action: `media.review.${verb}`, locale: LOCALE_NS,
+            // loadRemote 注入缝：判据/测试环境显式传句柄即覆盖（mock 拍板往返）；
+            // 生产走 fetchList 闭包（与 SceneStudio 同一数据缝）。
+            Body: (props) => h(SceneGateCardBody, {
+              ...props, verb,
+              loadRemote: (props && typeof props.loadRemote === 'function') ? props.loadRemote : (m, a) => fetchList(m, a),
+            }),
+          }), `media-client:scene-gate-card(${verb})`);
+        }
+
         // ══ M1-11 注册面 ══════════════════════════════════════════════════
         // 整块以右栏服务在场为前提（ctx.sidebarRightTabs，Web shell 必带；
         // cordis_inspect 2026-12-05 现取 rightbar.session → sidebar.right.pane.tab
         // 在册）。Node 验收环境（tools/accept 的模拟槽位）没有该服务 ⇒ 整块跳过：
-        // M0-19 ui-slots 的占用形状断言（reg.toolviews 恰为四个 media_* key）
+        // M0-19 ui-slots 的占用形状断言（reg.toolviews 恰为五个 media_* key；2026-12-09 W4）
         // 保持纯净 —— 模拟槽位把所有 slots.register 全局记账，不隔离就会污染
         // 占用①/占用②/卸载计数。真实浏览器里该服务在场，整块注册。
         // 数据面：ctx.remote 的 `media` 命名空间（Host 侧未落地时取数一律失败 →
@@ -3290,7 +4919,10 @@ function assetPreview(item, t, onImageClick, altText) {
           const base = { panel, load: makeLoader(panel), loadCaps: () => fetchList('config', { action: 'capabilities' }), loadRefs: () => fetchList('asset', { action: 'list', kind: 'image' }), ingestRef: (args) => fetchList('asset', args),
             // 2026-12-09 用户要求：资产删除句柄——与列表同一条 fetchList 通道（remote 主、fetch 备）；
             // host 侧 gc 只认 approve:true（UI 二次确认后带位），缺席 ⇒ 删除按钮不渲染、不抛错。
-            deleteAsset: (args) => fetchList('asset', args) };
+            deleteAsset: (args) => fetchList('asset', args),
+            // W5（2026-12-09）：场景数据缝句柄（spec-scene-ui §1/§3.1）——remote.media.scene
+            // 与其余页签同一条 fetchList 通道（remote 主、fetch 备）；SceneStudio 消费。
+            loadRemote: (m, a) => fetchList(m, a) };
           // 服务页签：probe/status 动作句柄（2026-12-07）——面板行内按钮走与
           // 列表同一条 remote 通道；结果如实呈现（fleet 缺席/未登记都上屏，不装）。
           if (panel === TAB_SERVICES) return { ...base, svcAction: (args) => fetchList('service', args) };
@@ -3332,6 +4964,9 @@ function assetPreview(item, t, onImageClick, altText) {
             loadCaps: () => fetchList('config', { action: 'capabilities' }),
             loadRefs: () => fetchList('asset', { action: 'list', kind: 'image' }),
             ingestRef: (args) => fetchList('asset', args),
+            // W5（2026-12-09）：主区域创作页签同样给场景数据缝句柄（与右栏 panelInject
+            // 同源补齐——主区域是移动端主使用面，SceneStudio 缺它会整块"缝未接通"）。
+            loadRemote: (m, a) => fetchList(m, a),
           };
           const sessions = safeGet(ctx, 'sessions');
           if (!sessions || typeof sessions.scope !== 'function' || !sessions.list) {

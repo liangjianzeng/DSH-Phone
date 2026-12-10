@@ -27,9 +27,14 @@ import { createStore, recomputeAgg } from './store.mjs';
 import { createCompute, classifyAttribution } from './admission.mjs';
 import { QuotaGuard } from './quota.mjs';
 import { createQueue, createJobHost } from './queue.mjs';
-import { createPersistGate } from './persist.mjs';
+import { createPersistGate, inheritConsentFrom } from './persist.mjs';
 import { createPublishGate } from './publish.mjs';
 import { createGcGate } from './gc.mjs';
+// 2026-12-09 W1/W4：资产双索引＋场景状态机（core 侧；工具面在 tools/scene-surface.mjs，
+// 装配在 index.mjs——kernel 不 import tools，单向依赖纪律不破）。
+import { createAssetIndex, backfillStandardRole, ROLE_VALUES } from './asset-index.mjs';
+import { createSceneEngine, DEFAULT_MAX_RESHOOTS } from './scene-engine.mjs';
+import { createSceneSurface } from '../tools/scene-surface.mjs';
 // refPaths TTL 清扫器（M2-02 / §2.6a）：只按 refPaths 删、白名单外拒、真删除四步。
 import { createRefTtlSweeper, VOICEPRINT_REF_TTL_MS, PURGE_RULES } from './ref_ttl.mjs';
 import { createMetrics } from './metrics.mjs';
@@ -53,6 +58,18 @@ import { createPrefsStore } from './prefs.mjs';
 // 2026-12-09：提示词理解档案（首次提示词按目标模型的理解方式扩写的单一事实源）。
 // 纯数据＋解析（prompt-guides.mjs）；扩写者＝会话 agent，本模块只供档案与 token。
 import { guideFor, listGuides, promptStyleToken } from './prompt-guides.mjs';
+// 2026-12-09 W6：W2 底座三模块的接线位（抽帧派生 / L2 身份校验 / 漂移告警）。
+// 底座自身是纯函数＋注入缝（derive/identity-gate/thresholds 零依赖不回头指 kernel）；
+// 接线缝清单见 w2-derive 完工报——本文件（组合根）是唯一接线位，kernel→core 单向依赖不破。
+import { extractFrames, probeFfmpeg, DEFAULT_FPS, DEFAULT_MAX_FRAMES } from './derive.mjs';
+import { buildIdentityEvalRequest, recordIdentityScore, gateVerdict, L2_REQUEST_VERSION } from './identity-gate.mjs';
+import { driftAlertEvent } from './thresholds.mjs';
+// 2026-12-09 W6 挂点④：L3 降级链（Q6 默认：补拍→B-roll＋字幕→swap；**默认关**，开关在 media_config）。
+// 底座自身纯函数＋注入缝（l3-degradation 零依赖不回头指 kernel）；开关读取缝与挂点②阈值缝同手法。
+import {
+  createL3Degradation, planDegradation, buildDegradationEvent, swapManifestPatch,
+  L3_CHAIN, L3_RULE, L3_SWAP_METHOD, L3_CONFIG_KEY, L3_OFF_NOTE,
+} from './l3-degradation.mjs';
 
 // 注入壳的成员检查在 `store.mjs:createStore()` 里做（那里同时补 core 自己的四张辅助域表）。
 
@@ -122,9 +139,169 @@ export function createMediaKernel(opts = {}) {
     clock, appendStat, config: cfg.quota, log: logLine,
   });
   const queue = createQueue({ store, clock, log: logLine, appendStat, compute, quotaGuard: quota, config: cfg.queue });
-  const persist = createPersistGate({ store, home, clock, log: logLine, appendStat, probeMedia, faults });
+  // ── 2026-12-09 W1：资产双索引＋存量回填（幂等；索引表缺席也能跑，回计数入 evidence）──
+  const assetIndex = createAssetIndex({ store, clock, log: logLine });
+  const persist = createPersistGate({ store, home, clock, log: logLine, appendStat, probeMedia, faults, assetIndex });
   const publishGate = createPublishGate({ store, home, clock, log: logLine, appendStat });
-  const gcGate = createGcGate({ store, home, clock, log: logLine, appendStat, approval, faults });
+  const gcGate = createGcGate({ store, home, clock, log: logLine, appendStat, approval, faults, assetIndex });
+  backfillStandardRole(store, { log: logLine })
+    .then((r) => logLine('info', `asset backfill: scanned=${r.scanned} backfilled=${r.backfilled} indexUpdated=${r.indexUpdated} indexSkipped=${r.indexSkipped}`))
+    .catch((e) => logLine('warn', `asset backfill 失败（不挡 boot，红登记册记）：${e?.message || e}`));
+  // ── 2026-12-09 W6 挂点①：抽帧派生（derive.mjs 接线；缝清单见 w2-derive 完工报，逐条对缝）──
+  // 触发点：视频资产 persist 成功（assetId 非空且非缓存重放）⇒ extractFrames 每秒 1 帧派生资产。
+  // 挂点在 kernel 的 persistArtifact 两个暴露面（公共面＋toolSurface deps）：persist.mjs 是 W1 领地
+  // （本任务不动它），kernel 在自己的消费面套一层包装——generate 工具线的落库路径与判据直调路径同享。
+  // deps 接线（与 w2-derive 完工报的缝一一对应）：
+  //   writer        = putAsset 风格写手 → persist.persistArtifact（落库＋w1 by_scene/by_role 索引维护全在 persist，不重复做）；
+  //   objectsDir    = home.objects；tmpDir = home.temp；
+  //   hasDerivative = (videoId, sec)=>boolean 幂等读面——幂等键＝videoId＋秒位：
+  //                  by_role='frame' 索引缩候选＋manifests lineage 复核（parentAssets ∋ videoId ∧ frameTsSec===sec）；
+  //   probe         = probeFfmpeg 缺省（判据经 opts.derive.probe 注入替身，不起真 ffmpeg）；
+  //   inheritConsent= persist.inheritConsentFrom 缺省（consent/TTL 原样继承源，不许独立续命）；
+  //   opts          = {fps: DEFAULT_FPS(1), maxFrames: DEFAULT_MAX_FRAMES(512)}（与 derive 常量同源，不手抄数）。
+  // 失败纪律：不挡 persist 主流程，但必须看得见——log warn＋内核红登记册 deriveFailures[]；
+  //   不许静默 catch(e){}（MusicBox 病）。durationS 未实测 ⇒ extractFrames 自己响亮拒（DEPENDENCY_MISSING），
+  //   kernel 不拿公式兜底猜帧数（未知≠0）。
+  const deriveInj = opts.derive || {};   // 判据/测试注入缝（fake probe/extract/writer/inheritConsent）；产品路径全缺省
+  const deriveCounters = { triggered: 0, ok: 0, failed: 0 };
+  const deriveFailures = [];             // 内核红登记册（可见面；文件册 docs/regression-anchors/** 归 w7-suite，不跨界写）
+
+  /** assetId 归一：manifests 表键有横杠形（sanitizeKey）、磁盘对象文件名是冒号形（与 derive.mjs 同式）。 */
+  const normAssetId = (x) => { const s = String(x ?? ''); return s.startsWith('sha256-') ? `sha256:${s.slice(7)}` : s; };
+
+  /** 幂等读面：某视频已派生过哪些秒位（Set<sec>）。by_role='frame' 索引缩候选；
+   *  索引表缺席 ⇒ 全量 manifests 扫描兜底（诚实兜底，不假装索引存在）。 */
+  async function derivedFrameSeconds(videoId) {
+    const secs = new Set();
+    const manifestsT = store.manifestsTable();
+    let candidates = [];
+    const byRoleT = typeof store.byRoleTable === 'function' ? store.byRoleTable() : null;
+    if (byRoleT && typeof byRoleT.get === 'function') {
+      const row = await byRoleT.get('frame');
+      if (row && Array.isArray(row.assetIds)) candidates = row.assetIds.map(normAssetId);
+    }
+    if (!candidates.length) {
+      for (const [, m] of await manifestsT.entries()) if (m && m.role === 'frame') candidates.push(normAssetId(m.id));
+    }
+    for (const id of candidates) {
+      const m = await manifestsT.get(id);
+      if (!m) continue;
+      const pa = m.lineage?.parentAssets;
+      if (Array.isArray(pa) && pa.map(normAssetId).includes(videoId) && Number.isFinite(m.lineage?.frameTsSec)) secs.add(m.lineage.frameTsSec);
+    }
+    return secs;
+  }
+
+  /** 挂点①本体：persist 成功后 kind='video' ⇒ extractFrames。失败不挡主流程但必须可见（warn＋红登记册）。 */
+  async function maybeDeriveVideoFrames(result) {
+    if (!result || !result.assetId || result.cacheReplay) return null;   // 无产物/缓存重放 ⇒ 没有可派生的东西
+    const m = result.manifest;
+    if (!m || m.kind !== 'video') return null;                            // 挂点纪律：只 kind='video' 触发
+    const videoId = normAssetId(m.id ?? result.assetId);
+    deriveCounters.triggered += 1;
+    try {
+      const secs = await derivedFrameSeconds(videoId);
+      const deps = {
+        writer: typeof deriveInj.writer === 'function' ? deriveInj.writer : async ({ bytes, manifest }) => {
+          const wr = await persist.persistArtifact({ bytes, manifest });
+          return { assetId: wr.assetId, deduped: wr.deduped };
+        },
+        objectsDir: home.objects,
+        tmpDir: home.temp,
+        hasDerivative: (vid, sec) => normAssetId(vid) === videoId && secs.has(sec),
+        inheritConsent: typeof deriveInj.inheritConsent === 'function' ? deriveInj.inheritConsent : inheritConsentFrom,
+        probe: typeof deriveInj.probe === 'function' ? deriveInj.probe : probeFfmpeg,
+        clock,
+      };
+      if (typeof deriveInj.extract === 'function') deps.extract = deriveInj.extract;
+      if (typeof deriveInj.ffmpegBin === 'string') deps.ffmpegBin = deriveInj.ffmpegBin;
+      const out = await extractFrames(deps, m, {
+        fps: Number.isFinite(deriveInj.fps) ? deriveInj.fps : DEFAULT_FPS,
+        maxFrames: Number.isInteger(deriveInj.maxFrames) && deriveInj.maxFrames > 0 ? deriveInj.maxFrames : DEFAULT_MAX_FRAMES,
+        log: logLine,
+      });
+      deriveCounters.ok += 1;
+      logLine('info', `[derive] 挂点① ${videoId}：${out.note}`);
+      return out;
+    } catch (e) {
+      // 失败不挡 persist 主流程，但必须看得见：warn＋内核红登记册（不许静默 catch(e){}——MusicBox 病）。
+      deriveCounters.failed += 1;
+      const note = { at: clock(), videoAssetId: videoId, code: e?.code ?? null, message: String(e?.message ?? e), reasons: e?.reasons ?? null };
+      deriveFailures.push(note);
+      logLine('warn', `[derive] 挂点① 抽帧派生失败（不挡 persist 主流程，内核红登记册已记）：${videoId} ${note.code ?? ''} ${note.message}`);
+      return null;
+    }
+  }
+
+  // 两个 persistArtifact 暴露面共用同一包装——generate 工具线的落库路径也要触发抽帧，不是只有判据直调路径。
+  const persistWithVideoDerive = async (p) => {
+    const r = await persist.persistArtifact(p);
+    await maybeDeriveVideoFrames(r);
+    return r;
+  };
+  // ── 2026-12-09 W6 挂点②：L2 保脸校验（identity-gate.mjs 接线）──
+  // 唯一通道纪律（§3.6）：core 只产载荷＋收分，**不自己调 VLM**——buildIdentityEvalRequest 的载荷
+  // 由面板/agent 自行经图像 attachment 回灌 VLM（VLM 调用消耗会话配额，costNote 随载荷走）；
+  // recordIdentityScore 收分（additive：同资产可多次评，方差靠追加序列算）；gateVerdict 门禁判读。
+  // 阈值注册缝：gateVerdict 不读 config（零依赖），本 kernel 加 config 读取缝——media_config 域在册
+  // 读 'identity-gate:threshold' 行；缺席 ⇒ null（不拿没阈值的判过冒充判过）。
+  const identityGateDeps = { store, appendStat, clock, log: logLine };
+
+  /** media_config 注册缝：读 'identity-gate:threshold' 行（key 约定＝`${kind}:${name}`，与 gen-prefs 行同形）。
+   *  域/表/行缺席或 threshold 非有限数 ⇒ null——gateVerdict 如实报"阈值未注入"，passed:null。 */
+  async function readIdentityThreshold() {
+    try {
+      const t = domains?.config?.table?.('entries');
+      if (!t || typeof t.get !== 'function') return null;
+      const rec = await t.get('identity-gate:threshold');
+      const v = rec?.threshold;
+      return Number.isFinite(v) ? v : null;
+    } catch (e) {
+      logLine('warn', `identity 阈值注册读取失败（按缺席处理 ⇒ 不冒充判过）：${e?.message || e}`);
+      return null;
+    }
+  }
+  // ── 2026-12-09 W6 挂点③：漂移上屏（thresholds.mjs driftAlertEvent 接线）──
+  // driftAlertEvent 只产载荷（kind='settle'、rule='scene_drift'、载荷带 sceneId）；本缝负责落它：
+  //   ① appendStat 落账（事件纪律：kind ∈ STAT_KINDS 16 项闭集、rule 承载区分 l2_eval/scene_drift、不造词）；
+  //   ② log warn 上屏。场景状态机响应：**不碰 scene-engine 的 stalled→active 恢复判据**——
+  //   只发事件＋log warn（G1：停摆要上屏，不许无声）。不漂移 ⇒ driftAlertEvent 回 null——如实"无告警"，不伪造。
+  async function reportSceneDrift({ sceneId, rounds, sessionId = null, meta = null } = {}) {
+    const payload = driftAlertEvent({ sceneId, rounds, sessionId, actor: 'core', meta });
+    if (!payload) return { drifted: false, event: null, note: '无漂移或数据不足（driftAlertEvent 回 null：不伪造告警）' };
+    await appendStat(payload);
+    logLine('warn', `[drift] scene ${sceneId} 身份漂移告警上屏：${payload.note}`);
+    return { drifted: true, event: payload };
+  }
+  // ── 2026-12-09 W4：场景状态机（scenes 域缺席 ⇒ null，场景面整块不注册——不假装）──
+  const scenesTable = domains?.scenes?.table ? domains.scenes.table('scenes') : null;
+  const sceneEngine = scenesTable
+    ? createSceneEngine({ scenesTable, clock, emit: (rule, p) => appendStat({ kind: 'scene', rule, ...p }) })
+    : null;
+  const sceneSurface = sceneEngine ? createSceneSurface({ engine: sceneEngine }) : null;
+  if (!sceneEngine) logLine('warn', 'scenes 域缺席 ⇒ media_scene 工具面不注册（不假注册）');
+  // ── 2026-12-09 W6 挂点④：L3 降级链（l3-degradation.mjs 接线；Q6 默认，**默认关**）──
+  // 开关读取缝（与挂点②阈值缝同手法）：media_config 域行键 `l3-degradation:enabled`、字段 `enabled`；
+  // 缺席/非 true ⇒ false（默认关——开⇒链生效；关⇒降级止于「无评分评审卡」降级＝现行为，不回归）。
+  // data.degradation 落点（建模选择，披露）：scene 记录 data 顶层键（additive history），不新增引擎
+  // 原语、不碰 scene-engine 判据（stalled/reshoots 归 scene-engine）；读写缝直连 scenesTable。
+  async function readL3Enabled() {
+    try {
+      const t = domains?.config?.table?.('entries');
+      if (!t || typeof t.get !== 'function') return false;
+      const rec = await t.get(L3_CONFIG_KEY);
+      return rec?.enabled === true;   // 只有显式 true 才开；缺席/非布尔 ⇒ false（默认关，不猜）
+    } catch (e) {
+      logLine('warn', `L3 开关读取失败（按默认关处理 ⇒ 不冒充链生效）：${e?.message || e}`);
+      return false;
+    }
+  }
+  const l3 = createL3Degradation({
+    clock, log: logLine, appendStat,
+    readScene: scenesTable ? (id) => scenesTable.get(id) : null,
+    writeScene: scenesTable ? (id, rec) => scenesTable.put(id, rec) : null,
+    maxReshoots: DEFAULT_MAX_RESHOOTS,   // 与 scene-engine 补拍上限同源（单一事实源，不手抄数）
+  });
   // M2-02 / §2.6a：refPaths TTL 清扫器（只按 refPaths 删、白名单外 EGRESS_DENIED、真删除四步）
   const refTtlSweeper = createRefTtlSweeper({ store, clock, log: logLine, appendStat, deleteFile: refDelete, faults });
   const metricsApi = createMetrics({ store, config: cfg.telemetry });
@@ -318,7 +495,7 @@ export function createMediaKernel(opts = {}) {
     },
     cacheEvidenceFor: ({ a } = {}) => a?.cache ?? null,
 
-    persistArtifact: (p) => persist.persistArtifact(p),
+    persistArtifact: (p) => persistWithVideoDerive(p),   // M0-16 落库闸门＋W6 挂点①（video persist 成功 ⇒ 抽帧派生，见上方接线块）
     publish: (p) => publishGate.publish(p),
     gc: (p) => gcGate.gc(p),
     usedBy: (id) => gcGate.usedBy(id),
@@ -391,7 +568,11 @@ export function createMediaKernel(opts = {}) {
         for (const c of safeCaps(h.provider)) {
           // 2026-12-09：能力行尾挂提示词风格 token（首次提示词扩写按此分流；
           // 完整 guidance 走 config{action:'promptGuides'}，token 纪律：全文不进常驻提示词）。
-          lines.push(`- ${name} · ${c.kind}/${c.model}：modes=${(c.modes || []).join('|') || 'n/a'}，maxRefs=${c.maxRefs ?? 0}，maxVariants=${c.maxVariants ?? 1}，watch=${c.watch || 'none'}，cancel=${(c.cancelModes || []).join('|') || 'hard(默认)'}，vram=${c.vramProfile ? `${c.vramProfile.peakMiB}MiB/${c.vramProfile.wallMs ?? '?'}ms` : '未观测'}，${promptStyleToken({ provider: name, model: c.model ?? null, kind: c.kind ?? null })}`);
+          // 2026-12-09 r2v：按模式参考图上限随行如实带（h3 i2v:1,r2v:9）——标量 maxRefs
+          // 是单图基线口径，agent 不该拿它猜 r2v 上限；与客户端多选上限同源。
+          const mrm = c.maxRefsByMode && typeof c.maxRefsByMode === 'object'
+            ? Object.entries(c.maxRefsByMode).map(([m, n]) => `${m}:${n}`).join(',') : '';
+          lines.push(`- ${name} · ${c.kind}/${c.model}：modes=${(c.modes || []).join('|') || 'n/a'}，maxRefs=${c.maxRefs ?? 0}${mrm ? `，maxRefsByMode=${mrm}` : ''}，maxVariants=${c.maxVariants ?? 1}，watch=${c.watch || 'none'}，cancel=${(c.cancelModes || []).join('|') || 'hard(默认)'}，vram=${c.vramProfile ? `${c.vramProfile.peakMiB}MiB/${c.vramProfile.wallMs ?? '?'}ms` : '未观测'}，${promptStyleToken({ provider: name, model: c.model ?? null, kind: c.kind ?? null })}`);
         }
       }
       const [dev] = compute.snapshot();
@@ -418,6 +599,10 @@ export function createMediaKernel(opts = {}) {
             // 创作面板的配方下拉与参考图配方自动切换读同源数据，不再空转。
             recipes: Array.isArray(c.recipes) ? [...c.recipes] : [],
             maxRefs: c.maxRefs ?? 0,
+            // 2026-12-09 r2v 教训：按模式参考图上限必须随能力下发——客户端读
+            // curCap.maxRefsByMode.r2v 当 r2v 多选上限，投影漏发 ⇒ 客户端兜底 1 ⇒
+            // 九张多选退化成单选（provider 声明了、客户端读不到＝另一种静默丢）。
+            maxRefsByMode: c.maxRefsByMode && typeof c.maxRefsByMode === 'object' ? { ...c.maxRefsByMode } : {},
             recipeModes: c.recipeModes && typeof c.recipeModes === 'object' ? { ...c.recipeModes } : {},
             // 批次 D（2026-12-08 UX）：显存档案随能力下发——创作页的提交前预估
             // （耗时/显存峰值）读它；provider 没报 ⇒ null（面板显"未观测"，不猜数）。
@@ -511,7 +696,7 @@ export function createMediaKernel(opts = {}) {
   const toolSurface = TOOL_SURFACE.createToolSurface({
     providers: providerMap,
     approval,                                                  // {request|decide}：确认票的人工通道（真宿主＝ctx.approval）
-    persistArtifact: (o) => persist.persistArtifact(o),        // M0-16 落库闸门
+    persistArtifact: (o) => persistWithVideoDerive(o),   // M0-16 落库闸门＋W6 挂点①（generate 工具线的视频落库同享抽帧派生包装）
     publish: (o) => publishGate.publish(o),                    // M0-17 发布闸门
     gc: (o) => gcGate.gc(o),                                   // M0-18 四步回收
     // 批次 G 修订（2026-12-08，并行会话文件最小改动+披露）：objectsDir 注入——
@@ -520,6 +705,8 @@ export function createMediaKernel(opts = {}) {
     tables: {
       manifests: store.manifestsTable(), bySession: store.bySessionTable(), deleted: store.deletedTable(),
       runs: store.runsTable(), services: store.servicesTable(), models: store.modelsTable(), events: store.eventsTable(),
+      // 2026-12-09 W1：双索引表＋role 词表（asset{list} 索引路径；缺席⇒工具层不校验词表，manifests 真相兜底）。
+      byRole: store.byRoleTable(), byScene: store.bySceneTable(), assetRoleValues: ROLE_VALUES,
     },
     appendStat,
     assembleManifest: (o) => kernel.assembleManifest(o),
@@ -555,11 +742,62 @@ export function createMediaKernel(opts = {}) {
     voiceprintRefTtlMs: VOICEPRINT_REF_TTL_MS,
   });
   kernel.toolSurface = toolSurface;
+  kernel.sceneEngine = sceneEngine;   // 装配层（index.mjs）据此挂 remote.scene 缝
+  kernel.sceneSurface = sceneSurface;
+  kernel.assetIndex = assetIndex;
+  // ── 2026-12-09 W6：三挂点的消费/可见面（实现都在上方接线块；这里只暴露）──
+  // 挂点①可见面：计数＋内核红登记册（判据/自检/面板读取面；文件册归 w7-suite 不跨界写）。
+  kernel.videoDerive = {
+    counters: () => ({ ...deriveCounters }),
+    failures: () => deriveFailures.map((f) => ({ ...f })),
+  };
+  // 挂点②消费面（锚点固化/评审卡后由面板/agent 取用）：buildRequest 产载荷（经图像 attachment
+  // 自行回灌 VLM，§3.6 唯一通道——core 不出网）；recordScore 收分；verdict 门禁判读
+  // （显式 thresholdOverride 优先，未给读 media_config 注册缝，都缺席 ⇒ null 不冒充判过）。
+  kernel.identityEval = {
+    v: L2_REQUEST_VERSION,
+    buildRequest: (p) => buildIdentityEvalRequest(p),
+    recordScore: (assetId, p) => recordIdentityScore(identityGateDeps, assetId, p),
+    readThreshold: readIdentityThreshold,
+    verdict: async (assetId, thresholdOverride) => {
+      const override = thresholdOverride !== undefined ? thresholdOverride : await readIdentityThreshold();
+      return gateVerdict({ store, clock }, assetId, override ?? null);
+    },
+  };
+  // 挂点③消费面：漂移上报缝（产载荷由 thresholds 管，落账＋上屏由本缝管；不碰 scene-engine 判据）。
+  kernel.reportSceneDrift = reportSceneDrift;
+  // 挂点④消费面：L3 降级链（Q6 默认，默认关）。enabled＝开关读取缝；plan＝链推进纯判读；
+  // swapAnnotation＝swap 血缘补丁（lineage.method='swap'＋truth.degradation＋notice）；
+  // degrade＝记一次降级（关⇒enabled:false 人话回执、零副作用——现行为不回归；开⇒落 stats＋data.degradation）。
+  kernel.l3Degradation = {
+    v: 'l3-v1',
+    chain: L3_CHAIN, rule: L3_RULE, swapMethod: L3_SWAP_METHOD, configKey: L3_CONFIG_KEY,
+    enabled: readL3Enabled,
+    plan: (p) => planDegradation(p),
+    swapAnnotation: (p) => swapManifestPatch(p),
+    degrade: async (p) => {
+      if (!(await readL3Enabled())) {
+        logLine('info', `[l3] ${p?.sceneId ?? '(无 sceneId)'} 降级请求被开关拦下：${L3_OFF_NOTE}`);
+        return { enabled: false, degraded: false, action: 'none', note: L3_OFF_NOTE };
+      }
+      const r = await l3.degrade(p);
+      return { enabled: true, degraded: true, ...r };
+    },
+  };
   // 登记口对外露一份（宿主/自检要用；与工具线吃的是**同一个函数引用**）
   kernel.registerRefPaths = registerRefPaths;
   kernel.HOST = toolSurface.hostMethods();
   kernel.hostMethods = toolSurface.hostMethods;
-  kernel.callHost = (name, args, caller, exec) => toolSurface.callHost(name, args, caller, exec);
+  // 2026-12-09 W4：media_scene 的 Host 方法并入同一暴露面（双射纪律：工具定义
+  // hostMethod 集 == Host 方法集，含 scene）。sceneSurface 由 kernel 创建
+  // （kernel→tools 单向依赖不破；tools 线不 import kernel）。scenes 域缺席 ⇒ 不并（不假注册）。
+  if (sceneSurface) {
+    kernel.HOST = Object.freeze({ ...toolSurface.hostMethods(), scene: sceneSurface.scene });
+    kernel.hostMethods = () => kernel.HOST;
+  }
+  kernel.callHost = (name, args, caller, exec) => (name === 'scene' && sceneSurface
+    ? sceneSurface.scene(args ?? {})
+    : toolSurface.callHost(name, args, caller, exec));
   kernel.tickets = toolSurface.tickets;
   kernel.jobSeed = (id, text) => toolSurface.jobSeed(id, text);
   kernel.jobOutputStats = () => toolSurface.jobOutputStats();

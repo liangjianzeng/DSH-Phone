@@ -133,11 +133,12 @@ async function caseExposure(h, ctx) {
   const { core } = ctx;
 
   // 前置：词表纪律 —— card_shown 必须在唯一词表之家的 STAT_KINDS 里（不造词）。
-  await h.test('词表机检：card_shown 在 STAT_KINDS 15 项枚举里（src/ledgers/vocab.mjs 唯一之家）', async () => {
+  await h.test('词表机检：card_shown 在 STAT_KINDS 16 项枚举里（src/ledgers/vocab.mjs 唯一之家）', async () => {
     const { STAT_KINDS } = await import('../../dsh-media-core/src/ledgers/vocab.mjs');
     ok(STAT_KINDS.includes('card_shown'), `card_shown 不在 STAT_KINDS：${JSON.stringify(STAT_KINDS)}`);
-    eq(STAT_KINDS.length, 15, '§2.6 枚举必须 15 项');
-    return { detail: '15/15，card_shown 在册' };
+    // 2026-12-09 W4：+scene（场景归因维度，方案 §5.8 预留；rule 承载 scene_create/advance/charge/stalled）。
+    eq(STAT_KINDS.length, 16, '§2.6 枚举必须 16 项');
+    return { detail: '16/16，card_shown 在册' };
   });
 
   // ── 正例①：单卡 预取 + 来回滚动 20 次 ⇒ 账本恰好 1 条 ─────────────────────

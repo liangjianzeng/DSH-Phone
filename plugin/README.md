@@ -92,6 +92,12 @@
 | `docs/build-tracking-2026-12-07.md` | 进度台账（**单一事实源**，P0/P1/P2 状态看它） |
 | `docs/design-implementation.md` | 实现级设计与任务拆分。⚠ `tools/accept/m0_schemas.mjs` **运行时读取**它（M0-06 判据行），删了验收门直接红 |
 | `docs/dsh-multimodal-studio-plan.md` | master plan（P2/M4 未开工项的规格源；§22 引 `.research/` 取证件） |
+| `docs/design-scene-creation.md` | 场景创作方案 v0.1（场景创作 TAB：行业调研＋四路评估＋音乐/MV/剧场/视频自由场景设计＋§5.9 双形态适配＋§5.10 资产双模式语义；**待拍板**，开放问题在其 §7）；配套原型 `docs/prototype-scene-creation.html`（PC/手机双形态可点线框） |
+| `docs/plan-scene-construction.md` | 场景创作施工计划 v1.0（W0–W10 工作包＋B1–B4 批次＋关键路径＋决策门 Q1–Q7 默认值与切换成本＋验证/回滚矩阵；主会话顺序施工纪律） |
+| `docs/review-scene-pre-construction.md` | 施工前评审报告 v1.0（14 条承重声明验真表＋F1–F12 发现与处置＋**有条件 GO**：条件＝F11/F12 挂门、W0 基线先入库） |
+| `docs/failure-analysis-avoidance.md` | 失败归因与规避 v1.0（MusicBox/X-Theater 中道难继四层归因；**L2「失去可验证性」为主死因**；覆盖映射＋G1–G8 补丁已落盘计划/方案） |
+| `docs/spec-scene-ui.md` | 场景创作 UI 施工规格 v0.0（W5–W8 客户端部分：宿主缝消费清单＋改动点＋验收；施工代理接手用） |
+| `docs/decisions-scene.md` | 场景创作项目决策记录（Q1–Q7 拍板状态分册：已决/待定/默认生效不装已决＋m8 spike 留空位＋G1–G8/红登记册口径＋机检终态证据链） |
 | `design-media-config/DESIGN.md`（+ `prototype.html` 评审件） | 图形化配置 + 一键创作设计记录 |
 | 各插件 README | 口径细节（主 README 只管部署与横切面） |
 

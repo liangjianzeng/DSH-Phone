@@ -11,6 +11,9 @@ import path from 'node:path';
 import { err } from './errors.mjs';
 import { assetIdOf } from './util.mjs';
 import { validateManifest, consentProblem } from './manifest.mjs';
+// W1（2026-12-09）：场景创作双索引的词表机检（role/origin/status/scene）。单一事实在
+// asset-index.mjs；persist 只消费 reasons[]（词表外 ⇒ BAD_SPEC，设计 §5.10 验收锚点）。
+import { manifestVocabReasons } from './asset-index.mjs';
 
 /**
  * @param {object} deps
@@ -22,13 +25,20 @@ import { validateManifest, consentProblem } from './manifest.mjs';
  * @param {(bytes:Buffer, hint?:object)=>Promise<{width?:number|null,height?:number|null,durationS?:number|null,fps?:number|null,notes?:string[]}>} [deps.probeMedia]
  *        core 自己的探针（node:crypto + 自研/ffprobe）。拿不到就回 null + notes，**不给假数**。
  * @param {{persistSkipStep?:string|null}} [deps.faults] 判据用故障注入（negative control）
+ * @param {{indexPut?:Function}} [deps.assetIndex] W1 缝：createAssetIndex 产物（kernel 线注入）。
+ *        给了 ⇒ 落库后维护 by_role/by_scene 索引（失败不推翻落库——manifests 是真相，索引可
+ *        verify+repair 重建，但响亮 warn）；没给 ⇒ 明说跳过一次（不静默、不假装索引在维护）。
  */
-export function createPersistGate({ store, home, clock, log, appendStat, probeMedia = null, faults = {} }) {
+export function createPersistGate({ store, home, clock, log, appendStat, probeMedia = null, faults = {}, assetIndex = null }) {
   const manifestsT = store.manifestsTable();
   const bySessionT = store.bySessionTable();
   const deletedT = store.deletedTable();
   const modelsT = store.modelsTable();
-  const counters = { persistWrites: 0, placeholderHits: 0 };
+  const counters = { persistWrites: 0, placeholderHits: 0, indexErrors: 0 };
+  if (!assetIndex || typeof assetIndex.indexPut !== 'function') {
+    // 可选件缺席＝明说跳过（与 prefs 同纪律）：索引维护停摆必须可见，不许静默。
+    log('warn', 'persist：assetIndex 未注入 ⇒ by_role/by_scene 索引维护跳过（kernel 线接 createAssetIndex 后生效）');
+  }
 
   /**
    * 落库。**任何**一步不过就抛，且抛之前不落任何字节（"拒落不得留下任何记录"）。
@@ -47,6 +57,13 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
 
     const m = structuredClone(manifest);
     if (!m || typeof m !== 'object') throw err('BAD_SPEC', 'persistArtifact 需要 manifest', { reasons: ['missing:manifest'] });
+
+    // ①a 字段白名单纪律（W1② · 评审 F1，RUN_FIELDS 同构）：未知字段打 warn——**不拒、不丢**
+    //     （additive：宁可 warn 出来对账，也不丢字段制造第二份真相）。白名单汇总见 MANIFEST_FIELDS。
+    const unknownFields = checkManifestFields(m);
+    if (unknownFields.length) {
+      log('warn', `persistArtifact：manifest 含白名单外字段 ${unknownFields.join(',')}（MANIFEST_FIELDS 未在册）——未拒未丢；请对账：该字段该进白名单，还是写点漂移`);
+    }
 
     // ① 身份：id 由 core 用 node:crypto 复算，与申报不符即丢（provider 骗不了闸门）
     const computedId = assetIdOf(bytes);
@@ -77,6 +94,9 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
     const reasons = validateManifest(m);
     const consent = consentProblem(m);
     if (consent) reasons.push(consent);
+    // ③b W1 词表机检（设计 §5.10 验收锚点：枚举外角色→BAD_SPEC）：role/origin/status 词表外、
+    //     scene 形态不合 ⇒ 拒落（additive 字段缺席合法；给了就必须在册）。
+    reasons.push(...manifestVocabReasons(m));
     if (reasons.length) {
       const code = reasons.some((r) => r.startsWith('CONSENT_MISSING')) ? 'CONSENT_MISSING' : 'BAD_SPEC';
       throw err(code, `拒绝落库：${reasons.join(', ')}`, { reasons, assetId: m.id });
@@ -151,6 +171,13 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
       const idx = (await bySessionT.get(sessionId)) || { assetIds: [] };
       if (!idx.assetIds.includes(m.id)) { idx.assetIds = [...idx.assetIds, m.id]; await bySessionT.put(sessionId, idx); }
     }
+    // ⑨b W1 缝：by_role/by_scene 索引维护（assetIndex 由 kernel 线注入才生效）。
+    //     索引失败**不推翻落库**（manifests＋字节已落是事实；索引漂移 verify+repair 可重建），
+    //     但响亮 warn＋计数（不静默——停摆不许无声）。
+    if (assetIndex && typeof assetIndex.indexPut === 'function') {
+      try { await assetIndex.indexPut(m); }
+      catch (e) { counters.indexErrors++; log('warn', `persist：索引维护失败（落库结论不变）：${e?.code || ''} ${e?.message || e}`); }
+    }
     counters.persistWrites++;
     return { assetId: m.id, manifest: m, deduped: false, mismatch, objectPath: objPath };
   }
@@ -174,6 +201,58 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
   // 旧版拿横杠形 id 直拼路径 ⇒ gc 的 bytes 步 rmSync(force) 空转"成功"、对象字节
   // 泄漏成孤儿；route 侧靠调用方先转冒号才没炸。单点归一，两种形态都收。
   return { persistArtifact, measure, counters, objectPath: (assetId) => { const cid = String(assetId).startsWith('sha256-') ? `sha256:${String(assetId).slice(7)}` : String(assetId); return path.join(home.objects, cid.slice(7, 9), cid); } };
+}
+
+/**
+ * W1②（评审 F1）：manifest 字段白名单——RUN_FIELDS 同构纪律（ledgers/vocab.mjs 的 run 侧
+ * 白名单管"漂移字段打 warn"，这里管 manifest 侧）。
+ * ── 汇总口径：grep 全部现有写点所得，不是拍脑袋列的——
+ *   · assembleAssetManifest（§2.7 生产者矩阵）：id/kind/mime/bytes/width/height/durationS/fps/
+ *     reported/preview/lineage/truth/compliance/evidence/usage/delivery/runId/createdAt/updatedAt；
+ *   · favorite（tools/index.mjs）：favoriteAt；gc 断链/publish 盖章/writeDerivatives：只动已在册字段；
+ *   · 验收替身 accept-impl/tools.mjs 与 tools/selfcheck.mjs 的种子写点：objectPath；
+ *   · W1 新增（additive，场景创作双索引）：role/scene/origin/status ＋ ORPHANED 标记三件套
+ *     orphaned/orphanedAt/orphanedBy（gc.mjs sweepOrphans 写）。
+ *   注：任务示例里的 consent/ttlMs 在 compliance 块内（非顶层）；previewPath 不是 manifest 字段；
+ *   exportLinkName 是 tools/index.mjs 的函数名——写点 grep 是依据，不以示例清单为准。
+ * put 路径对未知字段**只 warn 不拒不丢**（additive 纪律）：漏字段会在 warn 里暴露，对账后补表。
+ */
+export const MANIFEST_FIELDS = Object.freeze([
+  // 身份/实测/自报/块（assembleAssetManifest §2.7）
+  'id', 'kind', 'mime', 'bytes', 'width', 'height', 'durationS', 'fps',
+  'reported', 'preview', 'lineage', 'truth', 'compliance', 'evidence', 'usage', 'delivery',
+  // 时间/水印/路径（persist/gc/publish/favorite/验收种子写点）
+  'runId', 'createdAt', 'updatedAt', 'favoriteAt', 'objectPath',
+  // W1 新增（additive）＋ ORPHANED 标记
+  'role', 'scene', 'origin', 'status', 'orphaned', 'orphanedAt', 'orphanedBy',
+]);
+
+/**
+ * manifest 顶层未知字段检查（白名单外 ⇒ 返回字段名数组；空数组＝在册）。
+ * 只查顶层键；块内字段的必填/枚举归 validateManifest（manifest.mjs）管，不重复判。
+ * @param {object} m
+ * @returns {string[]}
+ */
+export function checkManifestFields(m) {
+  if (!m || typeof m !== 'object') return [];
+  return Object.keys(m).filter((k) => !MANIFEST_FIELDS.includes(k));
+}
+
+/**
+ * W1⑥ TTL/consent 传播（设计 §5.10 传播规则 1）：派生物（anchor/keyframe/take/frame）派生时
+ * **原样继承**源资产的 {consent, ttlMs}——真人源 72h 到期，锚点随之到期，不许独立续命。
+ * 供 derive.mjs 调用（B 线）：返回 clone（防别名写穿——派生物改 consent 不许改到源记录）。
+ * 源无 consent/ttlMs ⇒ {consent:null, ttlMs:null}（如实回空，不编；落库闸 consentProblem 随后 fail-closed）。
+ * @param {object} sourceManifest 源资产 manifest
+ * @returns {{consent:object|null, ttlMs:number|null}}
+ */
+export function inheritConsentFrom(sourceManifest) {
+  const c = sourceManifest?.compliance?.consent;
+  const t = sourceManifest?.compliance?.ttlMs;
+  return {
+    consent: c && typeof c === 'object' ? structuredClone(c) : null,
+    ttlMs: Number.isFinite(t) ? t : null,
+  };
 }
 
 /** 自报 vs 实测：三条都对账（bytes / dims / duration），以 core 为准。 */

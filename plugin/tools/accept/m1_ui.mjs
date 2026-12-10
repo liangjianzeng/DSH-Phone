@@ -616,7 +616,11 @@ await h.test('assets 页签行与 media_asset{list} 返回一致（assetIds 全�
   });
   // 批次 A：友好标题渲染面——items 在场（mime/kind/尺寸下发）时标题＝kind·尺寸·格式
   // （「图像 · 512×512 · PNG」），不再是裸 sha256 id（用户观测角度的核心修复）。
-  await h.test('assets 页签友好标题：items 在场 ⇒ 标题＝kind·尺寸·格式派生（不含 prompt/裸 id）', async () => {
+  // UX 打磨同步（2026-12-09，lead 裁决 A，w16-ux 执行）：G-4 显示名改
+  // 「{类型} · {mm-dd hh:mm} · {所属场景名或「未挂场景」}」；尺寸/格式/sha 前缀
+  // 搬家到次行 data-media-asset-meta（派生真值不丢，lead 条件①）；mock 无
+  // createdAt ⇒「无时间记录」诚实判据保留（lead 条件②）。判据同步先例＝L607-609 批次 A。
+  await h.test('assets 页签友好标题：items 在场 ⇒ 标题＝类型·时间·所属场景派生；尺寸/格式/sha 在次行 meta（不含 prompt/裸 id）', async () => {
     const r = await call('asset', { action: 'list' });
     const tab = reg.keyedRegs.find((n) => n.name === PANEL_SLOT && n.key === 'assets');
     const m = SEED.manifests[0];
@@ -625,9 +629,14 @@ await h.test('assets 页签行与 media_asset{list} 返回一致（assetIds 全�
     const titles = findAll(el, (n) => n.props && n.props['data-media-asset-title'] === m.id);
     ok(titles.length === 1, `友好标题钩子应恰 1 个（实得 ${titles.length}）`);
     const tt = textOf(titles[0]);
-    ok(tt.includes('图像') && tt.includes('512×512') && tt.includes('PNG'), `友好标题应为「图像 · 512×512 · PNG」派生（实得 ${JSON.stringify(tt)}）`);
+    ok(tt.includes('图像') && tt.includes('无时间记录') && tt.includes('未挂场景'), `友好标题应为「类型 · 时间 · 所属场景」派生（实得 ${JSON.stringify(tt)}）`);
     ok(!tt.includes(m.id), '友好标题不得再是裸 sha256 id');
-    return { detail: `标题=${tt}` };
+    // lead 条件①（2026-12-09）：次行 meta 保留尺寸/格式/sha 前缀（G-4 搬家不删真值）。
+    const metas = findAll(el, (n) => n.props && n.props['data-media-asset-meta'] === m.id);
+    ok(metas.length === 1, `次行 meta 钩子应恰 1 个（实得 ${metas.length}）`);
+    const mt = textOf(metas[0]);
+    ok(mt.includes('512×512') && mt.includes('PNG') && mt.includes(m.id.slice(0, 12)), `次行 meta 应保留尺寸/格式/sha 前缀（实得 ${JSON.stringify(mt)}）`);
+    return { detail: `标题=${tt}；meta=${mt}` };
   });
   // 批次 G（2026-12-08 用户截图实证：视频预览拉伸变形 + "加时间，否则看不出样本
   // 产出先后"）：① video/img 预览保宽高比（拉伸根因＝默认 object-fit:fill＋盒比例
@@ -881,14 +890,16 @@ async function caseUnmountClean(h, src) {
   });
   await h.test('卸载后：M0-19 面（toolview/评审卡/locale）同步清空 + inject 声明全撤销', () => {
     const { reg } = simulateClientModule(src);
-    ok(reg.toolviews.length === MEDIA_TOOL_NAMES.length && Object.keys(reg.cards).length === 1,
+    // 2026-12-09 W4/W8：场景拍板卡三张（confirm-cast/fix-anchor/confirm-film，w8-verb）⇒ 卡占用 1→4。
+    // toolview 仍为四工具（media_scene 无 toolview）；卸载后全清空判据不变。
+    ok(reg.toolviews.length === MEDIA_TOOL_NAMES.length && Object.keys(reg.cards).length === 4,
       `卸载前 M0-19 占用计数不对（toolview=${reg.toolviews.length} card=${Object.keys(reg.cards).length}）`);
     for (const d of reg.disposers) d();
     deepEq(reg.toolviews, [], '卸载后 tool.call.toolview 不得有任何本插件占用');
     deepEq(Object.keys(reg.cards), [], '卸载后评审卡占用不得残留');
     deepEq(Object.keys(reg.locales), [], '卸载后 locale 命名空间不得残留');
     ok(reg.decls.length > 0 && reg.decls.every((d) => d.disposed), 'inject 声明必须存在且全部撤销');
-    return { detail: `${reg.toolviews.length === 0 ? '4 toolview' : '?'} + 1 card + locale 全清空` };
+    return { detail: `${reg.toolviews.length === 0 ? '4 toolview' : '?'} + 4 card + locale 全清空` };
   });
   return {};
 }
@@ -965,11 +976,12 @@ async function caseDataSeam(h, surface, src) {
   });
   // 等 $mount 的 then 链（inject 赋值 mediaRemote）完成。
   await new Promise((r) => setTimeout(r, 80));
-  await h.test('$mount 被调用且描述符含 media/job|asset|service|config 四方法', () => {
+  await h.test('$mount 被调用且描述符含 media/job|asset|service|config|scene 五方法', () => {
     ok(mounted.length >= 1, '$mount 未被调用（remote 缺席或判据跳过）');
     const descs = mounted[0].descriptors.map((d) => d.method).sort();
     // 功能 B（2026-12-07）：+config（图形化配置 CRUD 数据缝，Host 侧 kernel.configApi）。
-    deepEq(descs, ['asset', 'config', 'job', 'service'], '$mount 描述符方法集合');
+    // 2026-12-09 W4：+scene（场景状态机数据缝，Host 侧 kernel.callHost('scene') 拦截）。
+    deepEq(descs, ['asset', 'config', 'job', 'scene', 'service'], '$mount 描述符方法集合');
     return { detail: `描述符 ${descs.join(',')}` };
   });
   await h.test('ctx.inject([remote.media]) 被声明（官方取数路径）', () => {

@@ -485,11 +485,12 @@ async function caseRunRecord(h, mod, ctx) {
 // ── group: stat-event（StatEvent，§2.6）───────────────────────────────────────────────────
 async function caseStatEvent(h, mod, ctx) {
   h.useGroup('stat-event');
-  await h.test('StatEvent.kind 枚举与 §2.6 StatEventBody 文档逐字一致（现数 15 项，集合相等）', () => {
+  await h.test('StatEvent.kind 枚举与 §2.6 StatEventBody 文档逐字一致（现数 16 项，集合相等）', () => {
     const impl = [...mod.vocab.STAT_KINDS];
     ok(sameSet(impl, ctx.doc.statKindsDoc),
       `文档=${JSON.stringify(ctx.doc.statKindsDoc)} 实现=${JSON.stringify(impl)}`);
-    eq(impl.length, 15, `现数 ${impl.length} 项（§2.6 口径 15）`);
+    // 2026-12-09 W4：+scene（场景归因维度）⇒ 15→16；文档侧同步扩（design-implementation.md §2.6）。
+    eq(impl.length, 16, `现数 ${impl.length} 项（§2.6 口径 16）`);
     h.fact('statKinds', impl.join(','));
     return { detail: `${impl.length} kind 与文档一致` };
   });
@@ -500,7 +501,7 @@ async function caseStatEvent(h, mod, ctx) {
     eq(rec.kind, 'submit', 'kind 原样');
     return { detail: 'append 正例通过' };
   });
-  await h.test('反例：kind 越出枚举 → BAD_SPEC（15 项之外的词一律拒）', async () => {
+  await h.test('反例：kind 越出枚举 → BAD_SPEC（16 项之外的词一律拒）', async () => {
     const L = mod.stats.createStatsLedger({ domain: ctx.freshStatsDomain() });
     const e = await throwsCodeAsyncSafe(() => L.append({ kind: 'not_a_kind' }));
     eq(e.code, 'BAD_SPEC', 'code');

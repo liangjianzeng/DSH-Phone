@@ -185,6 +185,36 @@ export function toolDefinitions() {
         maxBytes: 'number?',
       },
     },
+    // 2026-12-09 W4：场景创作状态机工具面（一操作两调用者：面板与 agent 同一 Host 方法）。
+    {
+      name: 'media_scene',
+      hostMethod: 'scene',
+      output: OUTPUT_CONTRACT,
+      isConcurrencySafe: true, // 状态机推进是记录级操作，幂等可重放
+      // 豁免位（评审 v1.0）：场景面**本身不出网**——生成步骤一律走 media_generate（票在那边出）；
+      // 此面只碰状态/拍板/预算/停摆/挂账。空 approvalActions 只在此豁免位下被双射接受。
+      noExternalActions: true,
+      approvalActions: [],
+      description:
+        '场景创作状态机（向导＝确定性状态机，**拍板权在人**）：action ∈ list|get|create|advance|charge|add-asset|stall-check|registry。' +
+        '工具面本身**不出网**——生成步骤走 media_generate（确认票在那边出）；此面只碰场景/拍板/预算/停摆/资产挂账。' +
+        'gate.kind=user 的步骤推进只认 decision=approved（agent 直推被拒 GATE_PENDING）；' +
+        'budgetUsed>cap×1.2 ⇒ paused（in-flight 跑完当前再停）；同一步停留超阈或连续重拍超限 ⇒ stalled 且上屏（不许静默）。' +
+        '场景注册表是声明式数据（registry），改数据不改代码换流程。',
+      input: {
+        action: 'list|get|create|advance|charge|add-asset|stall-check|registry',
+        sceneId: 'string?',
+        type: 'string? (video-free|mv|music|theater)',
+        title: 'string?',
+        decision: 'string? (approved|suggested|rejected)',
+        note: 'string?',
+        costMs: 'number?',
+        assetId: 'string?',
+        role: 'string? (source|anchor|keyframe|take|film|standard|frame)',
+        shotLabel: 'string?',
+        origin: 'string? (user_reshoot|system)',
+      },
+    },
   ];
   for (const d of defs) d.parameters = parametersFor(d.name);
   return defs;
@@ -281,6 +311,9 @@ const PARAMETERS = {
       bytesBase64: { type: 'string', description: 'ingest：图像字节 base64（image/*）' },
       mime: { type: 'string', description: 'ingest：image/*' },
       source: { type: 'string', enum: ['upload', 'camera'], description: 'ingest：来源（面板上传/拍照）' },
+      // 2026-12-09 W1：双索引过滤参数（声明面诚实；校验在 tools 层走索引/词表）。
+      role: { type: 'string', enum: ['source', 'anchor', 'keyframe', 'take', 'film', 'standard', 'frame'], description: 'list：按资产角色过滤（索引路径）' },
+      scene: { type: 'string', description: 'list：按 sceneId 过滤（索引路径；场景分组视图用）' },
     },
   },
   media_service: {
@@ -296,6 +329,26 @@ const PARAMETERS = {
       candidate: { type: 'object', description: 'probe 的候选配置（name/type/mode/endpoint[/launch/auth/modelRoots]）；缺省时从登记表取行' },
       from: { type: 'integer', minimum: 0, description: 'logs 的 readAt 游标（禁整读：缺它一律 BAD_SPEC）' },
       maxBytes: { type: 'integer', minimum: 1, description: 'logs 单次读取上限（缺省 64 KiB，fleet 侧兜底截断）' },
+    },
+  },
+  // 2026-12-09 W4：场景创作状态机（声明面；校验执行在 scene-surface/engine）。
+  media_scene: {
+    type: 'object',
+    required: ['action'],
+    additionalProperties: false,
+    properties: {
+      action: { type: 'string', enum: ['list', 'get', 'create', 'advance', 'charge', 'add-asset', 'set-data', 'stall-check', 'registry'] },
+      sceneId: { type: 'string' },
+      type: { type: 'string', enum: ['video-free', 'mv', 'music', 'theater'] },
+      title: { type: 'string' },
+      decision: { type: 'string', enum: ['approved', 'suggested', 'rejected'], description: 'user gate 拍板；推进只认 approved（拍板权在人）' },
+      note: { type: 'string' },
+      costMs: { type: 'integer', minimum: 0, description: '预算扣账（gpuMs 口径，与 media_generate 同源）' },
+      assetId: { type: 'string' },
+      role: { type: 'string', enum: ['source', 'anchor', 'keyframe', 'take', 'film', 'standard', 'frame'] },
+      shotLabel: { type: 'string', description: 'take 池镜号（重拍计数与 IN_USE 点名用）' },
+      origin: { type: 'string', enum: ['user_reshoot', 'system'], description: 'take 来源；system＝补拍 free 但计数' },
+      data: { type: 'object', description: 'set-data：流程数据（分镜表/歌词/风格选择等；一层合并写）' },
     },
   },
 };
@@ -315,7 +368,7 @@ export function assertBijection(definitions = toolDefinitions()) {
   for (const d of definitions) {
     if (!d.name.startsWith('media_') || !d.hostMethod) throw Object.assign(new Error(`BAD_SPEC: 工具 ${d.name} 声明不完整`), { code: 'BAD_SPEC' });
     if (typeof d.isConcurrencySafe !== 'boolean') throw Object.assign(new Error(`BAD_SPEC: ${d.name} 未显式声明 isConcurrencySafe`), { code: 'BAD_SPEC' });
-    if (!Array.isArray(d.approvalActions) || !d.approvalActions.length) throw Object.assign(new Error(`BAD_SPEC: ${d.name} 未声明 approvalActions`), { code: 'BAD_SPEC' });
+    if (!Array.isArray(d.approvalActions) || (!d.approvalActions.length && d.noExternalActions !== true)) throw Object.assign(new Error(`BAD_SPEC: ${d.name} 未声明 approvalActions（或显式 noExternalActions 豁免）`), { code: 'BAD_SPEC' });
     const p = d.parameters;
     if (!p || p.type !== 'object' || !Object.keys(p.properties || {}).length || !Array.isArray(p.required) || !p.required.length) {
       throw Object.assign(new Error(`BAD_SPEC: ${d.name} 的 parameters 不是带 properties 的 object schema（宿主不替我们校验，这张表必须自己给全）`), { code: 'BAD_SPEC' });

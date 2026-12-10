@@ -14,7 +14,14 @@
 export const DOMAIN_SPECS = Object.freeze({
   runs: { name: 'media_runs', version: 1, layout: 'per-record', global: { seq: 0, lastReconcileAt: 0 }, tables: ['runs', 'archive'] },
   stats: { name: 'media_stats', version: 1, layout: 'per-record', global: { seq: 0 }, tables: ['events', 'agg'] },
-  assets: { name: 'media_assets', version: 1, layout: 'per-record', global: { indexVersion: 0 }, tables: ['manifests', 'bySession', 'deleted'] },
+  // W1（2026-12-09，场景创作 §5.10「一库双索引」）：assets 域增 by_scene/by_role 两张二级索引表
+  // （per-record 同构于 bySession：键＝sceneId/role，值＝{assetIds:[]}）。表名是**物理名**
+  // （snake_case）——真宿主 UNIT_NAME_RE `^[a-z][a-z0-9_]*$` 拒大写，storage-adapter 的
+  // PHYSICAL_TABLE 只映射了 bySession；逻辑名 byScene/byRole 活在 API 面（asset-index.mjs 的
+  // ASSET_INDEX_TABLES/listByRole/listByScene）。store.mjs 接线：
+  //   bySceneTable: T('assets','by_scene')、byRoleTable: T('assets','by_role')。
+  // additive 纪律：存量域重开即补建两张表（不重写字节）；索引未接时 core 如实报 indexSkipped。
+  assets: { name: 'media_assets', version: 1, layout: 'per-record', global: { indexVersion: 0 }, tables: ['manifests', 'bySession', 'deleted', 'by_scene', 'by_role'] },
   models: { name: 'media_models', version: 1, layout: 'per-record', global: { lastProbeAt: 0 }, tables: ['refs', 'origins'] },
   services: { name: 'media_services', version: 1, layout: 'single', global: { bootId: '' }, tables: ['services', 'egress_log'] },
   quota: { name: 'media_quota', version: 1, layout: 'single', global: { day: '' }, tables: ['sessions', 'hosts'] },

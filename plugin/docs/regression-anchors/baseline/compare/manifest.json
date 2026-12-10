@@ -1,0 +1,30 @@
+{
+  "script": "tools/regression-baseline.mjs",
+  "mode": "static",
+  "url": "file:///home/jianzengliang/MyWork/DSH-Phone/plugin/docs/prototype-scene-creation.html",
+  "tokenSource": null,
+  "takenAt": "2026-12-09T09:52:17.603Z",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "shots": {
+    "prototype-scene-creation": {
+      "file": "prototype-scene-creation.png",
+      "sha256": "a350ceb97b9e82bbb5af551dbc52c58c54754055bf457097be0d61dcfe8d4e05",
+      "bytes": 198797,
+      "found": true,
+      "clicked": false,
+      "verified": true,
+      "mediaAnchorCount": 0,
+      "compareVerdict": "same",
+      "baseShaOnDisk": "a350ceb97b9e82bbb5af551dbc52c58c54754055bf457097be0d61dcfe8d4e05"
+    }
+  },
+  "note": "static 模式：无 token/无页签逻辑；只证 chrome+CDP+截图+manifest 机制。mediaAnchorCount=页面 [data-media-*] 宿主锚点数（静态原型页预期 0）。",
+  "ms": 2650,
+  "compareAgainst": {
+    "takenAt": "2026-12-09T09:42:51.964Z",
+    "url": "file:///home/jianzengliang/MyWork/DSH-Phone/plugin/docs/prototype-scene-creation.html"
+  }
+}

@@ -18,8 +18,9 @@
 //     HTTP 状态码只表达传输/鉴权层事实——客户端 unwrap 口径与 remote 缝一致。
 'use strict';
 
-/** 命名空间四方法（与 client.js REMOTE_METHODS / Host mediaRemoteHost 原型链同集合）。 */
-export const PANEL_METHODS = Object.freeze(['job', 'asset', 'service', 'config']);
+/** 命名空间五方法（与 client.js REMOTE_METHODS / Host mediaRemoteHost 原型链同集合；
+ *  scene 为 2026-12-09 W4 场景数据缝——client 主面板上下文 remote 缺席时经此后备通道取数）。 */
+export const PANEL_METHODS = Object.freeze(['job', 'asset', 'service', 'config', 'scene']);
 
 /**
  * 只读闭集（GET 可匿名）：`method.action` 逐字对账。写动作（cancel、start、stop、
@@ -32,6 +33,9 @@ export const PANEL_READ_ONLY = Object.freeze(new Set([
   'service.list', 'service.models', 'service.status',
   'config.list', 'config.capabilities', 'config.fleet', 'config.quota',
   'config.prefsGet', // 2026-12-09：偏好读是只读闭集成员；prefsSet 是写，照旧 required
+  // 2026-12-09 W4：场景读路径只读；advance/charge/add-asset/set-data 是写（stall-check
+  // 会改 status ⇒ 归写档）。
+  'scene.list', 'scene.get', 'scene.registry',
 ]));
 
 /** 只读判定（auth 与分派共用的唯一口径之一）。 */

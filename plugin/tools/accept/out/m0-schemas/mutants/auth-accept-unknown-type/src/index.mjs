@@ -92,6 +92,11 @@ export async function apply(ctx, config = {}) {
   // 在插件卸载时 close 六张域（真实 open 的注释明确：调用方拥有句柄、须 Domain.close() 释放）。
   const { domains, dispose: closeDomains } = await openDomains(ctx, DOMAIN_SPECS, log);
   ctx.effect(() => closeDomains, 'media:storage-domains');
+  // 2026-12-09 W4：scenes 域独立开（DOMAIN_SPECS 六域 spec 一字不动；场景态另落 media_scenes）。
+  const SCENES_SPEC = { scenes: { name: 'media_scenes', version: 1, layout: 'per-record', global: { seq: 0 }, tables: ['scenes'] } };
+  const { domains: scenesDomains, dispose: closeScenes } = await openDomains(ctx, SCENES_SPEC, log);
+  ctx.effect(() => closeScenes, 'media:scenes-domain');
+  domains.scenes = scenesDomains.scenes;
   const ledgers = createLedgers({ domains, clock: () => Date.now(), log, telemetry: config.telemetry?.enabled === true });
   const home = resolveHome(ctx, config, log);
 
@@ -238,6 +243,9 @@ export async function apply(ctx, config = {}) {
     refDelete: createRefDeleteChannel({ servicesTable: () => kernel.store.servicesTable().entries() }).deleteRefFile,
   });
   KERNELS.set(ctx, kernel);
+  // ── 2026-12-09 W4：media_scene 工具面由 kernel 自建（sceneSurface 进 kernel.HOST/hostMethods、
+  // callHost 拦截 'scene'，见 kernel.mjs）；这里只留装配注释不重复包装。
+  // scenes 域缺席 ⇒ kernel 不建 sceneSurface（kernel 已 warn，不假注册）。
   // egress 注入必须在 kernel 创建之后（makeProviderCtx 读 kernel.egress?.http）；
   // dispose 经 ctx.effect 在插件卸载时收通道（worker 子进程随进程退出兜底，LIVE_REAPERS）。
   kernel.egress = workerChannel;
@@ -751,6 +759,8 @@ export async function apply(ctx, config = {}) {
     async job(args) { return this.kernel.callHost('job', args ?? {}, 'command', null); },
     async asset(args) { return this.kernel.callHost('asset', args ?? {}, 'command', null); },
     async service(args) { return this.kernel.callHost('service', args ?? {}, 'command', null); },
+    // 2026-12-09 W4：场景状态机数据缝（面板场景向导取数走同一条 callHost 路径）。
+    async scene(args) { return this.kernel.callHost('scene', args ?? {}, 'command', null); },
     // 功能 B（2026-12-07）：图形化配置 CRUD（provider/模型/凭据）。走 kernel.configApi
     // （index.mjs 注入，吃 media_config 域 + registerProvider/seedModels 即时生效），
     // 不经 callHost——配置不是四工具之一，工具面不注册它（agent 不自己配自己）。
@@ -810,7 +820,7 @@ export async function apply(ctx, config = {}) {
       // 功能 B：config 进宿主发现面（gateway 沿原型链找方法，mixin 已拷上）；
       // client 的 $mount 描述符仍钉死 job/asset/service 三方法（m1_ui data-seam 判据），
       // config 由 client 直接经命名空间服务调用（$mount 只是声明面，不拦未声明方法的调用）。
-      methods: Object.freeze(['job', 'asset', 'service', 'config'].map((m) => Object.freeze({ method: m, invocation: Object.freeze({ kind: 'direct' }) }))),
+      methods: Object.freeze(['job', 'asset', 'service', 'config', 'scene'].map((m) => Object.freeze({ method: m, invocation: Object.freeze({ kind: 'direct' }) }))),
     }),
   });
   let mediaRemoteHost;
@@ -1148,6 +1158,25 @@ export async function apply(ctx, config = {}) {
     const iv = Number.isFinite(intervalMs) && intervalMs > 0 ? setInterval(() => { if (!cancelled) runSweep('interval'); }, intervalMs) : null;
     return () => { cancelled = true; clearTimeout(t); if (iv) clearInterval(iv); };
   }, 'media:ref-ttl-sweep');
+
+  // ── 2026-12-09 W4/G1：场景停摆监视＋ORPHANED 读路径清扫 —— boot 一轮＋可配常驻 ──
+  // 停摆必须上屏（MusicBox 清扫 catch(e){} 停摆无从发现同种病）；源资产被物理删 ⇒ 派生物 ORPHANED。
+  ctx.effect(() => {
+    if (!kernel.sceneEngine) return undefined;
+    let cancelled = false;
+    const run = (why) => {
+      kernel.sceneEngine.stallCheck()
+        .then((ids) => { if (ids.length) log('warn', `scene stall(${why})：${ids.join(', ')}（停摆上屏，G1 不许静默）`); })
+        .catch((e) => log('warn', `scene stallCheck(${why}) 出错：${e?.message || e}`));
+      const sweepOrphans = kernel.gcGate?.sweepOrphans;
+      if (typeof sweepOrphans === 'function') {
+        sweepOrphans().then((r) => { if (r?.marked) log('info', `orphan sweep(${why})：marked=${r.marked}`); }).catch((e) => log('warn', `orphan sweep(${why}) 出错：${e?.message || e}`));
+      }
+    };
+    const t = setTimeout(() => { if (!cancelled) run('boot'); }, 0);
+    const iv = setInterval(() => { if (!cancelled) run('interval'); }, 60 * 1000);
+    return () => { cancelled = true; clearTimeout(t); clearInterval(iv); };
+  }, 'media:scene-stall-sweep');
 
   // ── 媒体路由（§2.8）：默认关闭。Range/206 要等 M1 前置实测，实测不过只整取，**不许假装支持 206** ──
   if (config.webServer?.enabled) {

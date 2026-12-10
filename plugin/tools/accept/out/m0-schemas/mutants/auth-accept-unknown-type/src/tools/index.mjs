@@ -798,7 +798,40 @@ export function createToolSurface(deps = {}) {
     }
     if (action === 'list') {
       if (!tables.manifests) throw fail('DEPENDENCY_MISSING', 'media_assets 表未注入（由 core 的 M0-04 提供）');
-      const ids = await tables.manifests.keys();
+      // W1⑤（2026-12-09，场景创作 §5.10）：role/scene 过滤参数——**走索引**（kernel 线注入
+      // tables.byRole/byScene 时），全扫过滤降级为兜底路径（Host 侧查询，不下沉客户端）。
+      // 词表校验：deps.assetRoleValues 注入才校（工具线不 import core——单向依赖纪律）；
+      // 落库闸已把词表外 role 拦在写路径（persist.mjs ③b BAD_SPEC），读路径缺词表面不假装校。
+      const roleFilter = args.role ?? null;
+      const sceneFilter = args.scene ?? null;
+      if (roleFilter != null) {
+        if (typeof roleFilter !== 'string' || !roleFilter.length) throw fail('BAD_SPEC', `asset{list} role 过滤须为非空字符串（实得 ${JSON.stringify(roleFilter)}）`);
+        if (Array.isArray(deps.assetRoleValues) && !deps.assetRoleValues.includes(roleFilter)) {
+          throw fail('BAD_SPEC', `asset{list} role 过滤 ${roleFilter} 不在词表（${deps.assetRoleValues.join('|')}）`, { reasons: [`bad_enum:role=${roleFilter}`] });
+        }
+      }
+      if (sceneFilter != null && (typeof sceneFilter !== 'string' || !sceneFilter.length)) {
+        throw fail('BAD_SPEC', `asset{list} scene 过滤须为非空字符串 sceneId（实得 ${JSON.stringify(sceneFilter)}）`);
+      }
+      // 候选集：索引表在场且给了过滤 ⇒ 索引收窄；否则全扫（兜底，老路径逐字保留）。
+      // 索引行缺席（没接表）⇒ candidateIds 留 null ⇒ 走全扫，不拿空集冒充"没有"。
+      let candidateIds = null;
+      let servedBy = 'scan';
+      if ((roleFilter != null || sceneFilter != null) && (tables.byRole || tables.byScene)) {
+        const readIds = async (t, key) => {
+          if (!t || typeof t.get !== 'function') return null;
+          const row = await t.get(key);
+          return row && Array.isArray(row.assetIds) ? row.assetIds : [];
+        };
+        const roleIds = roleFilter != null ? await readIds(tables.byRole, roleFilter) : null;
+        const sceneIds = sceneFilter != null ? await readIds(tables.byScene, sceneFilter) : null;
+        if (roleIds != null || sceneIds != null) {
+          candidateIds = roleIds != null && sceneIds != null ? roleIds.filter((x) => sceneIds.includes(x))
+            : roleIds != null ? roleIds : sceneIds;
+          servedBy = 'index';
+        }
+      }
+      const ids = candidateIds ?? (await tables.manifests.keys());
       const out = [];
       const items = [];
       for (const id of ids.slice(0, 1000)) {
@@ -806,6 +839,10 @@ export function createToolSurface(deps = {}) {
         if (!m) continue;
         if (args.sessionId && m.lineage?.sessionId !== args.sessionId) continue;
         if (args.kind && m.kind !== args.kind) continue;
+        // W1⑤ 复核（索引失步的双保险）：manifests 是真相——索引收窄来的候选也必须匹配
+        // role/scene 才入集（索引 stale 的多余项在这里被滤掉；漏项靠 verifyIndexes 点名重建）。
+        if (roleFilter != null && (m.role ?? null) !== roleFilter) continue;
+        if (sceneFilter != null && (m.scene?.sceneId ?? null) !== sceneFilter) continue;
         out.push(id);
         // 功能 A（2026-12-07）：list 附带渲染所需的 mime/kind/尺寸 + 内容寻址 objectUrl，
         // 面板据此选 <img>/<audio>/<video> 与下载链接，无需对每个资产再 get 一次（免 N+1）。
@@ -839,6 +876,14 @@ export function createToolSurface(deps = {}) {
           fsPath: deps.objectsDir ? path.join(deps.objectsDir, colonIdOf(id).slice(7, 9), colonIdOf(id)) : null,
           exportPath: ensureExportLink(deps.objectsDir, id, m.mime),
           downloadName: exportLinkName(id, m.mime),
+          // W1⑤（2026-12-09）：双索引字段随 items 下发（additive——assetIds/total 旧契约逐字不动，
+          // m1_ui field-contract 锚点）。未观测/未回填 ⇒ null（面板诚实显"未知"，不编词）。
+          // scene＝{sceneId, stepId?}|null；status＝take 池状态（draft|adopted|retired）|null；
+          // origin＝user_reshoot|system|null。
+          role: m.role ?? null,
+          scene: m.scene ?? null,
+          origin: m.origin ?? null,
+          status: m.status ?? null,
         });
       }
       // 2026-12-09 用户要求：按时间倒序（最新在前；无时间的排最后，不编数）＋ offset 分页。
@@ -852,7 +897,11 @@ export function createToolSurface(deps = {}) {
       const offset = Number.isInteger(args.offset) && args.offset > 0 ? args.offset : 0;
       const page = sortedIds.slice(offset, offset + limit);
       const itemPage = sortedItems.slice(offset, offset + limit);
-      return { tool: 'media_asset', action, ok: true, assetIds: page, total: sortedIds.length, items: itemPage, offset, limit, hasMore: offset + limit < sortedIds.length };
+      // W1⑤：过滤在场时随包下发 servedBy（index＝索引收窄、scan＝全扫兜底）——索引/兜底
+      // 漂移可见，不静默。无过滤时响应键与旧契约逐字一致（一个键都不多）。
+      const filterInfo = roleFilter != null || sceneFilter != null
+        ? { filter: { role: roleFilter, scene: sceneFilter, servedBy } } : {};
+      return { tool: 'media_asset', action, ok: true, assetIds: page, total: sortedIds.length, items: itemPage, offset, limit, hasMore: offset + limit < sortedIds.length, ...filterInfo };
     }
     if (action === 'favorite') {
       const id = args.assetId;
@@ -870,6 +919,17 @@ export function createToolSurface(deps = {}) {
       // publish 闸只认冒号形（sha256:<hex>）——工具线归一，两侧契约都不动。
       const aid = typeof args.assetId === 'string' && args.assetId.startsWith('sha256-')
         ? `sha256:${args.assetId.slice(7)}` : args.assetId;
+      // W1⑥（2026-12-09，设计 §5.10 传播规则 1）：ORPHANED fail-closed——派生物的血缘源已删
+      // （sweepOrphans 标记）⇒ 不许发布。工具面是 publish 的单一入口（卡片按钮与 agent 同路），
+      // 在这里判＝两调用者同权。publish.mjs/manifest.mjs 的 publishBlockers 纵深判据记后续批次
+      // （lead 裁决 2026-12-09）；core 侧判据函数在 gc.mjs:reuseProblem。
+      if (tables.manifests && typeof args.assetId === 'string') {
+        const dashForm = aid.startsWith('sha256:') ? `sha256-${aid.slice(7)}` : aid;
+        const m = (await tables.manifests.get(aid)) ?? (await tables.manifests.get(dashForm));
+        if (m?.orphaned === true) {
+          throw fail('PUBLISH_BLOCKED', `拒绝发布 ${aid}：血缘源已删（orphaned，源 ${(m.orphanedBy || []).join(',') || '未点名'}）⇒ reuse/publish fail-closed（GHOST_ASSET 族；先补源或重派生）`, { blocked: ['orphaned'], assetId: aid });
+        }
+      }
       return requireDep(deps.publish, '发布闸门（publish）')({ ...args, assetId: aid, actor: meta.caller || args.actor || 'tool' });
     }
     // delete：四步 + 审批 + `usedBy>0` 拒删，全在 core 的 gc 里（M0-18），这里只把门。

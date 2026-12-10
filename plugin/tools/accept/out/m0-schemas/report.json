@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T07:05:32.317Z",
+  "generatedAt": "2026-12-10T00:20:15.638Z",
   "case": "schemas",
   "counts": {
     "assertions": 59,
@@ -105,7 +105,7 @@
       "status": "pass"
     },
     {
-      "name": "stat-event/StatEvent.kind 枚举与 §2.6 StatEventBody 文档逐字一致（现数 15 项，集合相等）",
+      "name": "stat-event/StatEvent.kind 枚举与 §2.6 StatEventBody 文档逐字一致（现数 16 项，集合相等）",
       "status": "pass"
     },
     {
@@ -113,7 +113,7 @@
       "status": "pass"
     },
     {
-      "name": "stat-event/反例：kind 越出枚举 → BAD_SPEC（15 项之外的词一律拒）",
+      "name": "stat-event/反例：kind 越出枚举 → BAD_SPEC（16 项之外的词一律拒）",
       "status": "pass"
     },
     {

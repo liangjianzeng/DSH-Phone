@@ -1,0 +1,63 @@
+{
+  "script": "tools/regression-baseline.mjs",
+  "mode": "http",
+  "url": "http://127.0.0.1:3083/",
+  "tokenSource": "explicit(验证通过)",
+  "takenAt": "2026-12-09T10:43:47.871Z",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "shots": {
+    "studio": {
+      "file": "studio.png",
+      "sha256": "a2965703c80c11c65e5374e8762c6b97edf5129594930117711960a69b4372e9",
+      "bytes": 250801,
+      "found": true,
+      "clicked": true,
+      "verified": true,
+      "via": "nav-icon"
+    },
+    "create": {
+      "found": false,
+      "clicked": false,
+      "verified": false,
+      "expandClicked": true,
+      "why": "DOM 无此页签（右栏未开/插件未加载/锚点破——如实记，不冒充）"
+    },
+    "assets": {
+      "found": false,
+      "clicked": false,
+      "verified": false,
+      "why": "DOM 无此页签（右栏未开/插件未加载/锚点破——如实记，不冒充）"
+    },
+    "queue": {
+      "found": false,
+      "clicked": false,
+      "verified": false,
+      "why": "DOM 无此页签（右栏未开/插件未加载/锚点破——如实记，不冒充）"
+    },
+    "services": {
+      "found": false,
+      "clicked": false,
+      "verified": false,
+      "why": "DOM 无此页签（右栏未开/插件未加载/锚点破——如实记，不冒充）"
+    },
+    "models": {
+      "found": false,
+      "clicked": false,
+      "verified": false,
+      "why": "DOM 无此页签（右栏未开/插件未加载/锚点破——如实记，不冒充）"
+    }
+  },
+  "anchorProbe": {
+    "mediaPage": 1,
+    "mediaCreateKind": 1,
+    "mediaPanel": [
+      "create",
+      "assets"
+    ],
+    "remoteMarkerErr": false
+  },
+  "ms": 13117
+}

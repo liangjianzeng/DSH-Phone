@@ -610,6 +610,11 @@ export function createVideoProvider(opts = {}) {
       const lock = assertRecipeLock(recipe, {
         graphStructureSha16: task.graphStructureSha16 ?? structureSha16Of(task.body.prompt),
         recipeSha16: task.submittedSha16 ?? null,
+        // w15 修复（2026-12-09 · r2v RECIPE_DRIFT）：r2v 模板预接 9 个占位槽，compile 按实际
+        // 参考图数裁槽（provider 裁槽段）——结构锁的 wantStruct 必须按**同规则**裁后计算，
+        // 否则参考图 < 9 张时编译图签名 ≠ 全模板签名，生产提交必误判漂移（w6-wire m8 坐实）。
+        // refCount 缺席时锁侧不裁（trimUnusedRefSlots 对非整数原样返回），无槽配方行为不变。
+        refCount: Array.isArray(task.refAssets) ? task.refAssets.length : 0,
         comfyCommit: observed?.comfyCommit ?? null,
         customNodeVersions: observed?.customNodeVersions ?? null,
         objectInfoClasses: observed?.objectInfoClasses ?? null,

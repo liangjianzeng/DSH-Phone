@@ -753,6 +753,50 @@ export function graphOf(recipe) {
   return JSON.parse(recipe.graphText);
 }
 
+/**
+ * 按 compile 同规则裁掉模板图里**未用的参考图占位槽**（w15 · 2026-12-09 r2v RECIPE_DRIFT 修复）。
+ *
+ * 为什么需要它：r2v 模板（video-gen/recipe.mjs:H3_R2V_GRAPH_TEXT）预接 9 个 LoadImage 占位槽
+ * （IMG0..IMG8，节点 autogrow max=9），compile 按实际参考图数 N 裁剪（留 IMG0..N-1、删
+ * IMG{N..8} 节点与 ref_images dict 的 ref_image_{N..8} 尾项，见 video-gen/provider.mjs 裁槽段）。
+ * 结构锁若拿**全模板**签名去比裁剪后的编译图，参考图 < 9 张时永远不等 ⇒ 生产提交必误判
+ * RECIPE_DRIFT(structure)（w6-wire m8 spike 坐实；m7 attest 手工提交绕过锁所以当时没暴露）。
+ *
+ * 口径（修复方案 a，锁侧容忍删槽而不是模板改按参考数定槽）：
+ *  · 删槽条件＝节点 id 匹配 `IMG<数字>` 且数字 ≥ refCount，dict 尾项 `ref_image_<数字>` 同规则；
+ *    与 compile 的裁剪循环**同一规则**——本函数是锁侧与判据侧共用的唯一实现，不手搓第二套。
+ *  · refCount 不是非负整数（没报/形状不合）⇒ 原样返回不裁：无槽配方（t2v/i2v/图像线）行为不变，
+ *    i2v 的单槽节点 id 是 'IMG'（无数字后缀）不匹配正则、天然不受裁。
+ *  · **锁的咬合面不缩小**：只删"未用占位槽"这一类节点/dict 尾项；加节点、改连线、改 class_type、
+ *    改标量形态照样动签名（结构签名对标量只留类型，裁掉的槽本来就不参与执行图）。
+ * @param {Object} graph API-format 图对象（不原地改，structuredClone 后裁）
+ * @param {number|undefined|null} refCount 实际参考图数（compile 侧 task.refAssets.length）
+ * @returns {Object} 裁槽后的图（refCount 非整数时＝原对象引用）
+ */
+export function trimUnusedRefSlots(graph, refCount) {
+  if (!Number.isInteger(refCount) || refCount < 0) return graph; // 没报 ⇒ 不裁（保持既有配方行为）
+  const out = structuredClone(graph);
+  // ① 删未用占位节点：IMG<数字> 且 数字 ≥ refCount（与 compile 的 delete graph[`IMG${k}`] 同界）。
+  for (const id of Object.keys(out)) {
+    const m = /^IMG(\d+)$/.exec(id);
+    if (m && Number(m[1]) >= refCount) delete out[id];
+  }
+  // ② 删 ref_images dict 尾项：任意节点入参里的对象型 dict，键 ref_image_<数字> ≥ refCount
+  //    （与 compile 的 delete refImages[`ref_image_${k}`] 同界；结构签名对 dict 只留 'obj' 形态，
+  //    删尾项不动签名，但裁槽规则两侧必须逐键一致——锁的 want 结构按同规则算，不留口径差）。
+  for (const node of Object.values(out)) {
+    for (const iv of Object.values(node?.inputs || {})) {
+      if (iv && typeof iv === 'object' && !Array.isArray(iv)) {
+        for (const dk of Object.keys(iv)) {
+          const dm = /^ref_image_(\d+)$/.exec(dk);
+          if (dm && Number(dm[1]) >= refCount) delete iv[dk];
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /** 配方锁值：`{sha16, comfyCommit, customNodeVersions}` —— 与 §2.6 的 `recipe` 块同形。 */
 export function recipeBits(recipe) {
   return {
@@ -903,10 +947,20 @@ export function assertRecipeLock(recipe, observed = {}) {
   // ⓪b 结构锁：提交图必须是"模板 + argBindings"推出来的，不许提交时改图
   const gotStruct = observed.graphStructureSha16 ?? observed.structureSha16;
   if (gotStruct && recipe.graphText) {
-    const wantStruct = structureSha16(JSON.parse(recipe.graphText));
+    // w15 修复（2026-12-09 · w6-wire m8 spike 坐实）：r2v 模板预接 9 个占位槽（IMG0..IMG8），
+    // compile 按实际参考图数裁槽（留 IMG0..N-1、删其余）⇒ 参考图 < 9 张时编译图节点数必少于
+    // 全模板，wantStruct 直接按全模板算就永远不等 ⇒ 生产提交必误判 RECIPE_DRIFT(structure)。
+    // **修复口径 (a)（锁侧容忍删槽）**：wantStruct 按「compile 同规则删未用占位槽后的结构」
+    // 计算（模板 ∩ refCount 数），删槽规则唯一实现＝trimUnusedRefSlots（锁侧/判据侧共用）。
+    // 为什么不选 (b)（模板改按参考数定槽）：模板字节锁（sha16）锚定 attest 转录文本，模板可变
+    // 会让锁值随代码改动漂移，违反「图是数据资产，不是代码」纪律；(a) 不动注册表一个字节。
+    // 安全边界：只删未用占位槽（见 trimUnusedRefSlots 头注）——加节点/改连线/改形态照样咬。
+    const refCount = Number.isInteger(observed.refCount) ? observed.refCount : null;
+    const wantStruct = structureSha16(trimUnusedRefSlots(JSON.parse(recipe.graphText), refCount));
     if (gotStruct !== wantStruct) {
-      return fail('structure', { note: '提交图结构与模板不一致（节点增删或连线被改）', wantStruct },
-        `图漂移（结构）：提交图的结构签名 ${gotStruct} ≠ 模板结构 ${wantStruct} —— `
+      return fail('structure', { note: '提交图结构与模板不一致（节点增删或连线被改；未用占位槽裁剪除外）', wantStruct, gotStruct, refCount },
+        `图漂移（结构）：提交图的结构签名 ${gotStruct} ≠ 模板结构 ${wantStruct}`
+        + `（want 按 compile 同规则裁未用占位槽后计算，refCount=${refCount ?? '未报'}）—— `
         + `说明提交时动了节点或连线（档位参数不会改结构签名）。`
         + `下一步：不要用改过的图提交 —— 用 compile() 从注册表模板生成；确需换图请登记新配方。`);
     }

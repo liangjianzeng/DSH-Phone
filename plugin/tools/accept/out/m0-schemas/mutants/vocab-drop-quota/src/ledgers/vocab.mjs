@@ -15,6 +15,9 @@
 export const STAT_KINDS = Object.freeze([
   'submit', 'start', 'firstbyte', 'settle', 'cancel', 'queue_wait', 'vram_grant', 'quota',
   'egress', 'card_shown', 'card_act', 'acl_denied', 'consent', 'publish', 'purge',
+  // 2026-12-09 W4：场景归因维度（方案 §5.8 预留的 stats scene 维度）——事件 rule 承载
+  // scene_create/scene_advance/scene_charge/scene_stalled；字段带 sceneId。
+  'scene',
 ]);
 
 /**
