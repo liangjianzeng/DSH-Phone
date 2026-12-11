@@ -75,6 +75,14 @@ export function toolDefinitions() {
         '必须显式 providerParams.recipeId（带 ref 的自动选只指 i2v，i2v/r2v 语义不同不替用户挑）；' +
         'prompt 里用 <Picture 1>、<Picture 2>… 按序指名每张图片（节点 description 约定，1-based）；' +
         'providerParams.refImageSize=match|max（默认 match＝保比例缩到生成像素面积；max＝2048px 短边，参考 token 逐步随采样、更慢）。' +
+        // 2026-12-11 SVG 矢量重绘（Unlimited-SVG）落地：kind=svg 双路径（svg-gen 直连 / svg-comfyui 走 ComfyUI 节点）。
+        'kind=svg（矢量重绘 i2svg）：把一张位图**重绘成可编辑分层 SVG**（Unlimited-SVG，区分前景/背景、推理遮挡、逐层重绘，非像素描边）。' +
+        '源图＝refAssets[0].assetId（库内图像资产；v1 不接 attachmentId，与 video i2v 同口径；只吃单张）。' +
+        'prompt 可选——缺省由 schema 填模型触发词 "SVG:"（纯矢量化留空即可，也可给短指令）；svg 的 promptStyle=none，原文直提不改写不扩写。' +
+        'providerParams：temperature（CAD/图表 0–0.3，照片/插画 0.5–0.8；插画温度 0 会 1 万+ token 死循环）、' +
+        'maxTokens（复杂图常需 1w–3w，默认 30000，给小了截断出不了 </svg>）。' +
+        '同 kind 两条路径：svg-gen（直连 llama.cpp :8092，注册序默认）/ svg-comfyui（走 ComfyUI 节点，附赠 2048 补灰预处理＋光栅化预览）；' +
+        '点名用 spec.provider，不静默偷换。flagship 工作流＝两段管线：先 kind=image 文生图出底图，再 i2svg 矢量化 ⇒ 可编辑矢量交付（icon/logo/插画）。' +
         NO_SILENT_FALLBACK +
         // 2026-12-08 会话内轻量版：合并提问纪律＋偏好回写说明（只追加，不动既有【动作】标记——判据逐条 grep 它们）。
         '协作纪律：待决点（provider 歧义、参数/分辨率选择、配额确认、服务未起等）须在提交前**合并成一次提问**交给用户，' +

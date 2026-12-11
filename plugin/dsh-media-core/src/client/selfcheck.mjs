@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { M0_REGISTERED_KINDS } from '../tools/schema.mjs'; // 2026-12-11 SVG：类型词表防漂移——import 真服务端值现算对账（不抄第二份期望值）
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_JS = path.join(HERE, '..', '..', 'client.js');
@@ -319,10 +320,10 @@ const t = (k) => T_DICT[k] || k;
   const est = find(el, (e) => e.props && e.props['data-media-create-estimate'] === true);
   ok(!!est, 'create：提交前预估在场');
   ok(text(est).includes('未观测') || /\d/.test(text(est)), 'create：预估带真实数值或未观测占位');
-  // 五种类型词表齐全（M0_REGISTERED_KINDS）
+  // 类型词表防漂移：create 下拉对账真服务端 M0_REGISTERED_KINDS（kind 一改判据即红，不静默）
   const kindSel = find(el, (e) => e.props && e.props['data-media-create-kind'] === true);
   const kindOpts = kindSel ? walk(kindSel).filter((e) => e.type === 'option').map((e) => e.props.value) : [];
-  eq(kindOpts, ['image', 'music', 'video', 'voice', 'train'], 'create：类型词表=M0_REGISTERED_KINDS 五种');
+  eq(kindOpts, M0_REGISTERED_KINDS, 'create：类型词表=M0_REGISTERED_KINDS 齐全（防漂移：import 真值对账）');
 }
 
 // ── 批次 F（2026-12-08）：创作页默认值/档位/标签表 反漂移交叉核对 ──────────

@@ -12,10 +12,12 @@
 import { createHash } from 'node:crypto';
 import { FAILURE_CODES as VOCAB_FAILURE_CODES } from '../ledgers/vocab.mjs';
 
-/** §2.1 的 MediaKind 全集（后三类 M4 才实现）。 */
-export const MEDIA_KINDS = ['image', 'music', 'video', 'voice', 'train', 'asr', 'vision-eval', 'dataset'];
-/** M0 只注册前五种（注册表按 provider 声明协商）。 */
-export const M0_REGISTERED_KINDS = ['image', 'music', 'video', 'voice', 'train'];
+/** §2.1 的 MediaKind 全集（后三类 M4 才实现）。svg＝矢量重绘产物（image→SVG，Unlimited-SVG）。 */
+export const MEDIA_KINDS = ['image', 'music', 'video', 'voice', 'train', 'svg', 'asr', 'vision-eval', 'dataset'];
+/** 已注册 kind（注册表按 provider 声明协商）。svg 由 svg-gen（直连 llama.cpp）/ svg-comfyui（ComfyUI 节点）两路声明。 */
+export const M0_REGISTERED_KINDS = ['image', 'music', 'video', 'voice', 'train', 'svg'];
+/** svg kind 的模型触发词（Unlimited-SVG 训练 trigger；prompt 缺省填它，与 ComfyUI 节点默认一致）。 */
+export const SVG_DEFAULT_PROMPT = 'SVG:';
 export const REF_ROLES = ['img2img', 'inpaint', 'voiceClone', 'control'];
 export const QUALITIES = ['draft', 'standard', 'high'];
 export const FORMATS = ['png', 'jpg', 'webp', 'mp4', 'mov', 'wav', 'mp3'];
@@ -116,7 +118,15 @@ export function normalizeSpec(raw, opts = {}) {
   if (!registered.includes(kind)) {
     throw fail('BAD_SPEC', `kind=${kind} 在 M0 未注册（已注册：${registered.join(', ')}）→ 拒绝执行，**不换个 kind 顶上**`);
   }
-  const out = { kind, prompt: str(raw.prompt, 'spec.prompt', { min: 1 }) };
+  const out = { kind };
+  // svg（矢量重绘）：prompt 可选——模型触发词是 "SVG:"，缺省/空白填触发词（与 ComfyUI 节点默认一致）；
+  // 给了就原样透传（promptStyle=none，不改写不扩写）。其余 kind 仍必填非空。
+  if (kind === 'svg') {
+    const p = raw.prompt === undefined || raw.prompt === null ? '' : str(raw.prompt, 'spec.prompt', { min: 0 });
+    out.prompt = String(p).trim() ? p : SVG_DEFAULT_PROMPT;
+  } else {
+    out.prompt = str(raw.prompt, 'spec.prompt', { min: 1 });
+  }
   if (raw.negative !== undefined && raw.negative !== null) out.negative = str(raw.negative, 'spec.negative', { max: 8 * 1024 });
   if (raw.styleRefs !== undefined) {
     if (!Array.isArray(raw.styleRefs) || raw.styleRefs.some((s) => typeof s !== 'string')) throw fail('BAD_SPEC', 'spec.styleRefs 必须是字符串数组');

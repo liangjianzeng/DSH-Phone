@@ -1109,7 +1109,8 @@ function usagePair(submit) {
 
 function estimateOf(spec, capability) {
   const DEFAULT_WALL_MS = 15_000;
-  const kindDefault = spec.kind === 'music' ? 60_000 : spec.kind === 'video' ? 120_000 : spec.kind === 'train' ? 600_000 : DEFAULT_WALL_MS;
+  // svg（矢量重绘）是长活：复杂图 1w–3w token、~45 tok/s ⇒ 单图 3–11 分钟，给 15 分钟档（与 train 同级偏上）。
+  const kindDefault = spec.kind === 'music' ? 60_000 : spec.kind === 'video' ? 120_000 : spec.kind === 'train' ? 600_000 : spec.kind === 'svg' ? 900_000 : DEFAULT_WALL_MS;
   // **所有数字都过 Number.isFinite**：直取型 provider 常常没有 `vramProfile`（fixture-cloud-direct 就是），
   // 或给了 `wallMs:null` / `variants:'abc'` 这类脏值 → 一路乘成 NaN → 上游 `withTimeout({ms:NaN})`
   // 就把"提交超时"静默关掉了。宁可落回字面预算，也不交 NaN 出去。

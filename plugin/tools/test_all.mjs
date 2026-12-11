@@ -56,6 +56,7 @@ const SELFCHECKS = [
   'dsh-media-core/src/fleet/selfcheck.mjs',
   'dsh-media-core/src/providers/music/selfcheck.mjs',
   'dsh-media-core/src/providers/comfyui/selfcheck.mjs',
+  'dsh-media-core/src/providers/svg-gen/selfcheck.mjs',
 ];
 
 /**

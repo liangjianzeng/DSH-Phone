@@ -17,6 +17,7 @@ export const LICENSE_USAGE_UNKNOWN = 'unknown';
 export const VISIBILITIES = LEDGER_VISIBILITIES;
 export const MIME_BY_KIND = Object.freeze({
   image: 'image/png', music: 'audio/mpeg', video: 'video/mp4', voice: 'audio/wav', train: 'application/octet-stream',
+  svg: 'image/svg+xml',
 });
 const IMAGE_LIKE = ['image', 'video', 'music'];
 
@@ -188,17 +189,20 @@ export function assembleAssetManifest(p = {}) {
     spec = {}, bits = {}, run = {}, kind, measured = {}, notes = [], usage = {}, compliance = {}, evidence = {}, truth = {}, cache = null,
   } = p;
   const k = kind || spec.kind || bits.kind || 'image';
-  const isImageLike = IMAGE_LIKE.includes(k);
   const bytes = Buffer.isBuffer(bits.bytes) ? bits.bytes : null;
+  // svg：尺寸由 provider 从 viewBox/width-height 确定性解析 ⇒ 实测缺席时取 reported.dims（非猜数）。
+  const svgDims = k === 'svg' ? (bits.reported?.dims || null) : null;
   const m = {
     // 身份块：id 由 core 用 node:crypto 实测（这里先按 bits 算，persist 再复算对账）
     id: bits.id || (bytes ? assetIdOf(bytes) : 'sha256:RECOMPUTED'),
     kind: k,
     mime: bits.contentType || MIME_BY_KIND[k] || 'application/octet-stream',
     bytes: bytes ? bytes.length : (bits.bytes ?? null),
-    // 实测块：探针不可用 ⇒ null + notes（面板显示"未实测"，不给假数）
-    width: measured.width ?? (isImageLike ? null : null),
-    height: measured.height ?? (isImageLike ? null : null),
+    // 实测块：探针不可用 ⇒ null + notes（面板显示"未实测"，不给假数）。
+    // svg 例外：尺寸由 provider 从 viewBox/width-height **确定性解析**（文本解析非探针测量、更非猜数）
+    // ⇒ 实测缺席时取 reported.dims（svg 不在 MEASURED_KINDS，ffprobe 本就不量它）。
+    width: measured.width ?? (svgDims?.width ?? null),
+    height: measured.height ?? (svgDims?.height ?? null),
     durationS: measured.durationS ?? null,
     fps: measured.fps ?? null,
     // 自报块：provider 给不出＝null，与实测不符 → core 为准 + truth.mismatch[]
