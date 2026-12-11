@@ -105,7 +105,9 @@ export function createPersistGate({ store, home, clock, log, appendStat, probeMe
     // ④ 与 media_models 对账（对不上＝禁拿缓存冒充）。
     // 豁免（2026-12-08）：lineage.provider=host-upload（面板上传/拍照入库）无权重
     // 身份 ⇒ modelSha null 合法；生成资产的对账纪律一点不松。
-    const noModelProvenance = m.lineage?.provider === 'host-upload';
+    // 2026-12-11 扩：host-file／host-attachment（宿主磁盘/附件直读入库，用户裁决
+    // 「字节不过推理上下文」）同为无模型来源，同豁免；对账纪律不变。
+    const noModelProvenance = ['host-upload', 'host-file', 'host-attachment'].includes(m.lineage?.provider);
     const table = models || (await modelsT.entries()).map(([, v]) => v);
     // 2026-12-09：`(table || [])` 只挡空值——models 传成 Map/普通对象（truthy 非数组）时
     // `.some` 当场炸 "(table || []).some is not a function"（2026-12-08 16:44 实测 mr-8c24l8）。

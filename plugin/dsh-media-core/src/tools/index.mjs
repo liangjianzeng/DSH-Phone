@@ -18,6 +18,7 @@ import { resolveAspectDims } from '../providers/video-gen/provider.mjs'; // i2v 
 // 批次 G 修订（2026-12-08 用户追问"样本的时间没法显示么"）：asset{list} 对无 createdAt
 // 的老资产兜底读对象文件 mtime（内容寻址 + wx 只写不改 ⇒ mtime＝首落盘时间，真观测）。
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const JOB_READ_MAX = 65_536;
@@ -711,12 +712,43 @@ export function createToolSurface(deps = {}) {
       // 上传/拍照入库（2026-12-08 用户要求）：面板字节流 → 资产库（i2v/i2i 参考图来源之一）。
       // 落库闸复用 persistArtifact：id/sha/bytes 按字节流实测；生产 kernel 的 probeMedia
       // 量 width/height/durationS（②b 核心实测义务）；测不出报 null，不编数。
-      const mime = typeof args.mime === 'string' ? args.mime.trim() : '';
+      // 2026-12-11 用户裁决：多模参考图字节是苦力活，不让推理上下文搬——三源选一：
+      //   bytesBase64＝面板字节流（GUI→宿主 HTTP 直送，本就不经过推理）；
+      //   path＝宿主磁盘绝对路径（宿主侧直读）；attachmentId＝宿主附件对象（宿主侧直读）。
+      // 推理侧永远只传引用（id/路径），字节不过模型上下文；压缩裁剪是 provider 固有逻辑。
+      const mimeArg = typeof args.mime === 'string' ? args.mime.trim() : '';
       const b64 = typeof args.bytesBase64 === 'string' ? args.bytesBase64.trim() : '';
-      if (!/^image\//.test(mime)) throw fail('BAD_SPEC', `media_asset{ingest} 需要 mime image/*（实得：${mime || '空'}）——参考图只收图像`);
-      if (!b64) throw fail('BAD_SPEC', 'media_asset{ingest} 需要 bytesBase64');
-      const bytes = Buffer.from(b64, 'base64');
-      if (!bytes.length) throw fail('BAD_SPEC', 'bytesBase64 解码为空壳——拒入库');
+      const pathArg = typeof args.path === 'string' ? args.path.trim() : '';
+      const attArg = typeof args.attachmentId === 'string' ? args.attachmentId.trim() : '';
+      const srcCount = [b64, pathArg, attArg].filter(Boolean).length;
+      if (srcCount !== 1) throw fail('BAD_SPEC', `media_asset{ingest} 入库源三选一：bytesBase64／path／attachmentId（实得 ${srcCount} 个）`);
+      const INGEST_MAX_BYTES = 32 * 1024 * 1024;
+      let bytes, sourceTag, evidenceTag, providerTag;
+      if (b64) {
+        bytes = Buffer.from(b64, 'base64');
+        if (!bytes.length) throw fail('BAD_SPEC', 'bytesBase64 解码为空壳——拒入库');
+        sourceTag = args.source === 'camera' ? 'panel-camera' : 'panel-upload';
+        evidenceTag = `panel:${args.source === 'camera' ? 'camera' : 'upload'}`;
+        providerTag = 'host-upload';
+      } else if (pathArg) {
+        if (!path.isAbsolute(pathArg)) throw fail('BAD_SPEC', `ingest path 须宿主绝对路径（实得：${pathArg}）`);
+        let st = null;
+        try { st = fs.statSync(pathArg); } catch { /* 往下响亮拒 */ }
+        if (!st || !st.isFile()) throw fail('BAD_SPEC', `ingest path 不存在或不是文件：${pathArg}`);
+        if (st.size > INGEST_MAX_BYTES) throw fail('BAD_SPEC', `ingest path 超 32MB 上限（${st.size}B）`);
+        bytes = fs.readFileSync(pathArg);
+        sourceTag = 'host-file'; evidenceTag = `host-file:${pathArg}`; providerTag = 'host-file';
+      } else {
+        const hex = attArg.replace(/^sha256[-:]/, '');
+        if (!/^[0-9a-f]{64}$/.test(hex)) throw fail('BAD_SPEC', `attachmentId 形状不合（sha256-<64hex> 或裸 64hex；实得：${attArg.slice(0, 40)}）`);
+        const f = path.join(os.homedir(), '.dsh', 'attachments', 'v1', 'objects', hex.slice(0, 2), hex);
+        if (!fs.existsSync(f)) throw fail('BAD_SPEC', `宿主附件对象不在册：${f}`);
+        bytes = fs.readFileSync(f);
+        if (bytes.length > INGEST_MAX_BYTES) throw fail('BAD_SPEC', `ingest attachment 超 32MB 上限（${bytes.length}B）`);
+        sourceTag = 'host-attachment'; evidenceTag = `host-attachment:${hex.slice(0, 12)}`; providerTag = 'host-attachment';
+      }
+      const mime = mimeArg || sniffImageMime(bytes);
+      if (!/^image\//.test(mime)) throw fail('BAD_SPEC', `media_asset{ingest} 需要 mime image/* 或可嗅探图像字节（实得：${mime || '空'}）`);
       const persist = requireDep(deps.persistArtifact, '落库闸门（persistArtifact）');
       const runId = `ing${Date.now().toString(36)}`;
       const now = Date.now();
@@ -731,14 +763,14 @@ export function createToolSurface(deps = {}) {
         preview: { poster: null, thumbs: null, waveform: null },
         lineage: {
           jobId: runId, sessionId, turn: meta.turn ?? 1, toolCallId: meta.toolCallId || runId,
-          provider: 'host-upload', service: null, recipe: null, recipeSha16: null, comfyCommit: null,
+          provider: providerTag, service: null, recipe: null, recipeSha16: null, comfyCommit: null,
           customNodeVersions: null, graphHash: null, promptHash: null, model: null, modelSha: null,
-          seed: null, params: { source: args.source === 'camera' ? 'panel-camera' : 'panel-upload' }, parentAssets: null,
+          seed: null, params: { source: sourceTag }, parentAssets: null,
         },
         truth: { stub: false, placeholder: false, kindStub: false, degradation: false, degradationNotice: null, notes: [], mismatch: [] },
         compliance: {
           aiLabel: true, watermark: false, licenseModel: 'unknown', licenseUsage: 'unknown', music: null,
-          consent: { granted: true, scope: ['store', 'render'], evidenceRef: `panel:${args.source === 'camera' ? 'camera' : 'upload'}:${now}`, grantedAt: now, revokedAt: null },
+          consent: { granted: true, scope: ['store', 'render'], evidenceRef: `${evidenceTag}:${now}`, grantedAt: now, revokedAt: null },
           visibility: 'private', ttlMs: null, purgedAt: null,
         },
         evidence: { host: 'dsh-media-core', externalId: runId, wallMs: null, warmMs: null, out: null, attestRef: null },
@@ -748,7 +780,7 @@ export function createToolSurface(deps = {}) {
       const r = await persist({ bytes, manifest, models: deps.models, runId });
       if (!r?.assetId) throw fail('BAD_SPEC', 'persistArtifact 没回 assetId → 记账断链，拒');
       await emit({ kind: 'ingest', ts: clock(), actor: meta.caller || 'panel', sessionId, runId, assetId: r.assetId });
-      log('info', `ingest 入库 ${r.assetId}（${mime}，${bytes.length}B，${args.source === 'camera' ? '拍照' : '上传'}）`);
+      log('info', `ingest 入库 ${r.assetId}（${mime}，${bytes.length}B，${sourceTag}）`);
       return boundReturn({ tool: 'media_asset', action, ok: true, assetId: r.assetId, deduped: !!r.deduped, cacheReplay: !!r.cacheReplay, mismatch: r.mismatch || [] }, { limit: RETURN_LIMIT_BYTES, tempDir: deps.tempDir, crypto: deps.crypto, log }).value;
     }
     if (action === 'get') {
@@ -1131,3 +1163,12 @@ export { toolDefinitions, assertBijection } from './definitions.mjs';
 export { normalizeSpec, fail, idemKeyOf, M0_REGISTERED_KINDS, MEDIA_KINDS, FAILURE_CODES } from './schema.mjs';
 export { createTicketLedger, requestApproval, selectProvider, assertNoSubstitution, boundReturn, safeStringify, isLoopbackUrl, RETURN_LIMIT_BYTES } from './guard.mjs';
 export { APPROVAL_ACTIONS } from './codes.mjs';
+
+/** 图像字节魔术嗅探（mime 缺省时兜底；嗅不出返回空串让上游响亮拒）。 */
+function sniffImageMime(b) {
+  if (b.length >= 8 && b[0] === 0x89 && b.slice(1, 4).toString() === 'PNG') return 'image/png';
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 12 && b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP') return 'image/webp';
+  if (b.length >= 6 && b.slice(0, 4).toString() === 'GIF8') return 'image/gif';
+  return '';
+}

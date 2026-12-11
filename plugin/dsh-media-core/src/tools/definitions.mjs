@@ -147,7 +147,8 @@ export function toolDefinitions() {
         'delete 走四步（软删→引用计数→TTL 清扫→物理删），`usedBy>0` 直接拒删并回显占用者，' +
         '被引用的**模型**要删必须走【删模型】审批；删已删的资产回 GHOST_ASSET 而不是"删除成功"；' +
         'publish 把资产发布到交付目录（文件名带分辨率标签）；' +
-        'ingest 把面板上传/拍照的图像字节入库（bytesBase64+mime image/*；落库闸实测尺寸，' +
+        'ingest 把图像入库（三源选一：bytesBase64 面板字节／path 宿主磁盘绝对路径／attachmentId 宿主附件对象；' +
+        '推理上下文只传引用不搬字节是设计纪律；落库闸实测尺寸，' +
         '血缘 provider=host-upload；i2v/i2i 参考图来源之一）。',
       input: {
         action: 'get|list|favorite|delete|publish|ingest',
@@ -159,7 +160,9 @@ export function toolDefinitions() {
         reason: 'string?',
         // 2026-12-09：面板 IN_USE 拒删后的强制删除入口（gc 原生 force；下游血缘断链标记）。
         force: 'boolean?(delete：跳过引用计数拒删，下游血缘断链标记)',
-        bytesBase64: 'string?（ingest：图像字节 base64）',
+        bytesBase64: 'string?（ingest：面板字节 base64；与 path/attachmentId 三选一）',
+        path: 'string?（ingest：宿主磁盘绝对路径，宿主侧直读，推理零字节开销；≤32MB）',
+        attachmentId: 'string?（ingest：宿主附件对象 id（sha256-<hex> 或裸 hex），宿主侧直读；≤32MB）',
         mime: 'string?（ingest：image/*）',
         source: 'string?（ingest：upload|camera）',
       },
@@ -316,7 +319,9 @@ const PARAMETERS = {
       limit: { type: 'integer', minimum: 1, maximum: 500 },
       approved: { type: 'boolean', description: 'delete 的审批位：未审批 delete=0' },
       reason: { type: 'string' },
-      bytesBase64: { type: 'string', description: 'ingest：图像字节 base64（image/*）' },
+      bytesBase64: { type: 'string', description: 'ingest：面板字节 base64（image/*；与 path/attachmentId 三选一）' },
+      path: { type: 'string', description: 'ingest：宿主磁盘绝对路径（宿主侧直读字节，推理上下文零开销）' },
+      attachmentId: { type: 'string', description: 'ingest：宿主附件对象 id（sha256-<hex> 或裸 hex；宿主侧直读）' },
       mime: { type: 'string', description: 'ingest：image/*' },
       source: { type: 'string', enum: ['upload', 'camera'], description: 'ingest：来源（面板上传/拍照）' },
       // 2026-12-09 W1：双索引过滤参数（声明面诚实；校验在 tools 层走索引/词表）。
