@@ -246,6 +246,7 @@ window.__ModuleLoader__.load({
         'cfgTypeId_video-gen': 'Video gen (ComfyUI h3/ltx)',
         cfgTypeId_music: 'Music (ACE-Step)',
         cfgTypeId_voice: 'Voice (Kokoro TTS)',
+        'cfgTypeId_svg-gen': 'SVG vector (i2svg · llama.cpp :8092)',
         cfgModelKnown: 'Known weights (click to fill):',
         cfgAutoModelNote: 'On save, this model\'s sha256/license will be auto-registered from the known-weights catalog (provenance in the catalog note)',
         cfgAutoModelDone: 'Model "{m}" auto-registered from the known-weights catalog (sha256/license facts from the catalog note)',
@@ -516,6 +517,7 @@ window.__ModuleLoader__.load({
         'cfgTypeId_video-gen': '视频生成（ComfyUI h3/ltx）',
         cfgTypeId_music: '音乐（ACE-Step）',
         cfgTypeId_voice: '语音（Kokoro TTS）',
+        'cfgTypeId_svg-gen': 'SVG 矢量重绘（i2svg · llama.cpp :8092）',
         cfgModelKnown: '已知权重（点击填入）：',
         cfgAutoModelNote: '保存时将按已知权重目录自动登记该模型的 sha256/许可事实（出处见目录注记）',
         cfgAutoModelDone: '模型「{m}」已按已知权重目录自动登记（sha256/许可事实取自目录注记）',
@@ -3425,15 +3427,11 @@ function assetPreview(item, t, onImageClick, altText) {
           wizardFoot());
       };
 
-      // 返回标准创作按钮（back 由 CreatePanel 注入；任何视图都在场——不留死路）。
-      const backBtn = () => (back ? h('button', {
-        type: 'button', style: PS.btn, onClick: back, 'data-media-scene-back-std': true,
-      }, tk(t, 'createModeStd')) : null);
 
       // 缝缺席（prop 缺席或 registry+list 双败）⇒ 空态明说原因，不编数据不白屏。
       if (!loadRemote || seamAbsent) {
         return h('div', { style: PS.root, ref: rootRef, 'data-media-scene-studio': true, 'data-media-form-factor': ff },
-          h('div', { style: PS.head }, h('span', { style: PS.title }, tk(t, 'sceneStudioTitle')), backBtn()),
+          h('div', { style: PS.head }, props.modeBar),
           h('div', { style: PS.empty, 'data-media-scene-seam-absent': true },
             tk(t, 'sceneSeamAbsent'),
             error ? `——${error}` : (loadRemote ? '' : `——${tk(t, 'noData')}`)));
@@ -3443,7 +3441,7 @@ function assetPreview(item, t, onImageClick, altText) {
       else if (view === 'wizard' && current) viewBody = wizardBody();
       else viewBody = homeBody();
       return h('div', { style: PS.root, ref: rootRef, 'data-media-scene-studio': true, 'data-media-form-factor': ff },
-        h('div', { style: PS.head }, h('span', { style: PS.title }, tk(t, 'sceneStudioTitle')), backBtn()),
+        h('div', { style: PS.head }, props.modeBar),
         error ? h('div', {
           style: { fontSize: 11, color: 'var(--dsw-alias-state-error-primary)' }, 'data-media-scene-error': true,
         }, `${tk(t, 'loadFailedLabel')}: ${error}`) : null,
@@ -3945,9 +3943,9 @@ function assetPreview(item, t, onImageClick, altText) {
       };
 
       // 场景创作形态：标准表单整块让位（spec §2/§3.2）。back ⇒ 切回标准创作。
-      if (effMode === 'scene') return h(SceneStudio, { ...props, back: () => setMode('std') });
-      // 分段控件（锚点 data-media-create-mode="std|scene"；表单内既有
-      // data-media-create-mode=m 是模式段控件，值域不冲突、共存不撞锚）。
+      // 2026-12-11 人性化三连（用户反馈）：①内层「创作」标题删（页签 chip 唯一标题）；
+      // ②std/scene 切换统一——分段控件两形态都在场（SceneStudio 头取 modeBar，back 钮退役）；
+      // ③旁白简化——示例提示行删，createHint 留一行。
       const segBtn = (m, labelKey) => h('button', {
         type: 'button',
         style: {
@@ -3958,13 +3956,11 @@ function assetPreview(item, t, onImageClick, altText) {
         },
         onClick: () => setMode(m), 'data-media-create-mode': m,
       }, tk(t, labelKey));
+      const segBar = h('div', { style: { display: 'inline-flex', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, overflow: 'hidden', width: 'fit-content' }, 'data-media-create-submode': true },
+        segBtn('std', 'createModeStd'), segBtn('scene', 'createModeScene'));
+      if (effMode === 'scene') return h(SceneStudio, { ...props, modeBar: segBar });
       return h('div', { style: PS.root, 'data-media-panel': 'create' },
-        h('div', { style: PS.head }, h('span', { style: PS.title }, tk(t, 'createTitle'))),
-        h('div', { style: { display: 'inline-flex', border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 8, overflow: 'hidden', width: 'fit-content' }, 'data-media-create-submode': true },
-          segBtn('std', 'createModeStd'), segBtn('scene', 'createModeScene')),
-        // G-3（2026-12-09 lead 差距清单）：表单顶部示例提示一行（提交/确认卡/队列跟踪
-        // 语义已有下方 createHint 说明行——不重复，只补"怎么填"的示例）。
-        h('div', { style: PS.meta, 'data-media-create-example-hint': true }, tk(t, 'createExampleHint')),
+        segBar,
         h('div', { style: PS.meta }, tk(t, 'createHint')),
         // 类型（注册表驱动：kinds 来自已注册 provider 的能力实况）
         h('div', { style: fieldStyle },
@@ -4188,11 +4184,10 @@ function assetPreview(item, t, onImageClick, altText) {
                   : null,
                 // 批次 F5：video 宽高 step-32 提示（grid.mjs:28 分辨率网格）；
                 // 引擎不明的 video 如实显两引擎默认（不猜）。
-                kind === 'video' ? h('div', { style: { ...PS.meta, gridColumn: '1 / -1' } }, tk(t, 'resStep32Hint')) : null,
                 kind === 'video' && !videoEngineDefaults
                   ? h('div', { style: { ...PS.meta, gridColumn: '1 / -1' }, 'data-media-create-res-auto-hint': true }, tk(t, 'videoResAutoHint'))
                   : null,
-                h('div', { style: { ...PS.meta, gridColumn: '1 / -1' } }, tk(t, 'createResPresetHint')))
+                )
               : h('div', { style: PS.meta },
                 // 批次 F3：cloud 家族分辨率走 pp.size（'1024x576' 服务端默认，
                 // cloud-provider.mjs:169）——给常用档 chip；width/height 键确实没有。
@@ -4459,10 +4454,10 @@ function assetPreview(item, t, onImageClick, altText) {
       // 失败可见（2026-12-06）：取数抛错且无数据 ⇒ 面板直接渲染原因文本，
       // 用户看一眼面板即可转述，无需 F12。成功路径与判据路径不受影响。
       // 批次 E（2026-12-08）：i18n 泄漏修复——硬编码中文进 DICT（en/zh 对称）。
-      const panelTitleKey = panel === TAB_QUEUE ? 'queueTitle' : panel === TAB_ASSETS ? 'assetsTitle' : panel === TAB_SERVICES ? 'servicesTitle' : 'modelsTitle';
+      // 2026-12-11 全量审计（用户「这种细节你能一次考虑好么」）：加载/失败态的内层标题删——
+      // 页签 chip 已是唯一标题；双标题模式全面板零容忍（场景创作头标题同批删）。
       if (data == null && error) {
         return h('div', { style: PS.root, 'data-media-error': panel || '' },
-          h('div', { style: PS.title }, tk(t, panelTitleKey)),
           h('div', { style: PS.empty }, `${tk(t, 'loadFailedLabel')}: ${error}`));
       }
       // 批次 E（2026-12-08）：加载态与空态分离——有 load 句柄且数据未到 ⇒ "加载中…"
@@ -4471,7 +4466,6 @@ function assetPreview(item, t, onImageClick, altText) {
       // create 页签除外：它是表单不是数据面板（inject 的 load 只是能力预热）。
       if (panel !== TAB_CREATE && data == null && !error && typeof (props && props.load) === 'function') {
         return h('div', { style: PS.root, 'data-media-loading': panel || '' },
-          h('div', { style: PS.title }, tk(t, panelTitleKey)),
           h('div', { style: PS.empty }, tk(t, 'loadingLabel')));
       }
       const refreshFn = props && typeof props.refresh === 'function' ? props.refresh : doLoad;

@@ -260,7 +260,17 @@ export function createWorker(config = {}) {
         );
         const timeout = setTimeout(() => request.destroy(err('READ_TIMEOUT', '响应超时')), timeoutMs);
         timeout.unref?.();
-        request.setTimeout(Math.min(timeoutMs, 10_000), () => request.destroy(err('CONNECT_TIMEOUT', '连接超时')));
+        // 2026-12-11 修复：10s 不活动上限只该管**建连相位**（黑洞快速失败）。非流式 LLM POST
+        // 到生成完才零字节（svg 实测 3–11 分钟），统一上限把它一律杀成 CONNECT_TIMEOUT
+        // （活体证据：首字节从未到达；此前「成功」应答全是 10s 内跑完的短文本）。
+        // 建连后不活动时钟交还总墙钟 timeout（上方 timeoutMs ⇒ READ_TIMEOUT）。
+        // 2026-12-11 三修（活体+钉 peer-silent 合流）：不活动上限按**调用方意图**分档——
+        //   · 调用方显式给 timeoutMs ⇒ 它接受长静默（svg 长生成 900s 活体：10s 上限必杀）⇒ 上限=min(timeoutMs, 900s)；
+        //   · 没给 ⇒ 默认档 10s 快速失败（peer-silent 钉：静默对端必须 ≤12s 切，不许钉住父进程）。
+        // 注：http.ClientRequest 的 'connect' 事件纯 HTTP 下不可靠，不做解挂，靠分档上限自洽。
+        const explicitTimeout = Number.isFinite(req.timeoutMs);
+        const inactivityCapMs = explicitTimeout ? Math.min(req.timeoutMs, 900_000) : 10_000;
+        request.setTimeout(inactivityCapMs, () => request.destroy(err(explicitTimeout ? 'READ_TIMEOUT' : 'CONNECT_TIMEOUT', explicitTimeout ? '响应超时' : '连接超时')));
         controller.signal.addEventListener('abort', () => request.destroy(err('ABORTED', 'core 取消')), { once: true });
 
         const response = await new Promise((resolve, reject) => {

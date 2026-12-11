@@ -42,6 +42,15 @@ export const PROVIDER_TYPES = Object.freeze([
     note: '接任意 ComfyUI 实例（图像 t2i/i2i 配方）。',
   }),
   Object.freeze({
+    id: 'svg-gen',
+    spec: '@local/dsh-media-core/providers/svg-gen/provider',
+    kinds: ['svg'],
+    baseUrlDefault: 'http://127.0.0.1:8092',
+    modelDefault: 'unlimited-svg-q8',
+    knownModels: [],
+    note: '矢量重绘 i2svg（Unlimited-SVG 直连 llama.cpp 多模态 :8092；服务手动起）。',
+  }),
+  Object.freeze({
     id: 'video-gen',
     spec: '@local/dsh-media-core/providers/video-gen/provider',
     kinds: ['video'],

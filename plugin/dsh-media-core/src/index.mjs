@@ -1051,11 +1051,27 @@ export async function apply(ctx, config = {}) {
         if (rec?.kind === 'provider' && rec.name && rec.spec) provs.push({ spec: rec.spec, opts: rec.opts ?? {}, name: rec.name });
         else if (rec?.kind === 'model' && rec.model && rec.sha256) mods.push(rec);
       }
+      // 2026-12-11 修复（用户问「你把svg类型改不见了？」）：接管语义旧＝yml 全忽略 ⇒
+      // 接管后新增进 yml 的出厂 provider（svg-gen 等）永不注册（svg 从 kind 列表消失的根因；
+      // 客户端类型清单注册表驱动是有意设计，非 UI 改动所致）。改**加法合并**：域未有的
+      // yml provider（按 spec 对账）播种进域＋进注册列表；用户既有配置不覆盖。
+      const specName = (spec) => (/providers\/([^/]+)\//.exec(String(spec))?.[1]) || String(spec).split('/').pop() || 'unknown';
       if (provs.length || mods.length) {
         domainBacked = true;
+        const have = new Set(provs.map((x) => String(x.spec)));
+        let added = 0;
+        for (const entry of (config.providers || [])) {
+          const e = typeof entry === 'string' ? { spec: entry, opts: {}, name: null } : { spec: entry?.spec ?? entry?.module ?? null, opts: entry?.opts ?? {}, name: null };
+          if (!e.spec || have.has(String(e.spec))) continue;
+          have.add(String(e.spec));
+          const nm = e.name || specName(e.spec);
+          provs.push({ spec: e.spec, opts: e.opts, name: nm });
+          added += 1;
+          try { await cfgT.put(`provider:${nm}`, { kind: 'provider', name: nm, spec: e.spec, opts: e.opts, updatedAt: kernel.clock(), bootstrapped: true }); } catch { /* 播种失败只记日志 */ }
+        }
         providerCfg = provs;
         modelsCfg = mods;
-        log('info', `media_config 域接管配置：providers=${provs.length} models=${mods.length}（cordis.patch.yml 退为出厂默认）`);
+        log('info', `media_config 域接管配置：providers=${provs.length} models=${mods.length}（yml 出厂默认加法合并＋${added} 补播）`);
       }
     }
     if (!domainBacked) {

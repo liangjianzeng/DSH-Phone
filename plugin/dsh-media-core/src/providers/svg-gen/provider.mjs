@@ -22,13 +22,18 @@
 // 参数口径（照 ComfyUI-UnlimitedSVG 节点 README 的踩坑记录，如实转写不另立一套）：
 //   · temperature：CAD/图表 0–0.3；照片/插画 0.5–0.8（插画温度 0 会 1 万+ token 死循环）。
 //   · max_tokens：复杂图常要 1w–3w token，给小了截断出不了 </svg>。默认 30000。
-//   · 预处理偏差（如实申报）：节点官方路径把长边缩到 2048 补灰底正方形；本零依赖 provider
-//     不解码图片 ⇒ **原样发送源图**（llama.cpp mmproj 自带缩放）。要精修小字细线裁块逐转。
+//   · 参考图预处理（2026-12-11 用户裁决＋质量修）：原样喂（不降采样）——活体证明循环/崩服务
+//     根因是 prompt 槽格式与 token 溢出，不是图尺寸；原图尺寸＋正确槽格式细节高一档（251 路径）。
+//     probe 量实测 dims 进血缘；probe 坏 ⇒ 回落原图＋refPre.failed（审计可见，不静默）。
 //
-// 与其余 provider 同规：零 fetch / 零 node:http / 零 fs 写，出网一律经 `ctx.http`（§1.2）。
+// 与其余 provider 同规：零 fetch / 零 node:http，出网一律经 `ctx.http`（§1.2）；
+// fs 写仅限 tempDir 预处理 scratch（用完即删），不碰任意路径。
 'use strict';
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { perr, requireHttp, assertDeclaredParams, lineageBits, mapSubmitStatus, pickModel, peerContractCode } from '../common.mjs';
 
 const PROVIDER_NAME = 'dsh-media-provider-svg';
@@ -37,6 +42,49 @@ const RECIPE_ID = 'svg-unlimited-direct';
 const DECLARED_PARAMS = Object.freeze(['temperature', 'maxTokens', 'model']);
 // 与 ComfyUI-UnlimitedSVG 节点同口径的提取正则（首个 <svg …> 到首个 </svg>，DOTALL+IGNORECASE）。
 const SVG_RE = /<svg\b[\s\S]*?<\/svg>/i;
+
+/** ffprobe 量宽高（temp 落盘 + spawn，与 probe-ffprobe 同形）。失败 ⇒ null（不编数）。 */
+async function probeImageDims(buf, ctx) {
+  const ext = sniffMime(buf) === 'image/png' ? 'png' : 'jpg';
+  const tmp = path.join(ctx.tempDir, `svgprobe-${randomBytes(4).toString('hex')}.${ext}`);
+  try {
+    fs.writeFileSync(tmp, buf);
+    const json = await new Promise((resolve, reject) => {
+      const p = spawn('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', tmp], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      p.stdout.on('data', (d) => { out += d; });
+      p.on('error', reject);
+      p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`ffprobe exit ${code}`))));
+    });
+    const st = JSON.parse(json).streams?.find((x) => x.width && x.height);
+    return st ? { width: st.width, height: st.height } : null;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+/** 官方口径补灰底正方形（0x808080 居中）：输入方＝画布方，避免模型把竖图 letterbox 进方画布留灰条。
+ *  活体对照（2026-12-11）：补方版人物/场景比竖版完整；灰条由模型画布行为产生，落库后另做 viewBox 裁切交付。 */
+async function ffmpegPadSquareImage(buf, dims, ctx) {
+  const raw = Math.max(dims.width, dims.height);
+  const side = raw % 2 === 0 ? raw : raw + 1;
+  const src = path.join(ctx.tempDir, `svgpad-src-${randomBytes(4).toString('hex')}.${sniffMime(buf) === 'image/png' ? 'png' : 'jpg'}`);
+  const dst = path.join(ctx.tempDir, `svgpad-out-${randomBytes(4).toString('hex')}.jpg`);
+  try {
+    fs.writeFileSync(src, buf);
+    await new Promise((resolve, reject) => {
+      const p = spawn('ffmpeg', ['-v', 'error', '-y', '-i', src, '-vf', `pad=${side}:${side}:(ow-iw)/2:(oh-ih)/2:color=0x808080`, '-q:v', '2', dst], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let errBuf = '';
+      p.stderr.on('data', (d) => { errBuf += d; });
+      p.on('error', reject);
+      p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exit ${code}: ${errBuf.slice(0, 120)}`))));
+    });
+    return fs.readFileSync(dst);
+  } finally {
+    fs.rmSync(src, { force: true });
+    fs.rmSync(dst, { force: true });
+  }
+}
 
 /** mime 内容嗅探（data-url 的 mime 是提示位，llama.cpp mmproj 自带内容嗅探；嗅不出回落 png）。 */
 function sniffMime(bytes) {
@@ -135,7 +183,7 @@ export function createSvgProvider(opts = {}) {
       if (refAssets.length > 1) throw perr('BAD_SPEC', `svg i2svg 只吃单张源图（收到 ${refAssets.length} 张）→ 拒不猜`);
       const sel = pickModel(ctx, model, modelSha);
       const temperature = Number.isFinite(Number(params.temperature)) ? Number(params.temperature) : 0.0;
-      const maxTokens = Number.isFinite(Number(params.maxTokens)) ? Number(params.maxTokens) : 30000;
+      const maxTokens = Number.isFinite(Number(params.maxTokens)) ? Number(params.maxTokens) : 24000; // 2026-12-11：上下文安全档（见 body 槽位注）
       if (temperature < 0 || temperature > 1.5) throw perr('BAD_SPEC', `providerParams.temperature=${temperature} 越界（节点口径 0–1.5：CAD/图表 0–0.3，照片/插画 0.5–0.8）`);
       if (!Number.isInteger(maxTokens) || maxTokens < 256 || maxTokens > 65536) throw perr('BAD_SPEC', `providerParams.maxTokens=${maxTokens} 越界（节点口径 256–65536 整数，复杂图建议 ≥4096）`);
       return {
@@ -165,13 +213,45 @@ export function createSvgProvider(opts = {}) {
       const refBytes = ctx.readAsset(refId);
       if (!refBytes || !refBytes.length) throw perr('MODEL_MISSING', `源图 ${refId} 不在资产库 ⇒ 拒提交（不拿占位 ref 编字节）`);
       const buf = Buffer.isBuffer(refBytes) ? refBytes : Buffer.from(refBytes);
-      const dataUrl = `data:${sniffMime(buf)};base64,${buf.toString('base64')}`;
+      // 参考图自动预处理（用户裁决 2026-12-11）：大图先缩到模型友好尺寸再喂（见头注）。
+      let refBuf = buf;
+      let refMime = sniffMime(buf);
+      const refPre = { scaled: false, srcBytes: buf.length };
+      // 2026-12-11 质量修：768 降采样是误判——循环/崩服务根因是 prompt 槽格式与 token 溢出，
+      // 不是图尺寸（活体：原图尺寸＋正确槽格式 ⇒ finish stop、251 路径，细节比 768 版高一档）。
+      // 官方口径＝不降采样（节点仅长边 >2048 才动作；本图 1808 不到阈值）。probe 保留：血缘 dims 实测不编。
+      try {
+        const dims = await probeImageDims(buf, ctx);
+        if (dims) {
+          refPre.srcW = dims.width; refPre.srcH = dims.height;
+          const padded = await ffmpegPadSquareImage(buf, dims, ctx); // 官方口径：灰底补方
+          refBuf = padded; refMime = 'image/jpeg';
+          refPre.padded = true; refPre.outBytes = padded.length;
+        } else {
+          refPre.failed = 'probe-null'; // 量不出尺寸 ⇒ 原样喂，审计位如实记
+        }
+      } catch (e) {
+        refPre.failed = String(e?.message || e).slice(0, 120); // 工具链坏 ⇒ 回落原图，不静默
+      }
+      const dataUrl = `data:${refMime};base64,${refBuf.toString('base64')}`;
+      // 2026-12-11 补 provider 契约缺口：合同本假定应答含 <svg>（SVG_RE 就地提取），
+      // 但旧版只发 user 消息 ⇒ 模型自由发挥出口散文（活体败：应答开头「设计。」无 <svg>）。
+      // system 指令只约束输出形态（仅 <svg> 代码），用户 prompt/temperature/ref 逐字不动。
       const body = {
         model: task.modelId,
-        messages: [{ role: 'user', content: [
-          { type: 'image_url', image_url: { url: dataUrl } },
-          { type: 'text', text: task.prompt },
-        ]}],
+        messages: [
+          // 2026-12-11 三修（活体 T4 实测）：0.5B 级模型的**模式开关对 user 文本槽极敏感**——
+          // 自然语言指令（含「触发词＋原文拼接」「两段 text」变体）全部落进坐标散文叙事；
+          // 仅纯触发词 'SVG:' 进矢量化模式（节点同口径）。槽位约定：
+          //   · user 文本槽 ＝ 纯触发词 'SVG:'（模型契约）；
+          //   · 用户原文逐字进 system 意图槽（意图不丢；promptStyle=none 不改写纪律保持）。
+          // maxTokens 默认 30000 ⇒ 24000：图视觉 token＋生成不得超 32768 上下文
+          // （--no-context-shift，溢出即崩服务——活体：100KB 重复 token 请求打死 llama-server）。
+          { role: 'system', content: `You are an SVG vectorization engine. Your entire response must be exactly one valid <svg>...</svg> document, starting with the character < and ending with </svg>. Never output explanations, prose, coordinates, or repeated text. User redraw requirements: ${task.prompt}` },
+          { role: 'user', content: [
+            { type: 'image_url', image_url: { url: dataUrl } },
+            { type: 'text', text: 'SVG:' },
+          ]}],
         max_tokens: task.maxTokens,
         temperature: task.temperature,
         stream: false,
@@ -201,11 +281,13 @@ export function createSvgProvider(opts = {}) {
             dims,
             bytes: bytes.length,
             sha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
-            params: { temperature: task.temperature, maxTokens: task.maxTokens }, // 血缘 reproducible 位
+            params: { temperature: task.temperature, maxTokens: task.maxTokens, refPre }, // 血缘 reproducible 位（含预处理审计）
           },
         },
         // 墙钟是实测（推理主导）⇒ 报 gpuMs 让配额账 meaningful；显存未观测 ⇒ vramPeakMiB null（不猜）。
-        usage: { gpuMs: wallMs, queueWaitMs: 0, vramMs: null, vramPeakMiB: null, source: 'measured' },
+        // 2026-12-11：inline 直取**无队列**⇒ queueWaitMs 未观测 ⇒ null（不报编造的 0；
+        // 落库闸 PLACEHOLDER_ZERO 拒 usage.* 的无数值来源 0——活体：生成成功却被拦在 persist）。
+        usage: { gpuMs: wallMs, queueWaitMs: null, vramMs: null, vramPeakMiB: null, source: 'measured' },
       };
     },
 
@@ -227,7 +309,7 @@ export function createSvgProvider(opts = {}) {
         lineage: lineageBits({
           provider: PROVIDER_NAME, service: SERVICE, recipe: RECIPE_ID, recipeSha16: null,
           model: sel.model, modelSha: sel.modelSha, seed: null,
-          params: { temperature: params.temperature ?? null, maxTokens: params.maxTokens ?? null },
+          params: { temperature: params.temperature ?? null, maxTokens: params.maxTokens ?? null, refPadded: params.refPre?.padded ?? null, refPreFailed: params.refPre?.failed ?? null },
         }),
         evidenceBits: { host: 'llama-server-oai-svg', modelId: sel.model, modelShaSource: sel.modelShaSource, providerVersion: provider.version },
       }];

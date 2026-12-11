@@ -449,9 +449,28 @@ export function createWorkerChannel(opts = {}) {
   // ── 四个 op ──────────────────────────────────────────────────────────
   async function http(opts2 = {}) {
     const id = opts2.id || nextId('http');
+    // 2026-12-11 修复（svg 提交 FrameTooLarge 3664023 B）：请求体（参考图 base64 data-url 量级 MB）
+    // 超 64KB 帧上限 ⇒ 按 §2.4 纪律走 fileRef：落盘 tempDir 传 bodyFile（worker 侧 resolveInTemp
+    // 已读，与 auth fileRef 同口径；响应侧 fileRef 重建本就在，补请求侧对称）。
+    let bodyJson = opts2.bodyJson;
+    let bodyFile = opts2.bodyFile;
+    if (bodyJson !== undefined) {
+      const raw = typeof bodyJson === 'string' ? bodyJson : JSON.stringify(bodyJson);
+      if (Buffer.byteLength(raw, 'utf8') > maxFrameBytes - 4096) {
+        const abs = path.join(tempDir, `req-${id}-${crypto.randomBytes(4).toString('hex')}.body`);
+        fs.writeFileSync(abs, raw, 'utf8');
+        bodyFile = path.relative(tempDir, abs);
+        bodyJson = undefined;
+        // worker buildBody 对 bodyFile 默认 octet-stream ⇒ JSON 端点 hang up（活体：socket hang up）。
+        // offload 时显式带上调用方形态的 content-type（bodyJson 序列化体 ⇒ application/json）。
+        if (typeof bodyJson === 'undefined' && opts2.bodyJson !== undefined && typeof opts2.bodyJson !== 'string') {
+          opts2.headers = { ...(opts2.headers || {}), 'content-type': 'application/json' };
+        }
+      }
+    }
     const frame = await request('http', {
-      id, method: opts2.method || (opts2.bodyJson !== undefined || opts2.bodyFile ? 'POST' : 'GET'),
-      url: opts2.url, headers: opts2.headers, bodyJson: opts2.bodyJson, bodyFile: opts2.bodyFile,
+      id, method: opts2.method || (bodyJson !== undefined || bodyFile ? 'POST' : 'GET'),
+      url: opts2.url, headers: opts2.headers, bodyJson, bodyFile,
       timeoutMs: opts2.timeoutMs, deadline: opts2.deadline, idemKey: opts2.idemKey, authKind: opts2.authKind, traceId: opts2.traceId,
     }, { authRef: opts2.authRef });
     // 负控专用：泄漏 canary 到日志，证明「grep 0 命中」不是空跑（判据的 anti-vacuity）

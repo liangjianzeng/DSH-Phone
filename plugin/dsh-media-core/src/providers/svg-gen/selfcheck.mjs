@@ -15,6 +15,8 @@
 'use strict';
 
 import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { createSvgProvider } from './provider.mjs';
 import { peerContractCode } from '../common.mjs';
@@ -37,7 +39,8 @@ function contractRe() {
   try { return new RegExp(peerContractCode()); } catch { return /VOCAB_UNKNOWN|DEPENDENCY_MISSING/; }
 }
 
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+// 2026-12-11 钉同步：真 1×1 PNG（假字节 ffprobe 量不出 ⇒ probe-null 进血缘；魔数不变，嗅探钉不受影响）
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 
 /** 内存假 llama-server：只服务 /health（GET）与 /v1/chat/completions（POST），别的都 404。
@@ -52,6 +55,8 @@ function makeLlama({
   const calls = [];
   const ctx = {
     runId: 'svg-selfcheck-run',
+    // 2026-12-11 钉同步：参考图预处理要 tempDir scratch（假 ctx 补齐，否则 path.join(undefined) 响亮失败）
+    tempDir: fs.mkdtempSync(path.join(os.tmpdir(), 'svg-selfcheck-')),
     log: () => {},
     http: async (req) => {
       calls.push({ method: req.method || 'GET', url: req.url, bodyJson: req.bodyJson });
@@ -115,8 +120,9 @@ async function main() {
     ok('3 recipe.id=svg-unlimited-direct ＋ sha16 是 16 位 hex',
       task.recipe?.id === 'svg-unlimited-direct' && /^[0-9a-f]{16}$/.test(task.recipe?.sha16 || ''),
       JSON.stringify(task.recipe));
-    ok('3 缺省参数落位：temperature 0.0 / maxTokens 30000（节点口径）',
-      task.temperature === 0 && task.maxTokens === 30000, JSON.stringify({ t: task.temperature, mt: task.maxTokens }));
+    // 2026-12-11 钉同步（披露）：maxTokens 默认 30000 ⇒ 24000（上下文安全档：视觉 token＋生成 ≤32768，溢出崩服务活体）
+    ok('3 缺省参数落位：temperature 0.0 / maxTokens 24000（上下文安全档）',
+      task.temperature === 0 && task.maxTokens === 24000, JSON.stringify({ t: task.temperature, mt: task.maxTokens }));
     ok('3 compile 期零请求（纯翻译：calls 空）', t.calls.length === 0, `calls=${t.calls.length}`);
 
     let e = null;
@@ -161,13 +167,20 @@ async function main() {
       typeof r.usage?.gpuMs === 'number' && r.usage?.source === 'measured' && r.usage?.vramPeakMiB === null,
       JSON.stringify(r.usage));
     const sent = t.calls.find((c) => c.url.includes('/v1/chat/completions'));
-    const imgPart = sent?.bodyJson?.messages?.[0]?.content?.[0];
-    ok('4 源图内联成 data-url（image_url part，png 嗅探）＋ text part 带触发词',
-      imgPart?.type === 'image_url' && String(imgPart?.image_url?.url || '').startsWith('data:image/png;base64,') &&
-      sent?.bodyJson?.messages?.[0]?.content?.[1]?.text === 'SVG:',
+    // 2026-12-11 钉同步（披露）：system 指令补进（输出形态契约）⇒ user 消息不在 index 0，按 role 查。
+    const msgs4 = sent?.bodyJson?.messages || [];
+    const um4 = msgs4.find((m) => m.role === 'user');
+    const imgPart = um4?.content?.[0];
+    // 2026-12-11 钉同步（披露）：官方口径补灰底正方形经 ffmpeg 重编码 ⇒ data-url 恒为 jpeg（原 png 亦然）；
+    // probe 失败回落原图时才见原 mime（另案不钉）。
+    ok('4 源图内联成 data-url（image_url part，补方重编码 jpeg）＋ text part 带触发词',
+      imgPart?.type === 'image_url' && String(imgPart?.image_url?.url || '').startsWith('data:image/jpeg;base64,') &&
+      um4?.content?.[1]?.text === 'SVG:',
       JSON.stringify({ t: imgPart?.type, u: String(imgPart?.image_url?.url || '').slice(0, 28) }));
+    ok('4b system 指令在场（仅 SVG 输出形态契约；用户 prompt 逐字不动）',
+      msgs4[0]?.role === 'system' && /svg/i.test(String(msgs4[0]?.content || '')), JSON.stringify(String(msgs4[0]?.content || '')).slice(0, 40));
     ok('4 请求体 max_tokens/temperature/stream:false 落位',
-      sent?.bodyJson?.max_tokens === 30000 && sent?.bodyJson?.temperature === 0 && sent?.bodyJson?.stream === false,
+      sent?.bodyJson?.max_tokens === 24000 && sent?.bodyJson?.temperature === 0 && sent?.bodyJson?.stream === false,
       JSON.stringify({ mt: sent?.bodyJson?.max_tokens, t: sent?.bodyJson?.temperature, s: sent?.bodyJson?.stream }));
   }
 
@@ -183,7 +196,7 @@ async function main() {
     const p2 = createSvgProvider({ baseUrl: BASE });
     await p2.submit(p2.compile(svgSpec(), t2.ctx), t2.ctx);
     const sent = t2.calls.find((c) => c.url.includes('/v1/chat/completions'));
-    const url = sent?.bodyJson?.messages?.[0]?.content?.[0]?.image_url?.url || '';
+    const url = (sent?.bodyJson?.messages || []).find((m) => m.role === 'user')?.content?.[0]?.image_url?.url || '';
     ok('5 JPEG magic ⇒ data:image/jpeg（sniffMime 嗅内容字节，不只看提示位）',
       url.startsWith('data:image/jpeg;base64,'), url.slice(0, 28));
   }
@@ -223,7 +236,7 @@ async function main() {
     const lin = arts[0].lineage || {};
     ok('7 lineage：provider/service/recipe/model 登记 ＋ params temperature/maxTokens 进血缘',
       lin.provider === 'dsh-media-provider-svg' && lin.service === 'svc-svg-local' && lin.recipe === 'svg-unlimited-direct' &&
-      lin.model === 'unlimited-svg-q8' && lin.params?.maxTokens === 30000,
+      lin.model === 'unlimited-svg-q8' && lin.params?.maxTokens === 24000 && lin.params?.refPreFailed === null,
       JSON.stringify({ p: lin.provider, s: lin.service, r: lin.recipe, m: lin.model, pm: lin.params }));
     await throwsAsync('7 artifacts 缺 inline.svgText ⇒ BAD_SPEC（不拿占位文件冒充产物）',
       async () => { await p.artifacts({ inline: {} }, t.ctx); }, /BAD_SPEC/);
@@ -246,8 +259,15 @@ async function main() {
   {
     const src = fs.readFileSync(new URL('./provider.mjs', import.meta.url), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    ok('9 机检：provider.mjs 零 fetch / 零 node:http / 零 fs 写（出网一律经 ctx.http，§1.2）',
-      !/\bfetch\s*\(/.test(src) && !/node:http/.test(src) && !/writeFile|appendFile|createWriteStream/.test(src), '0 命中');
+    // 2026-12-11 钉同步（披露）：用户裁决参考图预处理 ⇒ tempDir scratch 写放行
+    // （svgprobe-/svgref- 前缀、用完即删）；仍零 fetch / 零 node:http / 零任意路径写。
+    const writes = src.match(/writeFileSync\([^)]*\)/g) || [];
+    ok('9 机检：provider.mjs 零 fetch / 零 node:http；fs 写仅限 tempDir scratch（用完即删）',
+      !/\bfetch\s*\(/.test(src) && !/node:http/.test(src) &&
+      writes.length > 0 && writes.every((w) => /writeFileSync\((tmp|src|dst),/.test(w)) &&
+      // 2026-12-11 钉同步（披露）：降采样分支删除后 scratch join 仅剩 probe 一处 ⇒ 阈值 3⇒1。
+      (src.match(/path\.join\(ctx\.tempDir/g) || []).length >= 1 && !/appendFile|createWriteStream/.test(src),
+      JSON.stringify({ writes: writes.length, tempJoins: (src.match(/path\.join\(ctx\.tempDir/g) || []).length }));
   }
 }
 

@@ -432,8 +432,12 @@ export function createMediaKernel(opts = {}) {
       // refAssets 字节取回：资产库是唯一来源（内容寻址对象），provider 不自己读任意路径。
       // 缺席/形状不合/库没有 ⇒ null（调用方响亮拒，不拿占位字节冒充 ref）。
       function readAsset(id) {
-        if (typeof id !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(id)) return null;
-        const p = path.join(home.objects, id.slice(7, 9), id);
+        // 2026-12-11 修复（用户 svg 提交被 MODEL_MISSING 拒）：UI/资产库给的 id 是横杠形
+        // sha256-<hex>（media_asset list 的 assetId 即此形），磁盘对象文件名是冒号形 ⇒
+        // 先归一再拼路径（与 tools/index.mjs colonIdOf 同口径），两形都认。
+        const sid = typeof id === 'string' && id.startsWith('sha256-') ? `sha256:${id.slice(7)}` : id;
+        if (typeof sid !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(sid)) return null;
+        const p = path.join(home.objects, sid.slice(7, 9), sid);
         if (!fs.existsSync(p)) return null;
         return fs.readFileSync(p);
       }

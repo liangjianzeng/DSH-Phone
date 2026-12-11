@@ -291,7 +291,9 @@ const hasAttr = (name) => Object.assign(((e) => e.props && name in e.props), { l
   ok(!!drv.q(attr('data-media-scene-studio', true)), '① 切 scene ⇒ SceneStudio 出形');
   ok(!drv.q(attr('data-media-create-kind', true)), '① scene 形态下标准表单让位（kind 锚点不在）');
   // 切回标准创作 ⇒ 锚点全部回来（切换不破坏表单）
-  await drv.click(attr('data-media-scene-back-std', true));
+  // 2026-12-11 钉同步（披露）：back 钮退役——切换统一为分段控件，scene 形态下点 std 键回。
+  ok(!!drv.q(attr('data-media-create-mode', 'std')), '① scene 形态下分段控件在场（切换风格统一）');
+  await drv.click(attr('data-media-create-mode', 'std'));
   ok(!!drv.q(attr('data-media-create-kind', true)) && !!drv.q(attr('data-media-create-prompt', true)) && !!drv.q(attr('data-media-create-submit', true)),
     '① 切回 std ⇒ 标准表单锚点完好（切换不破坏）');
   for (const d of inst.reg.disposers) d();
