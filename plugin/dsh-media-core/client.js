@@ -159,7 +159,7 @@ window.__ModuleLoader__.load({
 
     const DICT = {
       en: {
-        thumbnail: 'image asset', audio: 'audio asset', video: 'video first frame',
+        thumbnail: 'image asset', audio: 'audio asset', video: 'video first frame', svg: 'vector asset',
         pending: 'awaiting artifact…', progress: 'progress',
         // M1 升级（2026-12-09）：行内联形态按真实数据定形后新增的通用形态与状态词
         asset: 'media asset', job: 'job',
@@ -193,6 +193,11 @@ window.__ModuleLoader__.load({
         createRefLabel: 'Ref image (mode source)', createRefHint: 'Pick/upload an image ⇒ switches to a ref recipe; omitted W×H ⇒ derived from source aspect',
         createRefNone: 'No ref', createRefEmpty: 'Repo has no image assets — upload or capture one',
         createRefUnsupported: 'This backend declares no ref recipe (i2v/i2i not landed)', createR2vUnsupported: 'r2v: no engine declares it (maxRefs=1) — not opened',
+        // 2026-12-11 SVG（Unlimited-SVG 图片重绘）：源图＝重绘对象；prompt 可选（触发词 SVG:）；温度分档 guidance（插画 temp 0 循环）。
+        createSvgPromptHint: 'Optional — leave empty for pure vectorization (model trigger "SVG:"); or give a short instruction',
+        createSvgNeedSource: 'SVG redraw needs a source image — pick or upload one below',
+        createSvgRefHint: 'Pick/upload the image to redraw into an editable layered SVG',
+        createSvgTempHint: 'Temperature: CAD/charts 0–0.3; photos/illustrations 0.5–0.8 (temp 0 loops 10k+ tokens on illustrations)',
         // 2026-12-09 r2v：多选提示＋计数＋<Picture i> 约定（节点 description：prompt 用 <Picture i> 按序指名参考图，1-based）。
         createRefR2vHint: 'r2v: pick reference images (subject refs, not first frames) — refer to each in the prompt as <Picture 1>, <Picture 2>… in order',
         createRefMultiSelected: 'Selected {n}/{max} reference images',
@@ -212,7 +217,7 @@ window.__ModuleLoader__.load({
         resDerivedExplicit: 'Your resolution {w}×{h} wins — overrides reference ratio',
         resConflictWarn: 'Different ratio than the reference image: it will be cropped/stretched to fit',
         resFollowRef: 'Follow reference ratio',
-        createNoCaps: 'No provider registered yet — add one under Settings → Providers (built-in type catalog: pick a type, fill the service address — effective immediately, no restart). Kinds shown are fallback candidates only.',
+        createNoCaps: 'No provider registered yet — open the media panel (left sidebar) → Services tab → "+ Add service" (built-in type catalog: pick a type, fill the service address — effective immediately, no restart). Kinds shown are fallback candidates only.',
         createCapsFailed: 'Capability lookup failed — kind list may be stale', createCapsOffline: 'Capability feed not connected — kind list is a fallback candidate set.',
         createHint: 'Fills this conversation as a media_generate request; the approval card (egress/cost) still requires your confirmation. Track progress in the Queue tab.',
         providersSection: 'Providers', fleetSection: 'Fleet', quotaSection: 'Quota',
@@ -245,8 +250,13 @@ window.__ModuleLoader__.load({
         cfgAutoModelNote: 'On save, this model\'s sha256/license will be auto-registered from the known-weights catalog (provenance in the catalog note)',
         cfgAutoModelDone: 'Model "{m}" auto-registered from the known-weights catalog (sha256/license facts from the catalog note)',
         cfgSetupHint: 'No backend service configured yet. Click "+ Add provider" above: pick a built-in type, fill the service address (a local or remote existing service — e.g. http://127.0.0.1:8188 or a Tailscale address). Saving takes effect immediately, no restart. Known weights: sha256/license fillable from the catalog in one click.',
-        cfgNoSvcHint: 'No service registered yet — configure under DSH Settings → Providers: pick a built-in type and fill the address to connect a local/remote existing service (no restart).',
-        cfgNoModelHint: 'No model registered yet — DSH Settings → Providers → Models: known weights fill sha256/license from the catalog in one click.',
+        cfgNoSvcHint: 'No service configured yet — click "+ Add service" above: pick a built-in type, fill the address to connect a local/remote existing service (effective on save, no restart).',
+        cfgNoModelHint: 'No model registered yet — click "+ Register model" above: known weights fill sha256/bytes/license from the catalog in one click.',
+        // 2026-12-11 面板内配置（用户裁决：查询列表与设置不割裂）：服务/模型页签就地增删改。
+        cfgAddService: '+ Add service', cfgEdit: 'Edit',
+        cfgRegisteredSection: 'Registered models (deployment-side)',
+        cfgRegisteredNote: 'Registrations are the deployment-side truth for the persist gate (media_models); the list above is service-side observation (present/last seen) — two sources, neither impersonates the other.',
+        cfgNoObservedHint: 'No service-side models reported yet — deployment-side registrations are below under "Registered models".',
         // dock 紧凑化（2026-12-06 用户裁决：手机端挤压，只留图标+计数）：
         // dockQueue 不再作可见文本，改作无障碍标签（aria-label）；可见文案＝图标+数字
         dockQueue: 'media queue',
@@ -287,7 +297,7 @@ window.__ModuleLoader__.load({
         createPathHint: 'path required',
         createResPresetHint: 'preset tiers of the registered recipe; explicit W×H overrides the preset',
         // 批次 F（2026-12-08）：创作页默认值/快捷档位/参数标签人性化（"裸奔"根治）
-        ppSteps: 'Steps', ppCfg: 'CFG', ppSampler: 'Sampler', ppScheduler: 'Scheduler',
+        ppSteps: 'Steps', ppCfg: 'CFG', ppSampler: 'Sampler', ppScheduler: 'Scheduler', ppTemperature: 'Temperature', ppMaxTokens: 'Max tokens',
         ppDenoise: 'Denoise', ppSeed: 'Seed', ppBatch: 'Batch', ppFilenamePrefix: 'Filename prefix',
         ppRecipeId: 'Recipe ID', ppPreset: 'Preset', ppEngine: 'Engine',
         ppLength: 'Frames', ppFps: 'FPS (frames/s)',
@@ -419,7 +429,7 @@ window.__ModuleLoader__.load({
         sceneTheaterFilmApprove: 'Approve chain film',
       },
       zh: {
-        thumbnail: '图像产物', audio: '音频产物', video: '视频产物',
+        thumbnail: '图像产物', audio: '音频产物', video: '视频产物', svg: '矢量产物',
         pending: '等待产物…', progress: '进度',
         // M1 升级（2026-12-09）：行内联形态按真实数据定形后新增的通用形态与状态词
         asset: '媒体产物', job: '作业',
@@ -453,6 +463,11 @@ window.__ModuleLoader__.load({
         createRefLabel: '参考图（模式来源）', createRefHint: '选图/上传 ⇒ 切参考图配方；不给分辨率 ⇒ 按原图比例派生',
         createRefNone: '无参考图', createRefEmpty: '仓库无图像资产——可上传或拍照',
         createRefUnsupported: '当前后端无参考图配方（i2v/i2i 未落地）', createR2vUnsupported: 'r2v：无引擎声明（maxRefs=1），未开放',
+        // 2026-12-11 SVG（Unlimited-SVG 图片重绘）：源图＝重绘对象；prompt 可选（触发词 SVG:）；温度分档 guidance（插画 temp 0 循环）。
+        createSvgPromptHint: '可留空——留空＝纯矢量化（模型触发词 "SVG:"）；也可给短指令',
+        createSvgNeedSource: 'SVG 重绘需要源图——请在下方选图或上传',
+        createSvgRefHint: '选图/上传要重绘成可编辑分层 SVG 的源图',
+        createSvgTempHint: '温度：CAD/图表 0–0.3，照片/插画 0.5–0.8（插画温度 0 会 1 万+ token 循环不收敛）',
         // 2026-12-09 r2v：多选提示＋计数＋<Picture i> 约定（节点 description：prompt 用 <Picture i> 按序指名参考图，1-based）。
         createRefR2vHint: 'r2v：选参考图（主体参考，非首帧）——提示词里用 <Picture 1>、<Picture 2>… 按序指名每张图片',
         createRefMultiSelected: '已选 {n}/{max} 张参考图',
@@ -472,7 +487,7 @@ window.__ModuleLoader__.load({
         resDerivedExplicit: '当前用你的分辨率 {w}×{h}（覆盖参考图比例）',
         resConflictWarn: '与参考图比例不同——参考图将被裁切/拉伸适配你的分辨率',
         resFollowRef: '跟随参考图比例',
-        createNoCaps: '尚无已注册 provider——请到 设置→Provider 凭据 添加（内置类型目录：选类型填服务地址即连本机/远程服务，免重启）；当前类型仅为兜底候选。',
+        createNoCaps: '尚无已注册 provider——请打开左侧栏「媒体」→ 服务页签「+ 添加服务」（内置类型目录：选类型填服务地址即连本机/远程服务，免重启）；当前类型仅为兜底候选。',
         createCapsFailed: '能力清单获取失败——类型列表可能过期', createCapsOffline: '能力数据缝未接通——类型列表为兜底候选集。',
         createHint: '将向本会话填入一条 media_generate 请求；出网/费用确认卡仍需你手动确认。生成进度可到队列页签跟踪。',
         providersSection: 'Provider 凭据', fleetSection: 'Fleet', quotaSection: '配额',
@@ -505,8 +520,13 @@ window.__ModuleLoader__.load({
         cfgAutoModelNote: '保存时将按已知权重目录自动登记该模型的 sha256/许可事实（出处见目录注记）',
         cfgAutoModelDone: '模型「{m}」已按已知权重目录自动登记（sha256/许可事实取自目录注记）',
         cfgSetupHint: '还没有配置任何后端服务。点上方「+ 添加 Provider」：选内置类型，填服务地址（本机或远程已有服务都行，如 http://127.0.0.1:8188 或 Tailscale 地址）——保存即生效、免重启。已知权重的 sha256/许可可在目录一键填入。',
-        cfgNoSvcHint: '还没有登记服务——到 DSH 设置 → Provider 凭据 配置：选内置类型、填服务地址即连本机/远程已有服务（免重启）。',
-        cfgNoModelHint: '还没有登记模型——DSH 设置 → Provider 凭据 → 模型段：已知权重可从目录一键填入 sha256/许可。',
+        cfgNoSvcHint: '还没有配置服务——点上方「+ 添加服务」：选内置类型、填服务地址即连本机/远程已有服务（保存即生效、免重启）。',
+        cfgNoModelHint: '还没有登记模型——点上方「+ 登记模型」：已知权重可从目录一键填入 sha256/bytes/许可。',
+        // 2026-12-11 面板内配置（用户裁决：查询列表与设置不割裂）：服务/模型页签就地增删改。
+        cfgAddService: '+ 添加服务', cfgEdit: '编辑',
+        cfgRegisteredSection: '已登记模型（部署侧）',
+        cfgRegisteredNote: '登记模型是 persist 闸门（media_models 对账）的部署侧真值；上方清单是服务侧观测（在库/最近可见）——两源各表各的，不互相冒充。',
+        cfgNoObservedHint: '服务侧还没上报模型——部署侧登记见下方「已登记模型」。',
         dockQueue: '媒体队列',
         panelTitle: '媒体', backToChat: '返回会话',
         // 批次 A（2026-12-08 UX 全面优化）：列表人性化——字段标签/友好标题/列表工具
@@ -545,7 +565,7 @@ window.__ModuleLoader__.load({
         createPathHint: '需填路径',
         createResPresetHint: '预设档位来自已注册配方；显式宽×高优先于档位',
         // 批次 F（2026-12-08）：创作页默认值/快捷档位/参数标签人性化（"裸奔"根治）
-        ppSteps: '步数', ppCfg: 'CFG', ppSampler: '采样器', ppScheduler: '调度器',
+        ppSteps: '步数', ppCfg: 'CFG', ppSampler: '采样器', ppScheduler: '调度器', ppTemperature: '温度', ppMaxTokens: '最大 token',
         ppDenoise: '去噪强度', ppSeed: '种子', ppBatch: '批次', ppFilenamePrefix: '文件名前缀',
         ppRecipeId: '配方 ID', ppPreset: '预设档位', ppEngine: '引擎',
         ppLength: '帧数', ppFps: '帧率（帧/秒）',
@@ -691,6 +711,7 @@ window.__ModuleLoader__.load({
 
     function kindToShape(kind) {
       if (kind === 'image') return 'image';
+      if (kind === 'svg') return 'svg';
       if (kind === 'video') return 'video';
       if (kind === 'music' || kind === 'voice') return 'audio';
       return 'pending'; // train/未识别 ⇒ 不猜形态
@@ -745,7 +766,7 @@ window.__ModuleLoader__.load({
       // media_generate / media_service 无 args ⇒ 保持 pending（不猜内容）
       // 缩略：图像形态 + 真 assetId ⇒ 内容寻址字节面（与 Host tools list 的 objectUrl 同口径）
       let thumbUrl = null;
-      if (shape === 'image' && result && Array.isArray(result.assetIds) && typeof result.assetIds[0] === 'string') {
+      if ((shape === 'image' || shape === 'svg') && result && Array.isArray(result.assetIds) && typeof result.assetIds[0] === 'string') {
         thumbUrl = `${OBJECTS_ROUTE}/${encodeURIComponent(result.assetIds[0])}`;
       }
       return { shape, state, thumbUrl };
@@ -759,6 +780,13 @@ window.__ModuleLoader__.load({
           h('rect', { x: 1.5, y: 2.5, width: 13, height: 11, rx: 2 }),
           h('circle', { cx: 5.5, cy: 6.5, r: 1.4 }),
           h('path', { d: 'M2.5 12.5 L6 9 L8.5 11.5 L11 8.5 L13.5 12.5' }));
+      }
+      if (kind === 'svg') {
+        // 矢量形：贝塞尔曲线＋两端锚点（区别于 image 相框 / audio 波形 / video 播放键）
+        return h('svg', svgProps,
+          h('path', { d: 'M3 12.5 C3 6.5, 13 9.5, 13 3.5' }),
+          h('circle', { cx: 3, cy: 12.5, r: 1.3, fill: 'currentColor', stroke: 'none' }),
+          h('circle', { cx: 13, cy: 3.5, r: 1.3, fill: 'currentColor', stroke: 'none' }));
       }
       if (kind === 'audio') {
         // 波形：五根高低错落的竖线（比旧三条更明确是"声音"）
@@ -796,7 +824,7 @@ window.__ModuleLoader__.load({
       const model = mediaInlineModel(name, props);
       const kind = model.shape;
       const LABELS = {
-        image: label.thumbnail, audio: label.audio, video: label.video,
+        image: label.thumbnail, audio: label.audio, video: label.video, svg: label.svg,
         asset: label.asset, job: label.job, pending: label.pending,
       };
       const box = {
@@ -1918,11 +1946,44 @@ function assetPreview(item, t, onImageClick, altText) {
         h('span', { style: PS.cell, 'data-media-record-field': 'visibility' }, h('span', { style: PS.key }, `${fieldLabel('visibility', t)}:`), h('span', { style: PS.val }, present(v.visibility, t))));
     }
 
+    // ── 面板内配置层（2026-12-11 用户裁决：查询列表与设置不割裂）────────────
+    // services/models 页签从「只读查询」升级为「配置面」：增删改就地做，不再让用户
+    // 跳去 DSH 全局设置找入口。数据缝不另起——panelInject 给每个页签的 loadRemote
+    // 通用通道（remote 主、fetch 备）走 config 命名空间（Host kernel.configApi）。
+    // 句柄缺席（旧注入/判据环境）⇒ cfgAvailable=false，配置层整块不渲染，
+    // 列表面与旧版逐字一致（svcAction 缺席同款降级纪律）。
+    function useConfigLayer(props) {
+      const loadRemote = props && typeof props.loadRemote === 'function' ? props.loadRemote : null;
+      const [cfg, setCfg] = useState(null);
+      const [cfgError, setCfgError] = useState(null);
+      const reload = useCallback(() => {
+        if (!loadRemote) return;
+        Promise.resolve(loadRemote('config', { action: 'list' }))
+          .then((out) => { setCfg(out && typeof out === 'object' ? out : null); setCfgError(null); })
+          .catch((e) => setCfgError(e && e.message ? String(e.message) : String(e)));
+      }, [loadRemote]);
+      useEffect(() => { reload(); }, [reload]);
+      // 配置写缝：mutate 后重拉配置层＋列表（props.refresh＝MediaTabBody 的 doLoad）。
+      // 返回值带出（saveProvider 的 modelAutoRegistered 供保存后提示）。
+      const mutate = (action, args) => {
+        if (!loadRemote) return Promise.reject(new Error('DEPENDENCY_MISSING: loadRemote 缝缺席'));
+        return Promise.resolve(loadRemote('config', { action, ...(args || {}) })).then((out) => {
+          reload();
+          if (props && typeof props.refresh === 'function') props.refresh();
+          return out;
+        });
+      };
+      return { cfg, cfgError, reload, mutate, cfgAvailable: !!loadRemote };
+    }
+
     // ── Services 页签（media_service{action:"list"}，:389-395）──────────────
     // 记录字段：id / provider / running / endpoint / lanes / observationOnly /
     // containment / mode（逐字，2026-12-08 补 mode 与 m1_ui 锚点对齐——Host 恒下发，
     // UI 渲染它才守"锚点=UI 可渲染字段"的契约）。containment 的 'unverified' 是
     // Host 下发的合法值，原样呈现；endpoint/lanes/mode 缺失走"未知"。
+    // 2026-12-11 面板内配置：本页兼「服务配置面」——就地添加/编辑/删除 provider、
+    // 凭据 subsection 同页（configApi 经 loadRemote）。列表行=运行态，配置态
+    // （spec/opts/注册与否）来自 config.list，两源按名字对齐、各表各的。
     function ServicesPanel(props) {
       const t = props && props.t;
       const payload = props && props.data;
@@ -1933,6 +1994,23 @@ function assetPreview(item, t, onImageClick, altText) {
       // 起停行内结果（2026-12-07）：id → {busy, text, ok}。start/stop 走确认票
       // （'起服务'），票批了才动进程；拒了/失败都如实上屏，不装已起停。
       const [lifecycleState, setLifecycleState] = useState({});
+      // 批次 A（2026-12-08）：列表工具状态（搜索/筛选 provider/分页）。
+      const [query, setQuery] = useState('');
+      const [filterVal, setFilterVal] = useState('');
+      const [page, setPage] = useState(1);
+      // 2026-12-11：面板内配置层（服务 CRUD＋凭据＋类型目录都在本页）。
+      const cfgLayer = useConfigLayer(props);
+      const cfg = cfgLayer.cfg;
+      const cfgProviders = cfg && Array.isArray(cfg.providers) ? cfg.providers : [];
+      const cfgCredentials = cfg && Array.isArray(cfg.credentials) ? cfg.credentials : [];
+      // 注册表实况对账：config.registeredProviders 是数组才判「未入册」（缺席不判，
+      // 免得把「没上报」渲染成「全部加载失败」）。
+      const hasRegInfo = !!(cfg && Array.isArray(cfg.registeredProviders));
+      const registered = new Set(hasRegInfo ? cfg.registeredProviders : []);
+      const [showProviderForm, setShowProviderForm] = useState(false);
+      const [editingProvider, setEditingProvider] = useState(null);
+      const [showCredentialForm, setShowCredentialForm] = useState(false);
+      const [notice, setNotice] = useState(null);
       const svcAction = props && typeof props.svcAction === 'function' ? props.svcAction : null;
       const doProbe = (id) => {
         if (!svcAction) return;
@@ -1962,68 +2040,153 @@ function assetPreview(item, t, onImageClick, altText) {
           })
           .catch((e) => setLifecycleState((s) => ({ ...s, [id]: { busy: false, ok: false, text: `${tk(t, 'svcActionFailed')}: ${e && e.message ? e.message : String(e)}` } })));
       };
-      // 批次 A（2026-12-08）：列表工具状态（搜索/筛选 provider/分页）。
-      const [query, setQuery] = useState('');
-      const [filterVal, setFilterVal] = useState('');
-      const [page, setPage] = useState(1);
+      // 行级配置动作（2026-12-11）：编辑＝同名重存（registerProvider 是覆盖语义，
+      // registry.set 同名即替换）；删除＝removeProvider（摘注册表＋服务行＋配置条目
+      // 三处同进退）。confirm 走宿主 window.confirm（缺席直接执行——设置页同款纪律）。
+      const rowId = (row) => ((row && (row.id || row.provider)) || null);
+      const providerEntryFor = (row) => {
+        const id = rowId(row);
+        return id ? (cfgProviders.find((p) => p && p.name === id) ?? null) : null;
+      };
+      const startEdit = (row) => {
+        const e = providerEntryFor(row);
+        if (!e) return;
+        setEditingProvider(e); setShowProviderForm(true);
+      };
+      const removeRow = (row) => {
+        const id = rowId(row);
+        if (!id) return;
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(tk(t, 'removeConfirm'))) return;
+        cfgLayer.mutate('removeProvider', { name: id })
+          .then(() => setNotice(null))
+          .catch(() => { /* 写失败不弹窗：cfgError 位与下一轮重拉如实呈现 */ });
+      };
+      const saveProviderFromPanel = (v) => cfgLayer.mutate('saveProvider', v).then((out) => {
+        setShowProviderForm(false); setEditingProvider(null);
+        const auto = out && out.modelAutoRegistered;
+        setNotice(auto ? tk(t, 'cfgAutoModelDone').replace('{m}', String(auto)) : null);
+      });
       const svcFilterOptions = services ? [...new Set(services.map((s) => s && s.provider).filter(Boolean))] : [];
       const svcTool = applyListTools(services, { query, filter: filterVal ? { field: 'provider', value: filterVal } : null, page });
+      // 已登记但无服务行的 provider（saveProvider/boot 播种失败等边缘）：合成行如实
+      // 列出（running=未知不编数），编辑/删除同排——「保存了却看不见」不许发生。
+      const svcNames = new Set((services || []).map(rowId).filter(Boolean));
+      const configOnly = cfgLayer.cfgAvailable ? cfgProviders.filter((p) => p && p.name && !svcNames.has(p.name)) : [];
+      // 行操作按钮排（探活/起停＝运行态动作；编辑/删除＝配置动作）——两族各自
+      // 句柄在场才渲染（svcAction/cfgAvailable 缺席纪律）。
+      const rowActions = (svc, id) => {
+        const ps = id ? probeState[id] : null;
+        const ls = id ? lifecycleState[id] : null;
+        const managed = !!(svc && svc.mode === 'managed');
+        const entry = cfgLayer.cfgAvailable && id ? providerEntryFor(svc) : null;
+        const notReg = cfgLayer.cfgAvailable && hasRegInfo && id && !registered.has(id);
+        if (!svcAction && !(cfgLayer.cfgAvailable && id)) return null;
+        return h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+          svcAction && id
+            ? h('button', {
+              type: 'button', style: { ...PS.btn, opacity: ps && ps.busy ? 0.6 : 1 },
+              disabled: !!(ps && ps.busy),
+              onClick: () => doProbe(id), 'data-media-svc-probe': id,
+            }, ps && ps.busy ? tk(t, 'svcProbing') : tk(t, 'svcProbe'))
+            : null,
+          svcAction && id && managed
+            ? h('button', {
+              type: 'button', style: { ...PS.btn, opacity: ls && ls.busy ? 0.6 : 1 },
+              disabled: !!(ls && ls.busy),
+              onClick: () => doLifecycle(id, 'start'), 'data-media-svc-start': id,
+            }, ls && ls.busy ? tk(t, 'svcStarting') : tk(t, 'svcStart'))
+            : null,
+          svcAction && id && managed
+            ? h('button', {
+              type: 'button', style: { ...PS.btn, opacity: ls && ls.busy ? 0.6 : 1 },
+              disabled: !!(ls && ls.busy),
+              onClick: () => doLifecycle(id, 'stop'), 'data-media-svc-stop': id,
+            }, ls && ls.busy ? tk(t, 'svcStarting') : tk(t, 'svcStop'))
+            : null,
+          cfgLayer.cfgAvailable && id && entry
+            ? cfgActionBtn(t, tk(t, 'cfgEdit'), () => startEdit(svc), { busy: false })
+            : null,
+          cfgLayer.cfgAvailable && id
+            ? cfgActionBtn(t, tk(t, 'cfgRemove'), () => removeRow(svc), { danger: true })
+            : null,
+          notReg
+            ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' }, 'data-media-svc-not-registered': id }, tk(t, 'cfgNotRegistered'))
+            : null,
+          ps && !ps.busy && ps.text
+            ? h('span', { style: { fontSize: 11, color: ps.ok ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-status-error, #e55)' }, 'data-media-svc-probe-result': id }, ps.text)
+            : null,
+          ls && !ls.busy && ls.text
+            ? h('span', { style: { fontSize: 11, color: ls.ok ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-status-error, #e55)' }, 'data-media-svc-lifecycle-result': id }, ls.text)
+            : null);
+      };
       // 2026-12-09 UX 施工（lead 裁决②：资产面板同款嵌套跟进）：内层自渲「服务」标题＋刷新删除——
       // 外层（页签 chip/分区头）已渲 servicesTitle；head 内无独特控件（纯标题＋刷新），整块删。
       return h('div', { style: PS.root, 'data-media-panel': 'services' },
+        // 配置工具条（2026-12-11）：添加服务入口在本页——列表与设置同一面。
+        cfgLayer.cfgAvailable
+          ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }, 'data-media-svc-toolbar': true },
+            cfgActionBtn(t, tk(t, 'cfgAddService'), () => { setEditingProvider(null); setShowProviderForm((v) => !v); }))
+          : null,
+        showProviderForm
+          ? h(ProviderForm, {
+            t, editing: editingProvider, catalog: cfg, onSubmit: saveProviderFromPanel,
+            onCancel: () => { setShowProviderForm(false); setEditingProvider(null); },
+          })
+          : null,
+        notice ? h('div', { style: { fontSize: 11, opacity: 0.85, marginTop: 4 }, 'data-media-svc-notice': true }, notice) : null,
+        cfgLayer.cfgError ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' }, 'data-media-svc-cfg-error': true }, `${tk(t, 'loadFailedLabel')}: ${cfgLayer.cfgError}`) : null,
         services === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
-          : services.length === 0
+          : services.length === 0 && configOnly.length === 0
             ? h('div', { style: PS.empty }, tk(t, 'cfgNoSvcHint'))
             : h('div', { style: PS.section },
-              h(ListToolbar, {
-                t, query, onQuery: setQuery,
-                filter: filterVal ? { field: 'provider', value: filterVal } : null,
-                onFilter: setFilterVal, filterOptions: svcFilterOptions, page, onPage: setPage,
-              }),
-              svcTool.visible.length === 0
+              services.length > 0
+                ? h(ListToolbar, {
+                  t, query, onQuery: setQuery,
+                  filter: filterVal ? { field: 'provider', value: filterVal } : null,
+                  onFilter: setFilterVal, filterOptions: svcFilterOptions, page, onPage: setPage,
+                })
+                : null,
+              services.length > 0 && svcTool.visible.length === 0
                 ? h('div', { style: PS.empty, 'data-media-list-empty': true }, tk(t, 'noSearchHit'))
-                : svcTool.visible.map((svc, i) => {
-              const id = (svc && svc.id) || null;
-              const ps = id ? probeState[id] : null;
-              const ls = id ? lifecycleState[id] : null;
-              // mode=managed（launch 在场）⇒ 起停按钮；external 只连已有端点，不起停。
-              const managed = !!(svc && svc.mode === 'managed');
-              return h('div', { key: id || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-                recordRow(['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment', 'mode'], svc, t, (f, v) => {
-                  if (f === 'running' || f === 'observationOnly') return presentBool(v, t);
-                  return present(v, t);
+                : (services || []).map((svc, i) => {
+                  const id = rowId(svc);
+                  return h('div', { key: id || i, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                    recordRow(['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment', 'mode'], svc, t, (f, v) => {
+                      if (f === 'running' || f === 'observationOnly') return presentBool(v, t);
+                      return present(v, t);
+                    }),
+                    rowActions(svc, id));
                 }),
-                svcAction && id
-                  ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
-                    h('button', {
-                      type: 'button', style: { ...PS.btn, opacity: ps && ps.busy ? 0.6 : 1 },
-                      disabled: !!(ps && ps.busy),
-                      onClick: () => doProbe(id), 'data-media-svc-probe': id,
-                    }, ps && ps.busy ? tk(t, 'svcProbing') : tk(t, 'svcProbe')),
-                    managed
-                      ? h('button', {
-                        type: 'button', style: { ...PS.btn, opacity: ls && ls.busy ? 0.6 : 1 },
-                        disabled: !!(ls && ls.busy),
-                        onClick: () => doLifecycle(id, 'start'), 'data-media-svc-start': id,
-                      }, ls && ls.busy ? tk(t, 'svcStarting') : tk(t, 'svcStart'))
-                      : null,
-                    managed
-                      ? h('button', {
-                        type: 'button', style: { ...PS.btn, opacity: ls && ls.busy ? 0.6 : 1 },
-                        disabled: !!(ls && ls.busy),
-                        onClick: () => doLifecycle(id, 'stop'), 'data-media-svc-stop': id,
-                      }, ls && ls.busy ? tk(t, 'svcStarting') : tk(t, 'svcStop'))
-                      : null,
-                    ps && !ps.busy && ps.text
-                      ? h('span', { style: { fontSize: 11, color: ps.ok ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-status-error, #e55)' }, 'data-media-svc-probe-result': id }, ps.text)
-                      : null,
-                    ls && !ls.busy && ls.text
-                      ? h('span', { style: { fontSize: 11, color: ls.ok ? 'var(--dsw-alias-label-secondary)' : 'var(--dsw-alias-status-error, #e55)' }, 'data-media-svc-lifecycle-result': id }, ls.text)
-                      : null)
-                  : null);
-                }),
-              h(ListPager, { t, page: svcTool.page, pageCount: svcTool.pageCount, onPage: setPage })));
+              configOnly.map((p) => {
+                const synth = { id: p.name, provider: p.name, running: null, endpoint: (p.opts && p.opts.baseUrl) || null, lanes: null, observationOnly: false, containment: 'unverified' };
+                return h('div', { key: `cfg-only:${p.name}`, style: { display: 'flex', flexDirection: 'column', gap: 4 }, 'data-media-svc-config-only': p.name },
+                  recordRow(['id', 'provider', 'running', 'endpoint', 'lanes', 'observationOnly', 'containment'], synth, t, (f, v) => {
+                    if (f === 'running' || f === 'observationOnly') return presentBool(v, t);
+                    return present(v, t);
+                  }),
+                  rowActions(synth, p.name));
+              }),
+              h(ListPager, { t, page: svcTool.page, pageCount: svcTool.pageCount, onPage: setPage })),
+        // 凭据 subsection（2026-12-11）：键与服务同页——设置不再割去 DSH 全局设置。
+        // 密钥只进宿主凭据库，域里只记键名（CredentialRow 同款纪律，永不回显）。
+        cfgLayer.cfgAvailable
+          ? h('div', { style: PS.section, 'data-media-svc-credentials': true },
+            h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between' } },
+              h('div', { style: PS.sectionTitle }, tk(t, 'cfgCredentials')),
+              cfgActionBtn(t, tk(t, 'cfgAddCredential'), () => setShowCredentialForm((v) => !v))),
+            showCredentialForm
+              ? h(CredentialForm, { t, onSubmit: (v) => cfgLayer.mutate('setCredential', v).then(() => setShowCredentialForm(false)), onCancel: () => setShowCredentialForm(false) })
+              : null,
+            cfgCredentials.length === 0
+              ? h('div', { style: PS.empty }, tk(t, 'cfgSecretNote'))
+              : cfgCredentials.map((cred) => h(CredentialRow, {
+                t, cred,
+                onSet: (ref, value) => cfgLayer.mutate('setCredential', { ref, value }),
+                onUnset: (ref) => cfgLayer.mutate('unsetCredential', { ref }),
+                refresh: cfgLayer.reload,
+              })))
+          : null);
     }
 
     // ── Models 页签（media_service{action:"models"}，:404-408）──────────────
@@ -2037,14 +2200,39 @@ function assetPreview(item, t, onImageClick, altText) {
       const [query, setQuery] = useState('');
       const [sort, setSort] = useState('');
       const [page, setPage] = useState(1);
+      // 2026-12-11：面板内配置层——登记模型的入口就在本页（查询列表与设置同一面）。
+      const cfgLayer = useConfigLayer(props);
+      const cfg = cfgLayer.cfg;
+      const registeredModels = cfg && Array.isArray(cfg.models) ? cfg.models : [];
+      const [showModelForm, setShowModelForm] = useState(false);
+      const removeModelRow = (m) => {
+        if (!m) return;
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(tk(t, 'removeConfirm'))) return;
+        cfgLayer.mutate('removeModel', { model: m.model, sha256: m.sha256 })
+          .catch(() => { /* 写失败不弹窗：cfgError 位与下一轮重拉如实呈现 */ });
+      };
       const modelTool = applyListTools(models, { query, sort, page });
       // 2026-12-09 UX 施工（lead 裁决②：资产面板同款嵌套跟进）：内层自渲「模型」标题＋刷新删除——
       // 外层（页签 chip/分区头）已渲 modelsTitle；head 内无独特控件（纯标题＋刷新），整块删。
+      // 2026-12-11 双源同页：上方＝服务侧观测（service{models}，在库/最近可见），下方＝
+      // 部署侧登记（config.models，persist 闸门对账真值）——两源各表各的，不互相冒充。
       return h('div', { style: PS.root, 'data-media-panel': 'models' },
+        cfgLayer.cfgAvailable
+          ? h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }, 'data-media-models-toolbar': true },
+            cfgActionBtn(t, tk(t, 'cfgAddModel'), () => setShowModelForm((v) => !v)))
+          : null,
+        showModelForm
+          ? h(ModelForm, {
+            t, catalog: cfg,
+            onSubmit: (v) => cfgLayer.mutate('saveModel', v).then(() => setShowModelForm(false)),
+            onCancel: () => setShowModelForm(false),
+          })
+          : null,
+        cfgLayer.cfgError ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-status-error, #e55)' }, 'data-media-models-cfg-error': true }, `${tk(t, 'loadFailedLabel')}: ${cfgLayer.cfgError}`) : null,
         models === null
           ? h('div', { style: PS.empty }, tk(t, 'noData'))
           : models.length === 0
-            ? h('div', { style: PS.empty }, tk(t, 'cfgNoModelHint'))
+            ? h('div', { style: PS.empty }, tk(t, 'cfgNoObservedHint'))
             : h('div', { style: PS.section },
               h(ListToolbar, { t, query, onQuery: setQuery, sort, onSort: setSort, page, onPage: setPage }),
               modelTool.visible.length === 0
@@ -2055,6 +2243,22 @@ function assetPreview(item, t, onImageClick, altText) {
                     return fmtField(f, v, t);
                   }))),
               h(ListPager, { t, page: modelTool.page, pageCount: modelTool.pageCount, onPage: setPage })),
+        // 已登记模型（部署侧）：登记是 persist 闸门的对账真值（media_models 表），
+        // 与服务侧观测（present/lastSeenAt）是两本账。删除走 removeModel（登记摘除）。
+        cfgLayer.cfgAvailable
+          ? h('div', { style: PS.section, 'data-media-models-registered': true },
+            h('div', { style: PS.sectionTitle }, tk(t, 'cfgRegisteredSection')),
+            h('div', { style: { fontSize: 11, opacity: 0.75, marginBottom: 4 } }, tk(t, 'cfgRegisteredNote')),
+            registeredModels.length === 0
+              ? h('div', { style: PS.empty }, tk(t, 'cfgNoModelHint'))
+              : registeredModels.map((m, i) => {
+                const key = (m && (m.sha256 || m.model)) || i;
+                return h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 4 }, 'data-media-model-registered': (m && m.model) || '' },
+                  recordRow(['model', 'sha256', 'bytes', 'licenseUsage'], m, t, (f, v) => fmtField(f, v, t)),
+                  h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                    cfgActionBtn(t, tk(t, 'cfgRemove'), () => removeModelRow(m), { danger: true })));
+              }))
+          : null,
         messageLine(payload && payload.cached, t, (v) => tk(t, 'cachedLabel').replace('{v}', String(v))),
         messageLine(payload && payload.note, t));
     }
@@ -2068,7 +2272,7 @@ function assetPreview(item, t, onImageClick, altText) {
     // （config capabilities 动作 → kernel.providerCapabilities()）。CREATE_KINDS
     // 只在能力查询句柄缺席/失败时作兜底候选（MediaKind 契约词表），且面板会
     // 如实标注"能力未接通"——注册表可达时它是唯一真值源，GUI 保存 provider 即时生效。
-    const CREATE_KINDS_FALLBACK = ['image', 'music', 'video', 'voice', 'train'];
+    const CREATE_KINDS_FALLBACK = ['image', 'music', 'video', 'voice', 'train', 'svg'];
     // 批次 C（2026-12-08）：CREATE_QUALITIES/CREATE_ASPECTS 已删——quality/aspect
     // 是无消费方的死控件（无任何 provider 读 render.quality / composition.aspect；
     // 判据实证 2026-12-08），诚实移除优于留着装样子。shots 同理（compileShots
@@ -2091,14 +2295,14 @@ function assetPreview(item, t, onImageClick, altText) {
     // （已有专用模型下拉，避免重复入口）。
     // 批次 F（2026-12-08）：fps/length 是确定整数键（video-gen provider.mjs 帧数换算
     // numParam(pp.fps, 24)；length 直接进帧网格 n%17==5 / step 8）——补进 int 白名单。
-    const CREATE_NUMERIC_PARAMS = new Set(['steps', 'seed', 'batch', 'batch_size', 'inference_steps', 'width', 'height', 'duration_s', 'audioFrames', 'fps', 'length']);
+    const CREATE_NUMERIC_PARAMS = new Set(['steps', 'seed', 'batch', 'batch_size', 'inference_steps', 'width', 'height', 'duration_s', 'audioFrames', 'fps', 'length', 'maxTokens']);
     // 批次 F：浮点参数表（**实锤 bug 修复**——原 parseInt 把 cfg 1.5 截成 1，或以
     // 字符串下发被 provider finite() 判否静默回落默认）。这些键服务端按浮点消费：
     // comfyui cfg/denoise（provider.mjs:327-344 pyfloat）、music guidance_scale/key_scale
     // （music/provider.mjs:259/262）、video videoCfg/audioCfg/frameRate/audioFrameRate/
     // loraStrength（video-gen recipe.mjs:162-163 浮点回填）、voice speed（>0 才进）。
     // 走 Number() 保小数；非有限数不下发（不猜纪律不变）。与 int 表无交集（判据钉死）。
-    const CREATE_FLOAT_PARAMS = new Set(['cfg', 'denoise', 'guidance_scale', 'key_scale', 'videoCfg', 'audioCfg', 'frameRate', 'audioFrameRate', 'loraStrength', 'speed']);
+    const CREATE_FLOAT_PARAMS = new Set(['cfg', 'denoise', 'guidance_scale', 'key_scale', 'videoCfg', 'audioCfg', 'frameRate', 'audioFrameRate', 'loraStrength', 'speed', 'temperature']);
     // 批次 F1：providerParams 网格标签人性化（原标签＝裸英文键名，用户看不懂）。
     // 覆盖全部 provider declaredParams 并集（判据 import 真服务端模块交叉核对 ⊇）；
     // 查不到回落原键名（诚实，不装懂）。
@@ -2119,6 +2323,8 @@ function assetPreview(item, t, onImageClick, altText) {
       reference_audio_path: 'ppReferenceAudioPath', src_audio_path: 'ppSrcAudioPath',
       quality: 'ppQuality', size: 'ppSize', style: 'ppStyle',
       voice: 'ppVoice', speed: 'ppSpeed', rawPrompt: 'ppRawPrompt', prompt: 'ppPrompt',
+      // 2026-12-11 SVG：temperature（浮点）/ maxTokens（整数）——svg-gen declaredParams。
+      temperature: 'ppTemperature', maxTokens: 'ppMaxTokens',
       // 'model' 不进网格（已有专用模型下拉），但在册保标签表 ⊇ declaredParams 并集的机判完整。
       model: 'fldModel',
     };
@@ -2144,6 +2350,8 @@ function assetPreview(item, t, onImageClick, altText) {
       video: { fps: '24' }, // 分辨率/步数随引擎（见 CREATE_VIDEO_ENGINE_DEFAULTS）
       music: { inference_steps: '8', guidance_scale: '7.0', vocal_language: 'en', batch_size: '1' },
       cloud: { size: '1024x576', quality: 'high' },
+      // 2026-12-11 SVG：镜像服务端缺省（svg-gen/provider.mjs:137-138 temperature 0.0 / maxTokens 30000）——同源钉死。
+      svg: { temperature: '0.0', maxTokens: '30000' },
     };
     /** 注册名 → 模块家族（comfyui/video/music/cloud；认不出 ⇒ ''，诚实回落不装懂）。
      *  家族匹配口径：comfyui/video 前缀（PROVIDER_NAME 即 'comfyui'/'video'，改名常带
@@ -2155,6 +2363,7 @@ function assetPreview(item, t, onImageClick, altText) {
       if (p.startsWith('video')) return 'video';
       if (p.includes('music')) return 'music';
       if (p.includes('cloud')) return 'cloud';
+      if (p.includes('svg')) return 'svg'; // 2026-12-11 SVG：'dsh-media-provider-svg' ⇒ svg 家族（CREATE_DEFAULTS temperature/maxTokens）
       return '';
     }
     // video 引擎默认（model 前缀映射；provider.mjs:44-45 模型名）。引擎不明（auto 多
@@ -3485,10 +3694,11 @@ function assetPreview(item, t, onImageClick, altText) {
       };
       const curRecipe = typeof pparams.recipeId === 'string' ? pparams.recipeId.trim() : '';
       const selMode = (() => {
+        if (kind === 'svg') return 'i2svg'; // 2026-12-11 SVG：无配方、单 i2svg 模式（源图＝重绘对象），不走视频配方驱动路
         for (const m of modeOrder) if ((modeRecipeGroups[m] || []).includes(curRecipe)) return m;
         return modeOrder[0] || (kind === 'video' ? 't2v' : 't2i');
       })();
-      const modeNeedsRef = ['i2v', 'i2i', 'r2v'].includes(selMode);
+      const modeNeedsRef = kind === 'svg' ? true : ['i2v', 'i2i', 'r2v'].includes(selMode); // 2026-12-11 SVG：源图恒需（i2svg）
       // 宫格选中态按模式读（2026-12-09 r2v）：r2v＝多选集合、其余＝单选。空态判定两侧都盖。
       const tileSel = (id) => (selMode === 'r2v' ? refAssetIds.includes(id) : refAssetId === id);
       const tileNoneSel = refAssetId === '' && refAssetIds.length === 0;
@@ -3713,7 +3923,10 @@ function assetPreview(item, t, onImageClick, altText) {
       const handleSubmit = () => {
         const trimmed = prompt.trim();
         // 批次 E（2026-12-08）：i18n 泄漏修复——硬编码中文进 DICT（en/zh 对称）。
-        if (!trimmed) { setError(tk(t, 'createPromptEmpty')); setStatus('error'); return; }
+        // 2026-12-11 SVG：prompt 可选（留空＝纯矢量化触发词 "SVG:"，schema 填默认）⇒ 跳过空 prompt 校验；
+        // 但源图恒需（i2svg 语义，svg-gen compile 对 refAssets[0] 硬要求）。
+        if (!trimmed && kind !== 'svg') { setError(tk(t, 'createPromptEmpty')); setStatus('error'); return; }
+        if (kind === 'svg' && !refAssetId) { setError(tk(t, 'createSvgNeedSource')); setStatus('error'); return; }
         if (!send) { setError(tk(t, 'createNoSession')); setStatus('error'); return; }
         setStatus('sending');
         setError(null);
@@ -3800,6 +4013,10 @@ function assetPreview(item, t, onImageClick, altText) {
                   // （旧版硬编码中文"收起"＝批次 E i18n 泄漏同款，一并收编）。
                 }, (showMorePp ? `▾ ${tk(t, 'ppLessToggle')}` : `▸ ${tk(t, 'ppMoreToggle').replace('{n}', String(ppMoreKeys.length))}`)))
               : null)
+          : null,
+        // 2026-12-11 SVG：温度分档提示（插画 temp 0 循环是真坑，紧跟参数网格）。
+        kind === 'svg' && pparamKeys.includes('temperature')
+          ? h('div', { style: { ...PS.meta, marginTop: -4 }, 'data-media-create-svg-temp-hint': true }, tk(t, 'createSvgTempHint'))
           : null,
         // 批次 B（2026-12-08）：分辨率专用区块（用户点名的"最基础选择"）。
         // 数据源＝生效 provider 的 declaredParams 里的 width/height/preset（不猜）：
@@ -4002,13 +4219,14 @@ function assetPreview(item, t, onImageClick, altText) {
         // Prompt（批次 E：字数计数——长提示词用户需要 feedback；空时不显计数噪声）
         h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createPrompt')),
-          h('textarea', { style: textareaStyle, value: prompt, placeholder: '…', onChange: (e) => setPrompt(e.target.value), 'data-media-create-prompt': true }),
+          h('textarea', { style: textareaStyle, value: prompt, placeholder: kind === 'svg' ? tk(t, 'createSvgPromptHint') : '…', onChange: (e) => setPrompt(e.target.value), 'data-media-create-prompt': true }),
           prompt.length ? h('span', { style: PS.meta, 'data-media-create-prompt-count': true }, tk(t, 'promptCount').replace('{n}', String(prompt.length))) : null),
         // 负面提示（批次 E：注明用途——单行输入用户不知道它是干什么的）
-        h('div', { style: fieldStyle },
+        // 2026-12-11 SVG：Unlimited-SVG 重绘无负面提示通道 ⇒ svg 隐藏（image/video 回归锚点不受影响）。
+        kind !== 'svg' ? h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createNegative')),
           h('input', { type: 'text', style: inputStyle, value: negative, onChange: (e) => setNegative(e.target.value), 'data-media-create-negative': true }),
-          h('span', { style: PS.meta }, tk(t, 'createNegativeHint'))),
+          h('span', { style: PS.meta }, tk(t, 'createNegativeHint'))) : null,
         // 模式与参考图（2026-12-08 整体重组）：模式＝f(kind, 参考图, 配方) 派生，
         // 不是独立手选控件；参考图来源＝仓库选择/上传/拍照，可重置可重载；
         // 加载中/错误/空仓三态诚实分显，不拿"加载中"冒充一切。
@@ -4020,8 +4238,8 @@ function assetPreview(item, t, onImageClick, altText) {
           // 二级：模式内引擎/配方芯片（标签＝引擎昵称，完整 ID 在 title）。
           h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }, 'data-media-create-recipe-seg': true },
             (modeRecipeGroups[selMode] || []).map((rid) => h('button', { key: rid, type: 'button', title: rid, style: { ...PS.btn, background: curRecipe === rid ? 'var(--dsw-alias-state-business-primary)' : undefined, color: curRecipe === rid ? 'var(--dsw-alias-bg-layer-0)' : undefined, fontWeight: curRecipe === rid ? 600 : 400 }, onClick: () => setPparams((prev) => ({ ...prev, recipeId: rid })), 'data-media-create-recipe': rid }, engineOfRecipe(rid)))),
-            refMode ? null : h('span', { style: PS.meta }, tk(t, 'createRefUnsupported')),
-            r2vSupported ? null : h('span', { style: PS.meta }, tk(t, 'createR2vUnsupported')),
+            refMode ? null : (kind === 'svg' ? null : h('span', { style: PS.meta }, tk(t, 'createRefUnsupported'))), // 2026-12-11 SVG：源图＝重绘对象，"无参考图配方"提示不适用
+            r2vSupported ? null : (kind === 'svg' ? null : h('span', { style: PS.meta }, tk(t, 'createR2vUnsupported'))), // 同上：r2v 提示对 svg 不适用
           // 参考图宫格仅"模式需要参考图"时显示（t 系模式隐藏整块，状态行给换模式提示）。
           h('div', { style: { ...fieldStyle, display: modeNeedsRef ? undefined : 'none' }, 'data-media-create-ref': true },
             h('label', { style: labelStyle }, tk(t, 'createRefLabel')),
@@ -4093,7 +4311,7 @@ function assetPreview(item, t, onImageClick, altText) {
                     if (it) return h('span', { style: PS.meta }, tk(t, 'createRefDerived').replace('{w}', String(it.width)).replace('{h}', String(it.height)));
                     return refItems === null
                       ? h('span', { style: PS.meta }, tk(t, 'loadingLabel'))
-                      : h('span', { style: PS.meta }, tk(t, selMode === 'r2v' ? 'createRefR2vHint' : 'createRefHint'))})())),
+                      : h('span', { style: PS.meta }, tk(t, selMode === 'r2v' ? 'createRefR2vHint' : (kind === 'svg' ? 'createSvgRefHint' : 'createRefHint')))})())),
         // P1-1：构图（仅 video 出形）。批次 C：aspect/shots 死控件已移除——
         // durationMs 是唯一有 provider 消费的构图键（video-gen 缺省时长未定档 ⇒ 必需）。
         kind === 'video'
@@ -4161,12 +4379,14 @@ function assetPreview(item, t, onImageClick, altText) {
                 : null))
           : null,
         // 变体数（批次 C：质量下拉已移除——render.quality 无 provider 消费）
-        h('div', { style: fieldStyle },
+        // 2026-12-11 SVG：maxVariants=1（单图重绘）⇒ svg 隐藏（buildSpec 仍按默认下 render.variants=1）。
+        kind !== 'svg' ? h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createVariants')),
-          h('input', { type: 'number', min: 1, max: 8, style: inputStyle, value: variants, onChange: (e) => setVariants(e.target.value), 'data-media-create-variants': true })),
+          h('input', { type: 'number', min: 1, max: 8, style: inputStyle, value: variants, onChange: (e) => setVariants(e.target.value), 'data-media-create-variants': true })) : null,
         // P1-1：seed（重试保真的锁定字段——同 seed 重跑可复现；0 是合法值，空串才跳过）。
         // 批次 E：注明各后端语义差异（用户不知道 seed 留空会发生什么）。
-        h('div', { style: fieldStyle },
+        // 2026-12-11 SVG：Unlimited-SVG 走 /v1/chat/completions（无 seed 消费通道）⇒ svg 隐藏。
+        kind !== 'svg' ? h('div', { style: fieldStyle },
           h('label', { style: labelStyle }, tk(t, 'createSeed')),
           // 批次 F3：随机 dice——一键生成随机种子（留空＝内容哈希派生语义不变，seedHint 已注明）。
           h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
@@ -4175,7 +4395,7 @@ function assetPreview(item, t, onImageClick, altText) {
               type: 'button', style: CHIP_STYLE, 'data-media-create-seed-random': true,
               onClick: () => setSeed(String(Math.floor(Math.random() * 2 ** 31))),
             }, tk(t, 'seedRandom'))),
-          h('span', { style: PS.meta }, tk(t, 'seedHint'))),
+          h('span', { style: PS.meta }, tk(t, 'seedHint'))) : null,
         // 提交按钮 + 批次 D 预估 + 状态（成功绿/失败红视觉区分）
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
           h('button', {
