@@ -5,9 +5,16 @@ chinaso 六引擎并行扇出，熔断 + 窗口预算（细水长流）+ 身份�
 时效查询百科降位 + 跳转链接解析。注册进 `ctx.web` 的 provider 注册表，
 用 `searchProvider: localxng` 钉为生效 provider。
 
-## 配置（cordis patch 行的 `config:`，改完重启 dsh-web）
+## 配置
 
-插件声明了完整 Config schema（带中文 description，插件管理器配置表单同源显示）。
+**GUI（0.3.0 起）**：插件管理器 → web-search-localxng → 详情页「配置」区——
+引擎开关、单引擎限额、分级默认与窗口、结果与请求全部可编辑；草稿式保存，
+落盘到本机 profile 的 `cordis.patch.yml`，保存后插件自动重启生效。
+（client.js 按 dsh-timeline 同款模式注册进 `plugins.bundle.config` 插槽，
+经 `configForms` 服务读写；该插槽此前没有住户，所以 0.2.x 只能改 YAML。）
+
+**YAML**：cordis patch 行的 `config:`，改完重启 dsh-web。
+插件声明了完整 Config schema（带中文 description，与 GUI 表单同源）。
 ⚠ loader 方言：id 定向段的 config **整段替换、不深合并**——写配置时重述全部字段。
 
 | 字段 | 类型 / 范围 | 默认 | 说明 |
