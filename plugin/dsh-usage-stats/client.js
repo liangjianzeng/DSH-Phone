@@ -40,6 +40,10 @@ window.__ModuleLoader__.load({
         'toolbar.group.none': '输入 / 输出 / 缓存',
         'toolbar.group.model': '按模型',
         'toolbar.group.workspace': '按项目',
+        'toolbar.dateRange': '日期范围',
+        'toolbar.dateFrom': '起始',
+        'toolbar.dateTo': '截止',
+        'toolbar.dateClear': '清除日期',
         'toolbar.refresh': '刷新',
         'toolbar.refreshing': '刷新中…（全量重扫约 10 秒）',
         'toolbar.updated': '更新于',
@@ -94,6 +98,10 @@ window.__ModuleLoader__.load({
         'toolbar.group.none': 'Input / output / cache',
         'toolbar.group.model': 'Model',
         'toolbar.group.workspace': 'Project',
+        'toolbar.dateRange': 'Date range',
+        'toolbar.dateFrom': 'From',
+        'toolbar.dateTo': 'To',
+        'toolbar.dateClear': 'Clear dates',
         'toolbar.refresh': 'Refresh',
         'toolbar.refreshing': 'Refreshing… (full rescan takes ~10s)',
         'toolbar.updated': 'Updated',
@@ -468,26 +476,40 @@ const PAGE_CSS = `
       const [modelFilter, setModelFilter] = useState(null); // null=全部，Set=子集
       const [wsFilter, setWsFilter] = useState(null);
       const [selectedBucket, setSelectedBucket] = useState(null);
+      // 日期范围（YYYY-MM-DD，上海时区日期，含两端）；null=该端不过滤。
+      const [dateFrom, setDateFrom] = useState(null);
+      const [dateTo, setDateTo] = useState(null);
+      // 请求序号：连续改日期时丢弃过期响应，避免旧结果覆盖新结果。
+      const reqSeq = useRef(0);
 
-      const load = useCallback(async (force) => {
+      const load = useCallback(async (force, from, to) => {
+        const seq = ++reqSeq.current;
         setLoading(true);
         setError(null);
         try {
-          const url = `/usage-stats/report${force ? '?force=1' : ''}`;
+          const params = new URLSearchParams();
+          if (force) params.set('force', '1');
+          if (from) params.set('from', from);
+          if (to) params.set('to', to);
+          const qs = params.toString();
+          const url = `/usage-stats/report${qs ? `?${qs}` : ''}`;
           const response = await fetch(url, { method: 'GET', credentials: 'same-origin', cache: 'no-store' });
           const payload = await response.json();
+          if (seq !== reqSeq.current) return; // 已有更新的请求发出
           if (!response.ok || payload?.ok === false) {
             throw new Error(payload?.error ?? `HTTP ${response.status}`);
           }
           setData(payload.value ?? payload);
         } catch (e) {
+          if (seq !== reqSeq.current) return;
           setError(String(e?.message ?? e));
         } finally {
-          setLoading(false);
+          if (seq === reqSeq.current) setLoading(false);
         }
       }, []);
 
-      useEffect(() => { void load(false); }, [load]);
+      // 日期变化即重查（Host 按区间键控缓存，重复区间秒回）。
+      useEffect(() => { void load(false, dateFrom, dateTo); }, [load, dateFrom, dateTo]);
 
       // 过滤后的模型/项目选项（用于下拉与图例）
       const modelOptions = useMemo(() => (data?.models ?? []).map((m) => ({ key: m.key, total: m.total })), [data]);
@@ -662,14 +684,14 @@ const PAGE_CSS = `
             color: 'var(--dsw-alias-label-secondary, #6b7683)',
           },
           title: 'client bundle version',
-        }, 'v3'),
+        }, 'v4'),
         h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #6b7683)' } }, tr('page.subtitle')),
         h('div', { style: { flex: 1 } }),
         data ? h('span', {
           style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #6b7683)' },
         }, `${tr('toolbar.updated')} ${fmtTime(data.generatedAt)} · ${tr('toolbar.scanMs')} ${(data.scanMs / 1000).toFixed(1)}s · ${data.fileCount} ${tr('toolbar.files')}`) : null,
         h('button', {
-          type: 'button', className: 'us-btn', onClick: () => void load(true), disabled: loading,
+          type: 'button', className: 'us-btn', onClick: () => void load(true, dateFrom, dateTo), disabled: loading,
           style: { ...btnStyle(tr), fontWeight: 600 },
         }, loading ? tr('toolbar.refreshing') : tr('toolbar.refresh')),
       ),
@@ -713,6 +735,34 @@ const PAGE_CSS = `
       h('div', { style: { flex: 1 } }),
       h(MultiSelect, { label: tr('filter.models'), options: modelOptions, selected: modelFilter, onChange: setModelFilter, tr }),
       h(MultiSelect, { label: tr('filter.workspaces'), options: wsOptions, selected: wsFilter, onChange: setWsFilter, tr }),
+      // 日期范围（上海时区日期，含两端；起始晚于截止由 Host 自动对调）
+      h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary, #6b7683)', marginLeft: 8 } }, tr('toolbar.dateRange')),
+      h('input', {
+        type: 'date', value: dateFrom ?? '', 'aria-label': tr('toolbar.dateFrom'),
+        onChange: (e) => setDateFrom(e.target.value || null),
+        style: {
+          padding: '4px 6px', borderRadius: 8, fontSize: 12,
+          border: `1px solid ${dateFrom ? 'var(--dsw-alias-brand-primary, #247bbf)' : 'var(--dsw-alias-border-l2, rgba(0,0,0,.1))'}`,
+          background: 'var(--dsw-alias-bg-base, #fff)',
+          color: 'var(--dsw-alias-label-primary, #1f2328)',
+        },
+      }),
+      h('span', { style: { fontSize: 12, opacity: 0.6 } }, '–'),
+      h('input', {
+        type: 'date', value: dateTo ?? '', 'aria-label': tr('toolbar.dateTo'),
+        onChange: (e) => setDateTo(e.target.value || null),
+        style: {
+          padding: '4px 6px', borderRadius: 8, fontSize: 12,
+          border: `1px solid ${dateTo ? 'var(--dsw-alias-brand-primary, #247bbf)' : 'var(--dsw-alias-border-l2, rgba(0,0,0,.1))'}`,
+          background: 'var(--dsw-alias-bg-base, #fff)',
+          color: 'var(--dsw-alias-label-primary, #1f2328)',
+        },
+      }),
+      (dateFrom || dateTo) ? h('button', {
+        type: 'button', className: 'us-btn',
+        onClick: () => { setDateFrom(null); setDateTo(null); },
+        style: btnStyle(tr),
+      }, tr('toolbar.dateClear')) : null,
       ),
       // 汇总卡片
       summary && !loading ? h('div', {

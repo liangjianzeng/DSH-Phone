@@ -9,7 +9,7 @@
 | 插件 | 版本 | 作用 | 主机上的部署位置 | 启用方式 |
 | --- | --- | --- | --- | --- |
 | `dsh-media-core` | 0.3.1（private） | 多模态生成 Host 内核＋媒体面板：图/视频/音乐/配音的 GenerationSpec 校验、run 状态机、租约配额、显存准入、落库/发布闸门与两本账；video 双引擎（ComfyUI 本机 h3 / ltx-2.5）含 i2v／r2v（h3 主体参考 1..9 张）；面板资产库（分页/删除/放大/下载桥）；**新机器面板内 GUI 配置开箱可用**（服务/模型/凭据就地增删改，查询与设置同面，见「多机部署」） | `<DSH_HOME>/profiles/web/node_modules/@local/dsh-media-core`（本机为 pnpm link 直指本目录） | web profile 注册（plugin_manager / `cordis.patch.yml`） |
-| `dsh-usage-stats` | 0.1.2 | 流量统计：聚合 `$DSH_HOME/sessions`（未设才退 `~/.dsh/sessions`）会话日志 token usage，年/月/日 × 模型 × 项目堆叠图＋汇总卡片＋会话排行，只读 | 同上（`@local/dsh-usage-stats`） | 同上 |
+| `dsh-usage-stats` | 0.1.3 | 流量统计：聚合 `$DSH_HOME/sessions`（未设才退 `~/.dsh/sessions`）会话日志 token usage，日期范围查询＋年/月/日 × 模型 × 项目堆叠图＋汇总卡片＋会话排行，只读 | 同上（`@local/dsh-usage-stats`） | 同上 |
 | `dsh-device-manager` | 0.1.6 | 安卓测试机（adb）发现 / 状态面板 / 调试消息注入；设备清单进系统提示词（模型自己知道有哪几台）；DSH Web 顶栏手机图标 + DSH-Phone 原生面板共用 | 同上（`@local/dsh-device-manager`） | `profiles/web/cordis.patch.yml` 追加 `install/device-manager.cordis-insert.yml` |
 | `dsh-skill-media-studio` | 0.0.0（private） | 媒体 Studio 四份剧本 skill bundle（eval / music / style-packs / storyboard），剧本正文不进常驻提示词、按需加载 | 同上（`@local/dsh-skill-media-studio`） | web profile 注册 |
 | `web-search-localxng` | 0.1.0 | 免 key 直连多引擎中文搜索（bing_cn / baidu / sogou / so360 / quark / chinaso），带熔断与窗口预算 | `<DSH_HOME>/profiles/node_modules/web-search-localxng` | GeekPro 用 `cordis.patch.yml` 的 insert 块；DGX 用 `profiles/web/package.json` 的 `dsh.profile.bundles` 列名 |
@@ -110,8 +110,9 @@ GUI 配置（该机若有 ComfyUI／ACE-Step，或填远程已有服务地址）
 
 ### dsh-usage-stats（流量统计）
 
-只读聚合 `$DSH_HOME/sessions`（默认 `~/.dsh/sessions`）的 token usage：年/月/日 × 模型 × 项目堆叠图、汇总卡片
-（请求数/输入/输出/缓存读/命中率）、会话排行 Top30、下钻；单文件 mtime+size 增量缓存；
+只读聚合 `$DSH_HOME/sessions`（默认 `~/.dsh/sessions`）的 token usage：日期范围查询（`?from=&to=`，
+上海时区含两端）、年/月/日 × 模型 × 项目堆叠图、汇总卡片（请求数/输入/输出/缓存读/命中率）、
+会话排行 Top30、下钻；单文件 mtime+size 增量缓存、聚合缓存按区间键控；
 `GET /usage-stats/report`（匿名只读，`?force=1` 重扫）。口径细节见其 README。
 
 ### dsh-device-manager（设备管理，0.1.6）

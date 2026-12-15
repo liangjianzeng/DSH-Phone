@@ -80,6 +80,39 @@ function shanghaiParts(ts) {
   };
 }
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * 解析 ?from / ?to（YYYY-MM-DD，上海时区日期，含两端）为 [fromTs, toTs) 毫秒区间。
+ * 两者皆空 → null（不过滤）；from 晚于 to → 自动对调（选日期先后无约束）。
+ * 注意：time 缺失（0）的记录在日期过滤时无法归位，一律排除。
+ */
+function parseDateRange(fromParam, toParam) {
+  const from = (fromParam ?? '').trim();
+  const to = (toParam ?? '').trim();
+  if (!from && !to) return null;
+  if (from && !DATE_RE.test(from)) throw new Error(`invalid date "${from}" (want YYYY-MM-DD)`);
+  if (to && !DATE_RE.test(to)) throw new Error(`invalid date "${to}" (want YYYY-MM-DD)`);
+  const dayStart = (s) => {
+    const [y, m, d] = s.split('-').map(Number);
+    return Date.UTC(y, m - 1, d) - ASIA_SHANGHAI_OFFSET_MS; // 该上海日 00:00 的 epoch
+  };
+  let fromTs = from ? dayStart(from) : null;
+  let toTs = to ? dayStart(to) + 24 * 3600 * 1000 : null; // 次日 00:00（不含）
+  if (fromTs !== null && toTs !== null && fromTs >= toTs) {
+    [fromTs, toTs] = [toTs - 24 * 3600 * 1000, fromTs + 24 * 3600 * 1000];
+  }
+  return { fromTs, toTs, from: from || null, to: to || null };
+}
+
+/** 记录是否落在日期区间内（单端可为 null；time 缺失的记录被排除）。 */
+function recInRange(rec, range) {
+  if (!rec.time) return false;
+  if (range.fromTs !== null && rec.time < range.fromTs) return false;
+  if (range.toTs !== null && rec.time >= range.toTs) return false;
+  return true;
+}
+
 /**
  * 解析单个会话日志文件 → { cwd, records }。
  * records: [{ time, route, input, output, cache }]，route = provider/model。
@@ -335,32 +368,42 @@ function scanSessions(config, fileCache, log) {
 export function apply(ctx, rawConfig) {
   const config = normalizeConfig(rawConfig);
   const fileCache = new Map();
-  let report = null;
-  let lastBuiltAt = 0;
-  let building = null;
+  // 聚合缓存按日期区间键控（rangeKey = fromTs|toTs，无过滤为空串）；
+  // 单文件解析缓存 fileCache 与区间无关，跨键共享。
+  const reportCache = new Map();
+  const buildingByKey = new Map();
 
   const log = (message) => {
     try { ctx.logger?.('usage-stats')?.info(message); } catch { /* 忽略 */ }
   };
 
-  const ensureReport = async (force) => {
+  const ensureReport = async (force, range) => {
+    const rangeKey = range ? `${range.fromTs ?? ''}|${range.toTs ?? ''}` : '';
     const now = Date.now();
-    if (!force && report && now - lastBuiltAt < config.cacheTtlMs) return report;
-    if (building) return building;
-    building = (async () => {
+    const hit = reportCache.get(rangeKey);
+    if (!force && hit && now - hit.lastBuiltAt < config.cacheTtlMs) return hit.report;
+    if (buildingByKey.has(rangeKey)) return buildingByKey.get(rangeKey);
+    const building = (async () => {
       const startedAt = Date.now();
       const { sessions, fileCount } = scanSessions(config, fileCache, log);
-      const built = buildReport(sessions);
+      let scoped = sessions;
+      if (range) {
+        scoped = sessions.map((s) => ({
+          ...s, records: s.records.filter((rec) => recInRange(rec, range)),
+        }));
+      }
+      const built = buildReport(scoped);
       built.scanMs = Date.now() - startedAt;
       built.fileCount = fileCount;
-      report = built;
-      lastBuiltAt = Date.now();
+      built.dateRange = range ? { from: range.from, to: range.to } : null;
+      reportCache.set(rangeKey, { report: built, lastBuiltAt: Date.now() });
       return built;
     })();
+    buildingByKey.set(rangeKey, building);
     try {
       return await building;
     } finally {
-      building = null;
+      buildingByKey.delete(rangeKey);
     }
   };
 
@@ -386,7 +429,15 @@ export function apply(ctx, rawConfig) {
     }
     try {
       const force = url.searchParams.get('force') === '1';
-      const data = await ensureReport(force);
+      let range = null;
+      try {
+        range = parseDateRange(url.searchParams.get('from'), url.searchParams.get('to'));
+      } catch (error) {
+        return new Response(JSON.stringify({ ok: false, error: String(error?.message ?? error) }), {
+          status: 400, headers: { 'content-type': 'application/json; charset=utf-8' },
+        });
+      }
+      const data = await ensureReport(force, range);
       return new Response(JSON.stringify({ ok: true, value: data }), {
         status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
       });
