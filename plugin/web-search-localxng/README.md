@@ -9,8 +9,9 @@ chinaso 六引擎并行扇出，熔断 + 窗口预算（细水长流）+ 身份�
 
 **GUI（0.3.0 起）**：插件管理器 → web-search-localxng → 详情页（包详情或行详情都
 渲染配置区；行卡片上还有「配置」入口）——引擎开关、单引擎限额、分级默认与窗口、
-结果与请求全部可编辑；草稿式保存，落盘到本机 profile 的 `cordis.patch.yml`，
-保存后插件自动重启生效。
+结果与请求全部可编辑；草稿式保存，落盘到本机 profile 的 `cordis.patch.yml`。
+全部字段声明了 `.volatile()`：保存后**即时生效**（loader 发
+`loader/volatile-update`，插件原位重同步聚合器，无需重启）。
 （client.js 按 dsh-timeline / dsh-experimental-client-ui-forge 同款模式注册进
 `plugins.bundle.config`（key=包名）与 `plugins.row.config`（key=`包名#行id`）两个
 插槽，经 `configForms` 服务读写；这两个插槽此前没有住户，所以 0.2.x 只能改 YAML。

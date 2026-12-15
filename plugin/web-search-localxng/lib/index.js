@@ -1392,17 +1392,17 @@ const Config = z.object({
 		so360: z.boolean().description("360搜索"),
 		quark: z.boolean().description("夸克（quark.sm.cn）"),
 		chinaso: z.boolean().description("中国搜索（官方 JSON API）")
-	}).description("搜索引擎开关：false=停用该引擎；全部 false ⇒ provider 不可用"),
-	lowRiskPerWindow: z.number().step(1).min(1).max(10).description("低风险引擎（bing_cn/so360/chinaso）的每窗口请求数默认值（budgets 未单列时回退到此）"),
-	highRiskPerWindow: z.number().step(1).min(1).max(6).description("高风险引擎（sogou/baidu/quark，连发 4-9 次即可能出验证码）的每窗口请求数默认值"),
-	budgetWindowMinutes: z.number().step(1).min(1).description("限额窗口长度（分钟），默认 10"),
+	}).description("搜索引擎开关：false=停用该引擎；全部 false ⇒ provider 不可用").volatile(),
+	lowRiskPerWindow: z.number().step(1).min(1).max(10).description("低风险引擎（bing_cn/so360/chinaso）的每窗口请求数默认值（budgets 未单列时回退到此）").volatile(),
+	highRiskPerWindow: z.number().step(1).min(1).max(6).description("高风险引擎（sogou/baidu/quark，连发 4-9 次即可能出验证码）的每窗口请求数默认值").volatile(),
+	budgetWindowMinutes: z.number().step(1).min(1).description("限额窗口长度（分钟），默认 10").volatile(),
 	// 单引擎限额：每 budgetWindowMinutes 分钟窗口的真实请求数（0=不限）。
 	// 键为引擎 id；未列出的引擎回退风险分级默认（lowRiskPerWindow / highRiskPerWindow）。
-	budgets: z.dict(z.number().step(1).min(0).max(30)).description("单引擎限额：每窗口真实请求数（0=不限）；键为引擎 id，未列出的引擎回退风险分级默认"),
-	weights: z.dict(z.number().min(1)).description("合并权重：结果交织时各引擎占的份额（默认 bing/baidu/sogou=2，其余=1）"),
-	maxResults: z.number().step(1).min(1).max(20).description("每次搜索返回的结果条数上限（1-20，默认 8）"),
-	resolveLinks: z.boolean().description("是否把引擎跳转链接解析成真实 URL（baidu/sogou/so/chinaso 的 /link 跳转，默认 true）"),
-	requestTimeoutMs: z.number().step(1).min(1e3).description("单引擎 HTTP 请求超时（毫秒，默认 12000）")
+	budgets: z.dict(z.number().step(1).min(0).max(30)).description("单引擎限额：每窗口真实请求数（0=不限）；键为引擎 id，未列出的引擎回退风险分级默认").volatile(),
+	weights: z.dict(z.number().min(1)).description("合并权重：结果交织时各引擎占的份额（默认 bing/baidu/sogou=2，其余=1）").volatile(),
+	maxResults: z.number().step(1).min(1).max(20).description("每次搜索返回的结果条数上限（1-20，默认 8）").volatile(),
+	resolveLinks: z.boolean().description("是否把引擎跳转链接解析成真实 URL（baidu/sogou/so/chinaso 的 /link 跳转，默认 true）").volatile(),
+	requestTimeoutMs: z.number().step(1).min(1e3).description("单引擎 HTTP 请求超时（毫秒，默认 12000）").volatile()
 });
 const LOW_RISK = [
 	"bing_cn",
@@ -1414,30 +1414,70 @@ const HIGH_RISK = [
 	"baidu",
 	"quark"
 ];
-/** Register the localxng search provider with `ctx.web`. */
-function apply(ctx, config) {
-	const session = new EngineHttpSession({ requestTimeoutMs: config.requestTimeoutMs ?? 12e3 });
-	const toggles = config.engines ?? {};
-	const enabled = DIRECT_ENGINE_IDS.filter((id) => toggles[id] !== false);
-	const budgets = {};
-	for (const id of LOW_RISK) budgets[id] = config.lowRiskPerWindow ?? 6;
-	for (const id of HIGH_RISK) budgets[id] = config.highRiskPerWindow ?? 2;
-	// 单引擎显式限额覆盖风险分级默认（0=不限，与 takeBudget 语义一致）。
-	if (config.budgets !== void 0) {
-		for (const [engineId, n] of Object.entries(config.budgets)) {
-			if (typeof n === "number" && Number.isFinite(n) && n >= 0) budgets[engineId] = n;
-		}
+/**
+ * 把 reactive config 树读成普通值快照。
+ *
+ * Config 全字段标了 `.volatile()`（见 configuration.md：volatile 字段原位更新、
+ * 用 `config.field.get()` 读取），cordis 传给 apply 的 config 是 reactive 树：
+ * 叶子/对象节点可能是带 `.get()` 的 Ref。逐层解包，Ref 与普通值都容忍。
+ */
+function unwrapConfigValue(value, depth = 0) {
+	if (depth > 8) return value;
+	if (value === null || typeof value !== "object") return value;
+	if (typeof value.get === "function") return unwrapConfigValue(value.get(), depth + 1);
+	if (Array.isArray(value)) return value.map((item) => unwrapConfigValue(item, depth + 1));
+	const out = {};
+	for (const [key, child] of Object.entries(value)) out[key] = unwrapConfigValue(child, depth + 1);
+	return out;
+}
+function snapshotConfig(config) {
+	const snap = {};
+	for (const key of ["lowRiskPerWindow", "highRiskPerWindow", "budgetWindowMinutes", "maxResults", "resolveLinks", "requestTimeoutMs"]) {
+		snap[key] = unwrapConfigValue(config[key]);
 	}
+	for (const key of ["engines", "budgets", "weights"]) {
+		snap[key] = unwrapConfigValue(config[key]);
+	}
+	return snap;
+}
+
+/**
+ * Register the localxng search provider with `ctx.web`.
+ *
+ * 配置全 volatile ⇒ GUI 保存后不重挂载插件，loader 发 `loader/volatile-update`，
+ * 这里原位重同步聚合器/会话（字段都是搜索时读取的公开属性），无需重注册 provider。
+ */
+function apply(ctx, config) {
+	const session = new EngineHttpSession({ requestTimeoutMs: 12e3 });
 	const aggregator = new MultiEngineSearch({
-		engines: createDefaultEngines(session).filter((engine) => enabled.includes(engine.id)),
-		maxResults: config.maxResults ?? 8,
-		...config.resolveLinks !== false ? { resolver: new LinkResolver() } : {},
-		...config.weights !== void 0 ? { engineWeights: config.weights } : {},
-		engineBudgets: budgets,
-		budgetWindowMs: (config.budgetWindowMinutes ?? 10) * 6e4,
+		engines: [],
+		maxResults: 8,
 		onEngineBlocked: (engineId) => session.clearSession(engineId)
 	});
+	const resync = () => {
+		const c = snapshotConfig(config);
+		session.requestTimeoutMs = c.requestTimeoutMs ?? 12e3;
+		const toggles = c.engines ?? {};
+		const enabled = DIRECT_ENGINE_IDS.filter((id) => toggles[id] !== false);
+		aggregator.engines = createDefaultEngines(session).filter((engine) => enabled.includes(engine.id));
+		const budgets = {};
+		for (const id of LOW_RISK) budgets[id] = c.lowRiskPerWindow ?? 6;
+		for (const id of HIGH_RISK) budgets[id] = c.highRiskPerWindow ?? 2;
+		// 单引擎显式限额覆盖风险分级默认（0=不限，与 takeBudget 语义一致）。
+		if (c.budgets !== void 0 && c.budgets !== null) {
+			for (const [engineId, n] of Object.entries(c.budgets)) {
+				if (typeof n === "number" && Number.isFinite(n) && n >= 0) budgets[engineId] = n;
+			}
+		}
+		aggregator.maxResults = c.maxResults ?? 8;
+		aggregator.resolver = c.resolveLinks !== false ? new LinkResolver() : void 0;
+		aggregator.engineWeights = c.weights ?? DEFAULT_ENGINE_WEIGHTS;
+		aggregator.engineBudgets = budgets;
+		aggregator.budgetWindowMs = (c.budgetWindowMinutes ?? 10) * 6e4;
+	};
+	resync();
 	ctx.web.registerSearchProvider(new LocalXngSearchProvider(aggregator));
+	ctx.on("loader/volatile-update", resync);
 }
 //#endregion
 export { Config, DEFAULT_ENGINE_BUDGETS, DEFAULT_ENGINE_WEIGHTS, DIRECT_ENGINE_IDS, LOCALXNG_PROVIDER_ID, LocalXngSearchProvider, MultiEngineSearch, apply, inject, name };

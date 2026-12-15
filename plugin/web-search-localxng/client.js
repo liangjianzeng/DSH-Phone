@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
     const DICTS = {
       zh: {
         'section.title': '搜索配置',
-        'section.hint': '保存在本机 profile 的 cordis.patch.yml；保存后插件自动重启生效。',
+        'section.hint': '保存在本机 profile 的 cordis.patch.yml；保存后即时生效（volatile 字段，无需重启）。',
         'section.engines': '引擎开关',
         'section.engines.hint': '停用后该引擎不再参与搜索；全部停用 ⇒ provider 不可用。',
         'section.budgets': '单引擎限额',
@@ -64,7 +64,7 @@ window.__ModuleLoader__.load({
         'btn.save': '保存',
         'btn.discard': '放弃改动',
         'btn.saving': '保存中…',
-        'msg.saved': '已保存，插件正在重启生效。',
+        'msg.saved': '已保存，已即时生效。',
         'msg.saveFailed': '保存失败，请重试。',
         'msg.loading': '正在加载配置…',
         'msg.unavailable': '配置不可用：该条目未出现在设置清单中。',
@@ -74,7 +74,7 @@ window.__ModuleLoader__.load({
       },
       en: {
         'section.title': 'Search configuration',
-        'section.hint': 'Saved to this machine\'s profile cordis.patch.yml; the plugin restarts to apply.',
+        'section.hint': 'Saved to this machine\'s profile cordis.patch.yml; applies immediately (volatile fields, no restart).',
         'section.engines': 'Engine toggles',
         'section.engines.hint': 'Disabled engines are skipped; all disabled ⇒ provider unavailable.',
         'section.budgets': 'Per-engine budgets',
@@ -91,7 +91,7 @@ window.__ModuleLoader__.load({
         'btn.save': 'Save',
         'btn.discard': 'Discard',
         'btn.saving': 'Saving…',
-        'msg.saved': 'Saved; the plugin is restarting to apply.',
+        'msg.saved': 'Saved; applied immediately.',
         'msg.saveFailed': 'Save failed, please retry.',
         'msg.loading': 'Loading configuration…',
         'msg.unavailable': 'Configuration unavailable: entry missing from the settings inventory.',
