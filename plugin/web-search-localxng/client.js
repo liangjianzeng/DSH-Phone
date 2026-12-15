@@ -70,6 +70,7 @@ window.__ModuleLoader__.load({
         'msg.unavailable': '配置不可用：该条目未出现在设置清单中。',
         'msg.readonly': '当前配置为只读（被更高优先级层覆盖）。',
         'msg.dirty': '有未保存的改动。',
+        'summary.line': '搜索引擎与限额：可在详情页配置',
       },
       en: {
         'section.title': 'Search configuration',
@@ -96,6 +97,7 @@ window.__ModuleLoader__.load({
         'msg.unavailable': 'Configuration unavailable: entry missing from the settings inventory.',
         'msg.readonly': 'Configuration is read-only (overridden by a higher layer).',
         'msg.dirty': 'Unsaved changes.',
+        'summary.line': 'Engines & budgets: configurable on the detail page',
       },
     };
 
@@ -139,13 +141,22 @@ window.__ModuleLoader__.load({
       });
     }
 
-    // ---- 配置表单组件（槽位契约与 dsh-timeline 同款）----
-    function ConfigSettings({ useSettings, useLocale, useStore, actions, save, t }) {
+    // ---- 配置表单组件（槽位契约与 dsh-timeline / dsh-experimental-client-ui-forge 同款）----
+    // 属主分派载荷会带 view（'summary'=列表卡片一行摘要 / 'page'=详情页整表单）；
+    // 行卡片与包详情分别经 plugins.row.config / plugins.bundle.config 分派。
+    function ConfigSettings(props) {
+      const { useSettings, useLocale, useStore, actions, save, t, view } = props;
       const source = useSettings((s) => s);
       const state = useStore((s) => s);
       const pending = useRef(false);
       const value = state.draft ?? (source.value ?? {});
       const dirty = state.draft !== null;
+
+      // summary 视图：列表卡片上只渲染一行摘要文本（与 forge 的 WorktreeSettings 同约）。
+      if (view === 'summary') {
+        return h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary, #6b7683)' } },
+          t('summary.line'));
+      }
 
       const edit = useCallback((patch) => {
         actions.update({
@@ -332,16 +343,28 @@ window.__ModuleLoader__.load({
 
         const settings = configForms.get(CONFIG_ID);
         const store = createSettingsStore();
+        const payload = () => ({
+          hooks: { settings, locale },
+          save: (ops, revision) => settings.mutate(ops, revision),
+        });
 
+        // 包详情页（插件管理器 PackageDetail）：key=包名。
         slots.inject('plugins.bundle.config', () => slots.register({
           name: 'plugins.bundle.config',
           key: CONFIG_ID,
           locale: NS,
           store,
-          inject: () => ({
-            hooks: { settings, locale },
-            save: (ops, revision) => settings.mutate(ops, revision),
-          }),
+          inject: payload,
+        }, ConfigSettings));
+
+        // 行详情页（RowDetail）：key=`${包名}#${行id}`（rowConfigKey 同式）。
+        // 单行 bundle 时用户点开的往往就是行详情——两个插槽都住进去才找得到配置。
+        slots.inject('plugins.row.config', () => slots.register({
+          name: 'plugins.row.config',
+          key: `${CONFIG_ID}#${CONFIG_ID}`,
+          locale: NS,
+          store,
+          inject: payload,
         }, ConfigSettings));
 
         return () => {
