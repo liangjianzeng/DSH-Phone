@@ -12,7 +12,7 @@
 | `dsh-usage-stats` | 0.1.3 | 流量统计：聚合 `$DSH_HOME/sessions`（未设才退 `~/.dsh/sessions`）会话日志 token usage，日期范围查询＋年/月/日 × 模型 × 项目堆叠图＋汇总卡片＋会话排行，只读 | 同上（`@local/dsh-usage-stats`） | 同上 |
 | `dsh-device-manager` | 0.1.6 | 安卓测试机（adb）发现 / 状态面板 / 调试消息注入；设备清单进系统提示词（模型自己知道有哪几台）；DSH Web 顶栏手机图标 + DSH-Phone 原生面板共用 | 同上（`@local/dsh-device-manager`） | `profiles/web/cordis.patch.yml` 追加 `install/device-manager.cordis-insert.yml` |
 | `dsh-skill-media-studio` | 0.0.0（private） | 媒体 Studio 四份剧本 skill bundle（eval / music / style-packs / storyboard），剧本正文不进常驻提示词、按需加载 | 同上（`@local/dsh-skill-media-studio`） | web profile 注册 |
-| `web-search-localxng` | 0.1.0 | 免 key 直连多引擎中文搜索（bing_cn / baidu / sogou / so360 / quark / chinaso），带熔断与窗口预算 | `<DSH_HOME>/profiles/node_modules/web-search-localxng` | GeekPro 用 `cordis.patch.yml` 的 insert 块；DGX 用 `profiles/web/package.json` 的 `dsh.profile.bundles` 列名 |
+| `web-search-localxng` | 0.2.0 | 免 key 直连多引擎中文搜索（bing_cn / baidu / sogou / so360 / quark / chinaso），带熔断与窗口预算；**全量可配置**：引擎开关、单引擎限额（`budgets`，0=不限，未列出回退风险分级默认）、窗口长度、合并权重、超时（Config schema 带中文 description，插件管理器配置表单同源显示；见包内 README） | `<DSH_HOME>/profiles/node_modules/web-search-localxng` | GeekPro 用 `cordis.patch.yml` 的 insert 块；DGX 用 `profiles/web/package.json` 的 `dsh.profile.bundles` 列名 |
 | `web-search-searxng` | 0.1.1 | 走自建 SearXNG 实例的搜索 provider（lib 默认**本机回环实例** `127.0.0.1:8080`；远程实例在本机 patch 配 `baseURL`） | `<DSH_HOME>/profiles/node_modules/web-search-searxng` | 同上（DGX 走 `bundles`；GeekPro 那台 searxng 行指向官方包 `@deepseek-ai/dsh-web-search-searxng`） |
 
 两类插件的部署层不一样：`@local/*` 装在 **web profile** 里，`web-search-*` 装在

@@ -1372,8 +1372,9 @@ var LocalXngSearchProvider = class {
 * the seam's provider registry, exactly as `@deepseek-ai/dsh-web-search-exa`
 * does. The seam key is owned by `@deepseek-ai/dsh-web`.
 *
-* All configuration lives in the plugin conf (no UI): engine toggles, risk-tier
-* window budgets (细水长流), merge weights, cooldowns and timeouts. Pin the
+* All configuration lives in the plugin conf (no UI): engine toggles, window
+* budgets (细水长流) — per-engine `budgets` overrides on top of the
+* low/high-risk tier defaults — merge weights, cooldowns and timeouts. Pin the
 * provider via the web seam's `searchProvider: localxng` (or env
 * `$DSH_WEB_SEARCH_PROVIDER`) — that is the DSH-sanctioned "highest priority"
 * mechanism, not a hidden chain.
@@ -1385,20 +1386,23 @@ const name = "web-search-localxng";
 const inject = ["web"];
 const Config = z.object({
 	engines: z.object({
-		bing_cn: z.boolean(),
-		baidu: z.boolean(),
-		sogou: z.boolean(),
-		so360: z.boolean(),
-		quark: z.boolean(),
-		chinaso: z.boolean()
-	}),
-	lowRiskPerWindow: z.number().step(1).min(1).max(10),
-	highRiskPerWindow: z.number().step(1).min(1).max(6),
-	budgetWindowMinutes: z.number().step(1).min(1),
-	weights: z.dict(z.number().min(1)),
-	maxResults: z.number().step(1).min(1).max(20),
-	resolveLinks: z.boolean(),
-	requestTimeoutMs: z.number().step(1).min(1e3)
+		bing_cn: z.boolean().description("必应中国（cn.bing.com，RSS 优先）"),
+		baidu: z.boolean().description("百度（tn=json 结构化端点优先）"),
+		sogou: z.boolean().description("搜狗"),
+		so360: z.boolean().description("360搜索"),
+		quark: z.boolean().description("夸克（quark.sm.cn）"),
+		chinaso: z.boolean().description("中国搜索（官方 JSON API）")
+	}).description("搜索引擎开关：false=停用该引擎；全部 false ⇒ provider 不可用"),
+	lowRiskPerWindow: z.number().step(1).min(1).max(10).description("低风险引擎（bing_cn/so360/chinaso）的每窗口请求数默认值（budgets 未单列时回退到此）"),
+	highRiskPerWindow: z.number().step(1).min(1).max(6).description("高风险引擎（sogou/baidu/quark，连发 4-9 次即可能出验证码）的每窗口请求数默认值"),
+	budgetWindowMinutes: z.number().step(1).min(1).description("限额窗口长度（分钟），默认 10"),
+	// 单引擎限额：每 budgetWindowMinutes 分钟窗口的真实请求数（0=不限）。
+	// 键为引擎 id；未列出的引擎回退风险分级默认（lowRiskPerWindow / highRiskPerWindow）。
+	budgets: z.dict(z.number().step(1).min(0).max(30)).description("单引擎限额：每窗口真实请求数（0=不限）；键为引擎 id，未列出的引擎回退风险分级默认"),
+	weights: z.dict(z.number().min(1)).description("合并权重：结果交织时各引擎占的份额（默认 bing/baidu/sogou=2，其余=1）"),
+	maxResults: z.number().step(1).min(1).max(20).description("每次搜索返回的结果条数上限（1-20，默认 8）"),
+	resolveLinks: z.boolean().description("是否把引擎跳转链接解析成真实 URL（baidu/sogou/so/chinaso 的 /link 跳转，默认 true）"),
+	requestTimeoutMs: z.number().step(1).min(1e3).description("单引擎 HTTP 请求超时（毫秒，默认 12000）")
 });
 const LOW_RISK = [
 	"bing_cn",
@@ -1418,6 +1422,12 @@ function apply(ctx, config) {
 	const budgets = {};
 	for (const id of LOW_RISK) budgets[id] = config.lowRiskPerWindow ?? 6;
 	for (const id of HIGH_RISK) budgets[id] = config.highRiskPerWindow ?? 2;
+	// 单引擎显式限额覆盖风险分级默认（0=不限，与 takeBudget 语义一致）。
+	if (config.budgets !== void 0) {
+		for (const [engineId, n] of Object.entries(config.budgets)) {
+			if (typeof n === "number" && Number.isFinite(n) && n >= 0) budgets[engineId] = n;
+		}
+	}
 	const aggregator = new MultiEngineSearch({
 		engines: createDefaultEngines(session).filter((engine) => enabled.includes(engine.id)),
 		maxResults: config.maxResults ?? 8,
