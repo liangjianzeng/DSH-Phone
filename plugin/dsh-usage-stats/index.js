@@ -76,7 +76,7 @@ function shanghaiParts(ts) {
   return {
     year: String(d.getUTCFullYear()),
     month: `${String(d.getUTCMonth() + 1).padStart(2, '0')}`,
-    day: `${String(d.getUTCDate() + 1).padStart(2, '0')}`,
+    day: `${String(d.getUTCDate()).padStart(2, '0')}`, // getUTCDate 已是 1-based，勿再 +1（2026-12-16 修复：否则日桶整体后移一天，出现 2026-11-31 这类非法日期）
   };
 }
 
