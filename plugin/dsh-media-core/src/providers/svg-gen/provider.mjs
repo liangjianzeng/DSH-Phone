@@ -67,13 +67,17 @@ async function probeImageDims(buf, ctx) {
  *  活体对照（2026-12-11）：补方版人物/场景比竖版完整；灰条由模型画布行为产生，落库后另做 viewBox 裁切交付。 */
 async function ffmpegPadSquareImage(buf, dims, ctx) {
   const raw = Math.max(dims.width, dims.height);
-  const side = raw % 2 === 0 ? raw : raw + 1;
+  // 2026-12-11 杜绝半截修一：官方口径长边 >2048 才降采样——限死视觉 token，保 30000 生成头寸不溢出上下文
+  const capped = raw > 2048;
+  const sideRaw = Math.min(raw, 2048);
+  const side = sideRaw % 2 === 0 ? sideRaw : sideRaw + 1;
   const src = path.join(ctx.tempDir, `svgpad-src-${randomBytes(4).toString('hex')}.${sniffMime(buf) === 'image/png' ? 'png' : 'jpg'}`);
   const dst = path.join(ctx.tempDir, `svgpad-out-${randomBytes(4).toString('hex')}.jpg`);
   try {
     fs.writeFileSync(src, buf);
+    const vf = (capped ? `scale=w='if(gt(iw,ih),2048,-1)':h='if(gt(iw,ih),-1,2048)':flags=lanczos,` : '') + `pad=${side}:${side}:(ow-iw)/2:(oh-ih)/2:color=0x808080`;
     await new Promise((resolve, reject) => {
-      const p = spawn('ffmpeg', ['-v', 'error', '-y', '-i', src, '-vf', `pad=${side}:${side}:(ow-iw)/2:(oh-ih)/2:color=0x808080`, '-q:v', '2', dst], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const p = spawn('ffmpeg', ['-v', 'error', '-y', '-i', src, '-vf', vf, '-q:v', '2', dst], { stdio: ['ignore', 'pipe', 'pipe'] });
       let errBuf = '';
       p.stderr.on('data', (d) => { errBuf += d; });
       p.on('error', reject);
@@ -116,6 +120,42 @@ function parseSvgDims(svgText) {
  * 结构校验下限（零依赖做不了完整 XML 解析——那是浏览器/渲染端的事）：
  * svg 根开始 + </svg> 闭合 + 非空。坏了就响亮拒，不把截断/循环文本当成功往下传。
  */
+// 2026-12-11 杜绝半截修一：零依赖结构闸＝观测到的坏类检查（重复属性／属性内裸 <／未闭合／g·defs·text 失衡），
+// 不冒充全 XML parser；闭合但坏 XML 的产物（活体：根标签重复属性）从此落不了库。
+function svgGateIssues(frag) {
+  const issues = [];
+  const t = String(frag).trim();
+  if (!/^<svg[\s>]/.test(t) || !t.endsWith('</svg>')) issues.push('unclosed');
+  // 2026-12-11 闸 v3：tag 令牌器（属性引号内含 > 不误切）＋平衡栈（嵌套序校验）＋文本段裸 <——
+  // v2 缺结构层检查，活体 54KB 产物 697 行 mismatched tag 漏过落库（ad14fc00 在册待清）。
+  const tagRe = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
+  const tags = [];
+  let mm;
+  while ((mm = tagRe.exec(t)) !== null) tags.push(mm);
+  if (tags.length === 0) issues.push('no-tag');
+  if (!/<(path|rect|circle|ellipse|line|polygon|polyline|text|image|use)\b/.test(t)) issues.push('empty-content');
+  for (const tag of tags) {
+    const names = [...tag[3].matchAll(/\s([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=/g)].map((x) => x[1]);
+    const dup = names.filter((n, i) => names.indexOf(n) !== i);
+    if (dup.length) issues.push('dup-attr:' + dup[0]);
+    if (tag[3].includes('<')) issues.push('raw-lt-in-attr');
+  }
+  const stack = [];
+  let bad = null;
+  for (const tag of tags) {
+    if (/\/\s*$/.test(tag[3])) continue; // self-closing
+    if (tag[1] !== '/') stack.push(tag[2]);
+    else {
+      const top = stack.pop();
+      if (top !== tag[2]) { bad = `${top || 'null'}/close:${tag[2]}`; break; }
+    }
+  }
+  if (bad) issues.push('imbalance:' + bad);
+  else if (stack.length) issues.push('unclosed:' + stack[stack.length - 1]);
+  if (t.replace(tagRe, '').includes('<')) issues.push('raw-lt-text');
+  return issues;
+}
+
 function assertSvgStructural(svgText) {
   const s = String(svgText).trim();
   if (!s) throw perr(peerContractCode(), 'SVG 片段为空 ⇒ 丢（不拿空文本冒充产物）', { peer: true });
@@ -183,7 +223,7 @@ export function createSvgProvider(opts = {}) {
       if (refAssets.length > 1) throw perr('BAD_SPEC', `svg i2svg 只吃单张源图（收到 ${refAssets.length} 张）→ 拒不猜`);
       const sel = pickModel(ctx, model, modelSha);
       const temperature = Number.isFinite(Number(params.temperature)) ? Number(params.temperature) : 0.0;
-      const maxTokens = Number.isFinite(Number(params.maxTokens)) ? Number(params.maxTokens) : 24000; // 2026-12-11：上下文安全档（见 body 槽位注）
+      const maxTokens = Number.isFinite(Number(params.maxTokens)) ? Number(params.maxTokens) : 30000; // 2026-12-11 杜绝半截修一：顶格档 30000（服务器 -n 30000 帽；prompt 实测 ~1.3k@1600² 补方 ⇒ 30000+prompt+余量 ≤32768）
       if (temperature < 0 || temperature > 1.5) throw perr('BAD_SPEC', `providerParams.temperature=${temperature} 越界（节点口径 0–1.5：CAD/图表 0–0.3，照片/插画 0.5–0.8）`);
       if (!Number.isInteger(maxTokens) || maxTokens < 256 || maxTokens > 65536) throw perr('BAD_SPEC', `providerParams.maxTokens=${maxTokens} 越界（节点口径 256–65536 整数，复杂图建议 ≥4096）`);
       return {
@@ -227,6 +267,7 @@ export function createSvgProvider(opts = {}) {
           const padded = await ffmpegPadSquareImage(buf, dims, ctx); // 官方口径：灰底补方
           refBuf = padded; refMime = 'image/jpeg';
           refPre.padded = true; refPre.outBytes = padded.length;
+          refPre.downscaled = Math.max(dims.width, dims.height) > 2048;
         } else {
           refPre.failed = 'probe-null'; // 量不出尺寸 ⇒ 原样喂，审计位如实记
         }
@@ -256,17 +297,39 @@ export function createSvgProvider(opts = {}) {
         temperature: task.temperature,
         stream: false,
       };
-      const t0 = Date.now();
-      const r = await guard(ctx, { url: '/v1/chat/completions', method: 'POST', bodyJson: body, timeoutMs: submitTimeoutMs });
-      const wallMs = Date.now() - t0;
-      mapSubmitStatus(r, 'POST /v1/chat/completions');
-      const text = r.json?.choices?.[0]?.message?.content;
-      if (typeof text !== 'string' || !text.trim()) {
-        throw perr(peerContractCode(), 'chat/completions 200 但 choices[0].message.content 缺失/空 ⇒ 对端契约违例（不拿空文本冒充 SVG）', { peer: true });
+      // 2026-12-11 杜绝半截修一：结构闸＋上下文感知有界重试（≤1 次重发，血缘披露，不静默）。
+      // 失败分类：①顶格截断（finish=length）⇒ 按实测 headroom 帽重发；②早停崩（stop 但未闭合，
+      // truncated=0）⇒ 模型侧 stochastic，重试一次换运气；③闭合但坏 XML ⇒ 闸拒，重试一次。
+      let wallMs = 0, attempt = 0, retryReason = null, usedMaxTokens = task.maxTokens, r = null, text = null, m = null;
+      for (attempt = 1; attempt <= 2; attempt += 1) {
+        if (attempt === 2) {
+          const promptTok = Number(r?.json?.usage?.prompt_tokens ?? 1500);
+          usedMaxTokens = Math.min(30000, Math.max(256, 32768 - promptTok - 512));
+        }
+        const bodyAttempt = attempt === 1 ? body : { ...body, max_tokens: usedMaxTokens };
+        const t0 = Date.now();
+        r = await guard(ctx, { url: '/v1/chat/completions', method: 'POST', bodyJson: bodyAttempt, timeoutMs: submitTimeoutMs });
+        wallMs = Date.now() - t0;
+        mapSubmitStatus(r, 'POST /v1/chat/completions');
+        text = r.json?.choices?.[0]?.message?.content;
+        if (typeof text !== 'string' || !text.trim()) {
+          throw perr(peerContractCode(), 'chat/completions 200 但 choices[0].message.content 缺失/空 ⇒ 对端契约违例（不拿空文本冒充 SVG）', { peer: true });
+        }
+        m = SVG_RE.exec(text);
+        const finish = r.json?.choices?.[0]?.finish_reason;
+        const issues = m ? svgGateIssues(m[0]) : [];
+        const bad = finish === 'length' || !m || issues.length > 0;
+        if (!bad) break;
+        retryReason = finish === 'length' ? `TRUNCATED@${bodyAttempt.max_tokens}`
+          : !m ? `EARLY_STOP(finish=${finish})`
+          : `GATE(${issues.slice(0, 3).join(',')})`;
       }
-      const m = SVG_RE.exec(text);
       if (!m) {
-        throw perr(peerContractCode(), `模型输出里没有 <svg> 片段（常见原因：max_tokens 太小被截断、温度过低循环）。响应开头: ${text.slice(0, 200).replace(/\n/g, ' ')}`, { peer: true });
+        throw perr(peerContractCode(), `模型输出里没有 <svg> 片段（重试已耗尽：${retryReason || 'n/a'}）。响应开头: ${String(text).slice(0, 200).replace(/\n/g, ' ')}`, { peer: true });
+      }
+      const gateFinal = svgGateIssues(m[0]);
+      if (gateFinal.length) {
+        throw perr(peerContractCode(), `SVG 结构闸拒收：${gateFinal.slice(0, 4).join(', ')}（重试已耗尽：${retryReason || 'n/a'}）`, { peer: true });
       }
       const svgText = m[0];
       assertSvgStructural(svgText);
@@ -281,7 +344,7 @@ export function createSvgProvider(opts = {}) {
             dims,
             bytes: bytes.length,
             sha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
-            params: { temperature: task.temperature, maxTokens: task.maxTokens, refPre }, // 血缘 reproducible 位（含预处理审计）
+            params: { temperature: task.temperature, maxTokens: usedMaxTokens, refPre, retry: retryReason ? { attempts: 2, reason: retryReason } : null }, // 血缘 reproducible 位（含预处理＋重试审计）
           },
         },
         // 墙钟是实测（推理主导）⇒ 报 gpuMs 让配额账 meaningful；显存未观测 ⇒ vramPeakMiB null（不猜）。
@@ -319,4 +382,5 @@ export function createSvgProvider(opts = {}) {
 }
 
 export { createSvgProvider as createProvider };
+export { svgGateIssues };
 export { PROVIDER_NAME as SVG_PROVIDER_NAME, SERVICE as SVG_SERVICE };

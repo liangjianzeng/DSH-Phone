@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
-import { createSvgProvider } from './provider.mjs';
+import { createSvgProvider, svgGateIssues } from './provider.mjs';
 import { peerContractCode } from '../common.mjs';
 
 // 计数、两层看门狗、beforeExit 兜底、条数下限都在共享骨架里（与 music/comfyui 同款）。
@@ -120,9 +120,10 @@ async function main() {
     ok('3 recipe.id=svg-unlimited-direct ＋ sha16 是 16 位 hex',
       task.recipe?.id === 'svg-unlimited-direct' && /^[0-9a-f]{16}$/.test(task.recipe?.sha16 || ''),
       JSON.stringify(task.recipe));
-    // 2026-12-11 钉同步（披露）：maxTokens 默认 30000 ⇒ 24000（上下文安全档：视觉 token＋生成 ≤32768，溢出崩服务活体）
-    ok('3 缺省参数落位：temperature 0.0 / maxTokens 24000（上下文安全档）',
-      task.temperature === 0 && task.maxTokens === 24000, JSON.stringify({ t: task.temperature, mt: task.maxTokens }));
+    // 2026-12-11 钉同步（披露）：杜绝半截修一——默认 24000 ⇒ 30000（顶格档；服务器 -n 30000 帽，
+    // prompt 实测 ~1.3k@1600² 补方 ⇒ 30000+prompt+512 余量 ≤32768 不溢出）；截断类改由结构闸＋有界重试兜
+    ok('3 缺省参数落位：temperature 0.0 / maxTokens 30000（顶格档＋结构闸重试）',
+      task.temperature === 0 && task.maxTokens === 30000, JSON.stringify({ t: task.temperature, mt: task.maxTokens }));
     ok('3 compile 期零请求（纯翻译：calls 空）', t.calls.length === 0, `calls=${t.calls.length}`);
 
     let e = null;
@@ -180,7 +181,7 @@ async function main() {
     ok('4b system 指令在场（仅 SVG 输出形态契约；用户 prompt 逐字不动）',
       msgs4[0]?.role === 'system' && /svg/i.test(String(msgs4[0]?.content || '')), JSON.stringify(String(msgs4[0]?.content || '')).slice(0, 40));
     ok('4 请求体 max_tokens/temperature/stream:false 落位',
-      sent?.bodyJson?.max_tokens === 24000 && sent?.bodyJson?.temperature === 0 && sent?.bodyJson?.stream === false,
+      sent?.bodyJson?.max_tokens === 30000 && sent?.bodyJson?.temperature === 0 && sent?.bodyJson?.stream === false,
       JSON.stringify({ mt: sent?.bodyJson?.max_tokens, t: sent?.bodyJson?.temperature, s: sent?.bodyJson?.stream }));
   }
 
@@ -192,7 +193,8 @@ async function main() {
     ok('5 无 width/height 但有 viewBox ⇒ dims 200×120（回落解析，不编数）',
       r.handle?.inline?.dims?.width === 200 && r.handle?.inline?.dims?.height === 120, JSON.stringify(r.handle?.inline?.dims));
 
-    const t2 = makeLlama({ refBytes: JPEG, content: '<svg width="10" height="10"></svg>' });
+    // 2026-12-11 钉同步（披露）：闸 v2 空壳检——mock 补 rect（空 svg 不再冒充产物）
+    const t2 = makeLlama({ refBytes: JPEG, content: '<svg width="10" height="10"><rect width="1" height="1"/></svg>' });
     const p2 = createSvgProvider({ baseUrl: BASE });
     await p2.submit(p2.compile(svgSpec(), t2.ctx), t2.ctx);
     const sent = t2.calls.find((c) => c.url.includes('/v1/chat/completions'));
@@ -236,7 +238,8 @@ async function main() {
     const lin = arts[0].lineage || {};
     ok('7 lineage：provider/service/recipe/model 登记 ＋ params temperature/maxTokens 进血缘',
       lin.provider === 'dsh-media-provider-svg' && lin.service === 'svc-svg-local' && lin.recipe === 'svg-unlimited-direct' &&
-      lin.model === 'unlimited-svg-q8' && lin.params?.maxTokens === 24000 && lin.params?.refPreFailed === null,
+      // 2026-12-11 钉同步（披露）：杜绝半截修一——默认档 24000 ⇒ 30000
+      lin.model === 'unlimited-svg-q8' && lin.params?.maxTokens === 30000 && lin.params?.refPreFailed === null,
       JSON.stringify({ p: lin.provider, s: lin.service, r: lin.recipe, m: lin.model, pm: lin.params }));
     await throwsAsync('7 artifacts 缺 inline.svgText ⇒ BAD_SPEC（不拿占位文件冒充产物）',
       async () => { await p.artifacts({ inline: {} }, t.ctx); }, /BAD_SPEC/);
@@ -268,6 +271,14 @@ async function main() {
       // 2026-12-11 钉同步（披露）：降采样分支删除后 scratch join 仅剩 probe 一处 ⇒ 阈值 3⇒1。
       (src.match(/path\.join\(ctx\.tempDir/g) || []).length >= 1 && !/appendFile|createWriteStream/.test(src),
       JSON.stringify({ writes: writes.length, tempJoins: (src.match(/path\.join\(ctx\.tempDir/g) || []).length }));
+    // 2026-12-11 杜绝半截修一：结构闸单元测试钉（坏类＝观测到的重复属性/未闭合/失衡；良构零报）
+    // 2026-12-11 钉同步（披露）：闸 v2——正例补 rect（空壳检），反例加 109B 活体垃圾形状（无 > 根 tag＋零绘制元素）
+    ok('10 结构闸：重复属性/零完整标签/空壳拒收、良构零报（杜绝半截修一·v2）',
+      svgGateIssues('<svg width="1" width="2"><g></svg>').length >= 2 &&
+      svgGateIssues('<svg width="{62, 0, 170}cache</text').length >= 2 &&
+      svgGateIssues('<svg><g></svg>').length >= 1 &&
+      svgGateIssues('<svg xmlns="x"><rect width="1" height="1"/></svg>').length === 0,
+      JSON.stringify(svgGateIssues('<svg width="{62, 0, 170}cache</text')));
   }
 }
 
