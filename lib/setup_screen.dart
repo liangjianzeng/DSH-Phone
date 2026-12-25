@@ -193,18 +193,18 @@ class _SetupScreenState extends State<SetupScreen> {
   /// 与 DSH token 相互独立、分开存储。
   late TextEditingController _zcodeToken;
 
-  /// WorkBuddy 服务访问 Token（WorkBuddy 模式必填；workbuddy-phone-server 的
+  /// Svc2 服务访问 Token（Svc2 模式必填；svc2-phone-server 的
   /// 访问令牌）。与 DSH / Zcode token 三者相互独立、分开存储。
-  late TextEditingController _workbuddyToken;
+  late TextEditingController _svc2Token;
 
-  /// Zcode / WorkBuddy 可选服务的远端端口（独立存储，互不覆盖）。
+  /// Zcode / Svc2 可选服务的远端端口（独立存储，互不覆盖）。
   late TextEditingController _zcodeRemotePort;
-  late TextEditingController _workbuddyRemotePort;
+  late TextEditingController _svc2RemotePort;
 
-  /// Zcode / WorkBuddy 可选服务启用开关（实例级，随实例切换回填）。
+  /// Zcode / Svc2 可选服务启用开关（实例级，随实例切换回填）。
   /// DSH 是必选主模式，无开关；关闭的可选模式不出现在"当前服务模式"与顶栏。
   late bool _zcodeEnabled;
-  late bool _workbuddyEnabled;
+  late bool _svc2Enabled;
 
   /// Unsloth Studio 配置控件（实例级）。
   late TextEditingController _unslothPort;
@@ -212,7 +212,7 @@ class _SetupScreenState extends State<SetupScreen> {
 
   late String _authType;
 
-  /// 当前编辑实例的服务模式（DSH / Zcode / WorkBuddy，随实例切换回填）。
+  /// 当前编辑实例的服务模式（DSH / Zcode / Svc2，随实例切换回填）。
   late String _mode;
 
   /// 当前编辑实例的"默认主机资源监控"开关（实例级，随实例切换回填）。
@@ -226,12 +226,12 @@ class _SetupScreenState extends State<SetupScreen> {
   late bool _unslothUseSsh;
 
   /// Token 输入明文/密文切换（默认密文显示）。
-  // 三个 Token 输入框（DSH / Zcode / WorkBuddy）各自的显隐状态。
+  // 三个 Token 输入框（DSH / Zcode / Svc2）各自的显隐状态。
   // 此前共用单个 _obscureToken：点任一可见性图标会把另外两个本应保密的
   // Token 一起亮出来，属意外的信息泄露，按字段拆开。
   bool _obscureAccessToken = true;
   bool _obscureZcodeToken = true;
-  bool _obscureWorkbuddyToken = true;
+  bool _obscureSvc2Token = true;
 
   bool _saving = false;
   String? _testResult;
@@ -455,13 +455,13 @@ class _SetupScreenState extends State<SetupScreen> {
   List<String> get _availableModes => [
         SSHConfig.modeDsh,
         if (_zcodeEnabled) SSHConfig.modeZcode,
-        if (_workbuddyEnabled) SSHConfig.modeWorkbuddy,
+        if (_svc2Enabled) SSHConfig.modeSvc2,
       ];
 
   /// 服务模式展示名。
   String _modeDisplay(String mode) {
     if (mode == SSHConfig.modeZcode) return 'Zcode';
-    if (mode == SSHConfig.modeWorkbuddy) return 'WorkBuddy';
+    if (mode == SSHConfig.modeSvc2) return 'Svc2';
     return 'DSH';
   }
 
@@ -480,11 +480,11 @@ class _SetupScreenState extends State<SetupScreen> {
     _scheduleAutoSave();
   }
 
-  /// 切换 WorkBuddy 可选服务：关闭时若当前正处于 WorkBuddy 模式，回退 DSH。
-  void _applyWorkbuddyEnabled(bool v) {
+  /// 切换 Svc2 可选服务：关闭时若当前正处于 Svc2 模式，回退 DSH。
+  void _applySvc2Enabled(bool v) {
     setState(() {
-      _workbuddyEnabled = v;
-      if (!v && _mode == SSHConfig.modeWorkbuddy) _mode = SSHConfig.modeDsh;
+      _svc2Enabled = v;
+      if (!v && _mode == SSHConfig.modeSvc2) _mode = SSHConfig.modeDsh;
     });
     _scheduleAutoSave();
   }
@@ -504,10 +504,10 @@ class _SetupScreenState extends State<SetupScreen> {
     _localPort = TextEditingController();
     _remotePort = TextEditingController();
     _zcodeRemotePort = TextEditingController();
-    _workbuddyRemotePort = TextEditingController();
+    _svc2RemotePort = TextEditingController();
     _accessToken = TextEditingController();
     _zcodeToken = TextEditingController();
-    _workbuddyToken = TextEditingController();
+    _svc2Token = TextEditingController();
     _unslothPort = TextEditingController();
     _unslothPassword = TextEditingController();
   }
@@ -526,16 +526,16 @@ class _SetupScreenState extends State<SetupScreen> {
     _localPort.text = '${c.localPort}';
     _remotePort.text = '${c.remotePort}';
     _zcodeRemotePort.text = '${c.zcodeRemotePort}';
-    _workbuddyRemotePort.text = '${c.workbuddyRemotePort}';
+    _svc2RemotePort.text = '${c.svc2RemotePort}';
     _accessToken.text = c.accessToken;
     _zcodeToken.text = c.zcodeToken;
-    _workbuddyToken.text = c.workbuddyToken;
+    _svc2Token.text = c.svc2Token;
     _unslothPort.text = '${c.unslothPort}';
     _unslothPassword.text = c.unslothPassword;
     _authType = c.authType;
     _mode = c.mode;
     _zcodeEnabled = c.zcodeEnabled;
-    _workbuddyEnabled = c.workbuddyEnabled;
+    _svc2Enabled = c.svc2Enabled;
     _instanceHostMonitorEnabled = c.hostMonitorEnabled;
     SSHConfig.loadDevicePanelEnabled().then((v) {
       if (mounted) setState(() => _devicePanelEnabled = v);
@@ -563,10 +563,10 @@ class _SetupScreenState extends State<SetupScreen> {
     _localPort.dispose();
     _remotePort.dispose();
     _zcodeRemotePort.dispose();
-    _workbuddyRemotePort.dispose();
+    _svc2RemotePort.dispose();
     _accessToken.dispose();
     _zcodeToken.dispose();
-    _workbuddyToken.dispose();
+    _svc2Token.dispose();
     _unslothPort.dispose();
     _unslothPassword.dispose();
     _githubTokenCtrl.dispose();
@@ -725,11 +725,11 @@ class _SetupScreenState extends State<SetupScreen> {
       remotePort: int.tryParse(_remotePort.text.trim()) ??
           SSHConfig.defaultRemotePort,
       zcodeEnabled: _zcodeEnabled,
-      workbuddyEnabled: _workbuddyEnabled,
+      svc2Enabled: _svc2Enabled,
       zcodeRemotePort: int.tryParse(_zcodeRemotePort.text.trim()) ??
           SSHConfig.defaultZcodeRemotePort,
-      workbuddyRemotePort: int.tryParse(_workbuddyRemotePort.text.trim()) ??
-          SSHConfig.defaultWorkbuddyRemotePort,
+      svc2RemotePort: int.tryParse(_svc2RemotePort.text.trim()) ??
+          SSHConfig.defaultSvc2RemotePort,
       authType: _authType,
       password: _authType == SSHConfig.authTypePassword ? _password.text : '',
       privateKeyPem:
@@ -743,7 +743,7 @@ class _SetupScreenState extends State<SetupScreen> {
       unslothPassword: _unslothPassword.text,
       accessToken: _accessToken.text.trim(),
       zcodeToken: _zcodeToken.text.trim(),
-      workbuddyToken: _workbuddyToken.text.trim(),
+      svc2Token: _svc2Token.text.trim(),
     );
   }
 
@@ -926,7 +926,7 @@ class _SetupScreenState extends State<SetupScreen> {
           const SizedBox(height: 12),
           const Text('服务模式', style: TextStyle(fontSize: 16)),
           const SizedBox(height: 4),
-          // DSH 为必选主模式（默认端口 3080）；Zcode / WorkBuddy 为可选服务，
+          // DSH 为必选主模式（默认端口 3080）；Zcode / Svc2 为可选服务，
           // 各自独立端口（8787 / 8790），开关后才从"当前服务模式"出现。
           TextFormField(
             controller: _remotePort,
@@ -940,7 +940,7 @@ class _SetupScreenState extends State<SetupScreen> {
             onChanged: (_) => _scheduleAutoSave(),
           ),
           const SizedBox(height: 12),
-          // DSH 与 Zcode / WorkBuddy 的访问 Token 分开存储：各自独立输入框、
+          // DSH 与 Zcode / Svc2 的访问 Token 分开存储：各自独立输入框、
           // 独立加密存储，改其一不影响另一（连接时按当前模式取对应字段）。
           TextFormField(
             controller: _accessToken,
@@ -964,11 +964,11 @@ class _SetupScreenState extends State<SetupScreen> {
           ),
           const SizedBox(height: 16),
           const Divider(),
-          // ============ 可选服务模式（Zcode / WorkBuddy） ============
+          // ============ 可选服务模式（Zcode / Svc2） ============
           const Text('可选服务模式', style: TextStyle(fontSize: 18)),
           const SizedBox(height: 4),
           const Text(
-            'Zcode / WorkBuddy 为可选服务：开启后才能从顶部状态栏切换使用；'
+            'Zcode / Svc2 为可选服务：开启后才能从顶部状态栏切换使用；'
             '关闭后顶栏不出现对应入口，其端口 / Token 配置收起。',
             style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
@@ -1023,21 +1023,21 @@ class _SetupScreenState extends State<SetupScreen> {
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('WorkBuddy'),
+            title: const Text('Svc2'),
             subtitle: const Text(
-                'workbuddy-phone-server；开启后可从顶栏切换，默认端口 8790'),
-            value: _workbuddyEnabled,
-            onChanged: _applyWorkbuddyEnabled,
+                'svc2-phone-server；开启后可从顶栏切换，默认端口 8790'),
+            value: _svc2Enabled,
+            onChanged: _applySvc2Enabled,
           ),
-          if (_workbuddyEnabled) ...[
+          if (_svc2Enabled) ...[
             Padding(
               padding: const EdgeInsets.only(left: 24),
               child: TextFormField(
-                controller: _workbuddyRemotePort,
+                controller: _svc2RemotePort,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: 'WorkBuddy 远端服务端口',
-                  helperText: '隧道对端端口：workbuddy-phone-server 默认 8790',
+                  labelText: 'Svc2 远端服务端口',
+                  helperText: '隧道对端端口：svc2-phone-server 默认 8790',
                   border: OutlineInputBorder(),
                 ),
                 validator: _validatePort,
@@ -1048,22 +1048,22 @@ class _SetupScreenState extends State<SetupScreen> {
             Padding(
               padding: const EdgeInsets.only(left: 24),
               child: TextFormField(
-                controller: _workbuddyToken,
-                obscureText: _obscureWorkbuddyToken,
+                controller: _svc2Token,
+                obscureText: _obscureSvc2Token,
                 decoration: InputDecoration(
-                  labelText: 'WorkBuddy 服务访问 Token（WorkBuddy 模式必填）',
-                  hintText: '粘贴 workbuddy-phone-server 的访问令牌',
-                  helperText: '服务端首次启动自动生成：见 workbuddy-phone-server/config.json '
+                  labelText: 'Svc2 服务访问 Token（Svc2 模式必填）',
+                  hintText: '粘贴 svc2-phone-server 的访问令牌',
+                  helperText: '服务端首次启动自动生成：见 svc2-phone-server/config.json '
                       '的 token 字段或启动控制台；不填服务端会拒绝访问',
                   border: const OutlineInputBorder(),
                   suffixIcon: IconButton(
-                    icon: Icon(_obscureWorkbuddyToken
+                    icon: Icon(_obscureSvc2Token
                         ? Icons.visibility_off_outlined
                         : Icons.visibility_outlined),
                     tooltip:
-                        _obscureWorkbuddyToken ? '显示 Token' : '隐藏 Token',
+                        _obscureSvc2Token ? '显示 Token' : '隐藏 Token',
                     onPressed: () => setState(() =>
-                        _obscureWorkbuddyToken = !_obscureWorkbuddyToken),
+                        _obscureSvc2Token = !_obscureSvc2Token),
                   ),
                 ),
                 onChanged: (_) => _scheduleAutoSave(),

@@ -453,6 +453,7 @@ class _WebViewScreenState extends State<WebViewScreen>
   /// 应用前后台切换记录：用于排查"后台→前台必然重连"问题。
   /// 后台期间记录时间戳；前台恢复时打印隧道状态，确认断开发生在何时。
   DateTime? _backgroundedAt;
+  bool _recoveringFromResume = false;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -478,10 +479,11 @@ class _WebViewScreenState extends State<WebViewScreen>
         HostMonitor.instance.start();
         // 后台期间系统随时可能掐断 SSH socket（甚至冻结整个进程）。回前台把
         // "链路到底还活着吗"交给 TunnelService 判定：它做一次端到端探活，探不通
-        // 当场强制重建。旧实现在这里自己 HTTP 探测 + disconnect + connect，与
-        // 监督器并发互相打架（并且探测用的是带 token 的地址，每次回前台都重跑
-        // 一遍鉴权链）。
-        TunnelService.instance.notifyShouldReconnectNow('resume');
+        // 当场强制重建；探活通过后还会清理旧转发连接并无缓存刷新页面，避免
+        // WebView 复用冻结前的连接池。旧实现在这里自己 HTTP 探测 + disconnect +
+        // connect，与监督器并发互相打架（并且探测用的是带 token 的地址，每次回
+        // 前台都重跑一遍鉴权链）。
+        unawaited(_recoverAfterResume());
       case AppLifecycleState.detached:
         // 引擎要没了：趁还来得及**主动**关掉本地监听。isolate 死亡不会释放没
         // close() 的 ServerSocket（端口一直占到整个进程退出），Android 又常常只
@@ -489,6 +491,25 @@ class _WebViewScreenState extends State<WebViewScreen>
         // 烧满保留池就是"退后台再拉起必然报错、只能杀进程"。见
         // `TunnelService.releaseLocalResources`。
         unawaited(TunnelService.instance.releaseLocalResources('detached'));
+    }
+  }
+
+  Future<void> _recoverAfterResume() async {
+    if (_recoveringFromResume) return;
+    _recoveringFromResume = true;
+    try {
+      final service = TunnelService.instance;
+      final wasHealthy = service.state.healthy;
+      final ok = await service.recoverAfterResume();
+      if (!mounted || !ok) return;
+      // 探活通过但状态没有经历 unhealthy→healthy 时，状态流不会补载页面；
+      // 这里主动刷新一次，确保 WebView 不复用冻结前的连接池和鉴权 cookie。
+      if (wasHealthy) {
+        _auth.reset();
+        await _reloadAfterRecovery(resetAuthCookies: true);
+      }
+    } finally {
+      _recoveringFromResume = false;
     }
   }
 
@@ -945,11 +966,11 @@ class _WebViewScreenState extends State<WebViewScreen>
   /// 监督器状态流回调：**只渲染，不做重连决策**。
   ///
   /// 三条渲染规则（正对应"别频繁弹没用的报错，但真断了要主动恢复"）：
-  /// 1. 连上过就把 WebView 留在树上（[_webViewAlive]）——闪断不再整棵销毁、
-  ///    重连后不再整站重载；
+  /// 1. 连上过就把 WebView 留在树上（[_webViewAlive]）——闪断不再整棵销毁，
+  ///    只有链路恢复时由页面无缓存刷新，不重建 WebView 控件；
   /// 2. 链路不可用时把"加载中/错误页"降级为**非阻塞横幅**，并挂起页面加载：
   ///    隧道不在位时重试页面必然再失败，烧完 3 次只留下死错误页（历史 bug）；
-  /// 3. 恢复健康（端到端探活通过）时自动补载页面，用户不必手动点重试。
+  /// 3. 恢复健康（端到端探活通过）时自动无缓存补载页面，用户不必手动点重试。
   void _onTunnelState(TunnelState s) {
     if (!mounted) return;
     final wasHealthy = _tunnel.healthy;
@@ -980,11 +1001,10 @@ class _WebViewScreenState extends State<WebViewScreen>
         _pageNeedsReload = true;
         return;
       }
-      if (_pageError != null || _pageNeedsReload) {
-        unawaited(_retryLoad());
-      } else {
-        unawaited(_reloadIfUrlDrifted());
-      }
+      // 隧道重建后旧 HTTP keep-alive / WebSocket 可能仍绑在已销毁的 SSH
+      // 通道上；即使 URL 没变也强制无缓存刷新，避免页面拿着旧连接等到 401。
+      _auth.reset();
+      unawaited(_reloadAfterRecovery(resetAuthCookies: false));
     }
   }
 
@@ -1112,14 +1132,14 @@ class _WebViewScreenState extends State<WebViewScreen>
   /// 服务模式显示名（顶栏切换器、提示条共用）。
   static String _modeLabel(String mode) => switch (mode) {
         SSHConfig.modeZcode => 'Zcode',
-        SSHConfig.modeWorkbuddy => 'WorkBuddy',
+        SSHConfig.modeSvc2 => 'Svc2',
         _ => 'DSH',
       };
 
   /// 顶栏模式切换：在同一实例的 [SSHConfig.availableModes] 之间切。
   ///
   /// 只改 `mode`：三模式的远端端口各自独立存储（DSH `remotePort` /
-  /// Zcode `zcodeRemotePort` / WorkBuddy `workbuddyRemotePort`），隧道按
+  /// Zcode `zcodeRemotePort` / Svc2 `svc2RemotePort`），隧道按
   /// `activeRemotePort` 逐条拨号（见 TunnelService._handleForward）。
   /// 旧实现在这里顺带把 remotePort 在 3080/8787 之间翻转，三模式化之后
   /// 等于拿 DSH 自己的端口去存 Zcode 的端口，会把 DSH 端口带歪。
@@ -1410,9 +1430,9 @@ class _WebViewScreenState extends State<WebViewScreen>
           a.accessToken != b.accessToken ||
           a.zcodeToken != b.zcodeToken ||
           a.zcodeEnabled != b.zcodeEnabled ||
-          a.workbuddyEnabled != b.workbuddyEnabled ||
-          a.workbuddyRemotePort != b.workbuddyRemotePort ||
-          a.workbuddyToken != b.workbuddyToken) {
+          a.svc2Enabled != b.svc2Enabled ||
+          a.svc2RemotePort != b.svc2RemotePort ||
+          a.svc2Token != b.svc2Token) {
         return true;
       }
     }
@@ -2478,6 +2498,28 @@ class _WebViewScreenState extends State<WebViewScreen>
     _schedulePageRetry();
   }
 
+  Future<void> _clearTunnelAuthCookies() async {
+    final controller = _controller;
+    if (controller == null || _config.activeModeToken.trim().isEmpty) return;
+    try {
+      final origin = Uri.parse(_targetUrl).origin;
+      await CookieManager.instance().deleteCookies(
+            url: WebUri(origin),
+            webViewController: controller,
+          );
+      debugPrint('[DSH] 已清除当前隧道源的旧鉴权 cookie，准备重新鉴权');
+    } catch (e) {
+      debugPrint('[DSH] 清除旧鉴权 cookie 失败（继续重载）：$e');
+    }
+  }
+
+  Future<void> _reloadAfterRecovery({required bool resetAuthCookies}) async {
+    if (!mounted || _controller == null) return;
+    if (resetAuthCookies) await _clearTunnelAuthCookies();
+    if (!mounted) return;
+    await _retryLoad();
+  }
+
   /// Token 鉴权失败（HTTP 401/403）。
   ///
   /// **先排除"本地端口漂了"**——这是回前台最常见、也最容易被误判成"Token 失效"的一种：
@@ -2584,7 +2626,7 @@ class _WebViewScreenState extends State<WebViewScreen>
       _auth.didRetryWithToken();
       _authPortDrift = false;
       _snackThrottled('鉴权未通过，正在用已保存的 Token 重试…');
-      unawaited(_retryLoad());
+      unawaited(_reloadAfterRecovery(resetAuthCookies: true));
       return;
     }
     // 预算烧完：**明确报错，不再自愈**。这是用户唯一能看到"到底哪儿不行"的时刻——
@@ -2669,9 +2711,11 @@ class _WebViewScreenState extends State<WebViewScreen>
   Future<void> _saveTokenAndReload() async {
     final token = _tokenCtrl.text.trim();
     if (token.isEmpty) return;
-    final updated = _config.isZcodeMode
-        ? _config.copyWith(zcodeToken: token)
-        : _config.copyWith(accessToken: token);
+    final updated = switch (_config.mode) {
+      SSHConfig.modeZcode => _config.copyWith(zcodeToken: token),
+      SSHConfig.modeSvc2 => _config.copyWith(svc2Token: token),
+      _ => _config.copyWith(accessToken: token),
+    };
     await SSHConfig.saveProfile(_activeIndex, updated);
     if (!mounted) return;
     setState(() {
@@ -2866,7 +2910,7 @@ class _WebViewScreenState extends State<WebViewScreen>
 
   /// 顶栏模式切换入口，形态由本实例可用模式数（[SSHConfig.availableModes]）决定：
   ///
-  ///  - **只有 DSH**：不显示。Zcode / WorkBuddy 都关掉时，场上只有一个模式，
+  ///  - **只有 DSH**：不显示。Zcode / Svc2 都关掉时，场上只有一个模式，
   ///    摆一个"自己切自己"的图标既白占一格（还把"设置"挤下屏幕），又误导
   ///    用户以为有隐藏模式；
   ///  - **两个模式**：一键翻转到另一个；
@@ -3422,7 +3466,7 @@ class _WebViewScreenState extends State<WebViewScreen>
                   _authError
                       ? (_authPortDrift
                           ? '本地端口漂移，登录 Cookie 失效'
-                          : '需要更新 DSH 访问 Token')
+                          : '需要更新访问 Token')
                       : '无法加载远程界面',
                   style: theme.textTheme.titleMedium),
               const SizedBox(height: 12),
@@ -3470,7 +3514,7 @@ class _WebViewScreenState extends State<WebViewScreen>
                     obscureText: true,
                     autofillHints: null,
                     decoration: const InputDecoration(
-                      labelText: 'DSH 访问 Token',
+                      labelText: '服务访问 Token',
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),

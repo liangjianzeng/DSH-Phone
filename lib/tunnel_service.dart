@@ -594,19 +594,23 @@ class TunnelService {
     return _state.healthy;
   }
 
-  /// 外部事件（回前台、用户点横幅"重试"等）：立刻重试/探活，不等退避定时器。
+  /// 回前台后的恢复：立刻重试/探活，不等退避定时器。
   ///
-  /// [reason] 进诊断日志，便于事后区分是谁触发的连接风暴。
-  void notifyShouldReconnectNow(String reason) {
-    if (!_wantConnected) return;
-    _log('supervisor', '外部事件 → 立即处理（$reason）');
+  /// 探活通过仍要销毁旧转发连接：Android 冻结期间 WebView 的连接池可能还
+  /// 指向恢复前的 SSH 通道，只探活不清理会让后续请求继续走旧会话，最终表现
+  /// 为页面鉴权失败、只能杀进程重启。
+  Future<bool> recoverAfterResume() async {
+    if (!_wantConnected) return false;
+    _log('supervisor', '回前台 → 立即探活并清理旧转发连接');
     if (_client != null) {
-      // 自称连着：先探一次，探不通当场重建（回前台时不等 3 次阈值）。
-      unawaited(_probeEndpoint(reason: reason, forceRebuildOnFail: true));
-      return;
+      final ok =
+          await _probeEndpoint(reason: 'resume', forceRebuildOnFail: true);
+      if (ok) _destroyForwardConns(reason: '回前台恢复');
+      return ok;
     }
     _resetAttempt();
-    unawaited(_runAttempt());
+    await _runAttempt();
+    return _state.healthy;
   }
 
   /// 页面加载失败/超时：请监督器核实链路真伪。
@@ -1670,7 +1674,7 @@ class TunnelService {
   /// 就地更新当前隧道的转发目标配置（不重建 SSH 会话）。
   ///
   /// 转发通道按连接逐条拨号 [_activeConfig.activeRemotePort]（见 _handleForward），
-  /// 因此同实例内切换服务模式（DSH 3080 ⇄ Zcode 8787 ⇄ WorkBuddy 8790）只需更新内存配置。
+  /// 因此同实例内切换服务模式（DSH 3080 ⇄ Zcode 8787 ⇄ Svc2 8790）只需更新内存配置。
   /// 但已建立的连接仍固定转发到旧端口，必须全部销毁，迫使 WebView 用新
   /// 端口重建连接，否则复用的 keep-alive 连接会把请求送到旧服务上。
   /// 仅当 [profileIndex] 与当前激活实例一致时生效，防止迟到的旧实例调用串线。
@@ -1698,7 +1702,7 @@ class TunnelService {
       unawaited(_forceRebuild('配置变更'));
       return;
     }
-    // 只是转发目标端口变了（DSH↔Zcode↔WorkBuddy）：会话保留，通道重建。
+    // 只是转发目标端口变了（DSH↔Zcode↔Svc2）：会话保留，通道重建。
     // 含"还在等 forwardLocal"的连接：它们同样会在建好后固定拨向旧端口。
     _destroyForwardConns(reason: '模式切换');
   }
@@ -1719,7 +1723,7 @@ class TunnelService {
     // 永久吊住（用户观感：隧道"已连接"，页面一直转圈，最后报加载失败）。
     _pendingForwards.add(local);
     SSHForwardChannel? forward;
-    // 远端服务监听 127.0.0.1:<activeRemotePort>（DSH Web UI=3080 / zcode-phone-server=8787 / WorkBuddy=8790）
+    // 远端服务监听 127.0.0.1:<activeRemotePort>（DSH Web UI=3080 / zcode-phone-server=8787 / Svc2=8790）
     //
     // 必须**自己持有源 Future**：`Future.timeout` 不会取消被等待的 future，超时
     // 之后服务端若晚一拍回 OPEN_CONFIRM，dartssh2 仍会把这条 channel 登记进

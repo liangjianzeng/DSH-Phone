@@ -58,18 +58,18 @@ class SSHConfig {
   static const int defaultUnslothPort = 8888;
 
   /// 实例服务模式：DSH（DeepSeek Harness Web UI，必选主模式）、
-  /// Zcode（zcode-phone-server）或 WorkBuddy（workbuddy-phone-server）。
-  /// DSH 恒可用；Zcode / WorkBuddy 为可选模式，按实例各自开关（[zcodeEnabled]
-  /// / [workbuddyEnabled]）。模式只决定 SSH 隧道对端跑的是什么服务；
+  /// Zcode（zcode-phone-server）或 Svc2（svc2-phone-server）。
+  /// DSH 恒可用；Zcode / Svc2 为可选模式，按实例各自开关（[zcodeEnabled]
+  /// / [svc2Enabled]）。模式只决定 SSH 隧道对端跑的是什么服务；
   /// 隧道与 WebView 架构三种模式共用。
   static const String modeDsh = 'dsh';
   static const String modeZcode = 'zcode';
-  static const String modeWorkbuddy = 'workbuddy';
+  static const String modeSvc2 = 'svc2';
 
-  /// 远端服务端口默认值：DSH Web UI 监听 3080；Zcode 默认 8787；WorkBuddy 默认 8790。
+  /// 远端服务端口默认值：DSH Web UI 监听 3080；Zcode 默认 8787；Svc2 默认 8790。
   static const int defaultRemotePort = 3080;
   static const int defaultZcodeRemotePort = 8787;
-  static const int defaultWorkbuddyRemotePort = 8790;
+  static const int defaultSvc2RemotePort = 8790;
 
   /// 文件上传大小上限（MB）默认值。
   static const int defaultUploadMaxMb = 10;
@@ -92,11 +92,11 @@ class SSHConfig {
 
   // 可选服务模式开关（实例级；DSH 为必选主模式无开关）
   static const String keyZcodeEnabled = 'zcode_enabled';
-  static const String keyWorkbuddyEnabled = 'workbuddy_enabled';
+  static const String keySvc2Enabled = 'svc2_enabled';
 
   // 可选服务模式远端端口（实例级；DSH 端口沿用 keyRemotePort 旧键）
   static const String keyZcodeRemotePort = 'zcode_remote_port';
-  static const String keyWorkbuddyRemotePort = 'workbuddy_remote_port';
+  static const String keySvc2RemotePort = 'svc2_remote_port';
 
   // 激活实例 / 超时
   static const String keyActiveProfile = 'active_profile';
@@ -147,10 +147,10 @@ class SSHConfig {
   // 服务端首次启动自动生成。与 DSH 的 access_token 相互独立、分开存储。
   static const String secZcodeToken = 'zcode_token';
 
-  // WorkBuddy 服务访问 Token（敏感项）：workbuddy-phone-server 的 config.json
+  // Svc2 服务访问 Token（敏感项）：svc2-phone-server 的 config.json
   // token，服务端首次启动自动生成。与 DSH 的 access_token、Zcode 的 zcode_token
   // 三者相互独立、分开存储。
-  static const String secWorkbuddyToken = 'workbuddy_token';
+  static const String secSvc2Token = 'svc2_token';
 
   // GitHub 访问令牌（敏感项，存 secure storage）：fine-grained PAT，
   // 以 x-access-token 前缀注入 URL 自动认证，避免 WebView 内 OAuth 登录。
@@ -171,12 +171,12 @@ class SSHConfig {
   final String keyPassphrase; // 私钥口令（可空）
   final String alias; // 实例别名（可空，为空时展示名回退为地址）
 
-  /// 实例服务模式：[modeDsh]（默认，兼容旧数据）、[modeZcode] 或 [modeWorkbuddy]。
+  /// 实例服务模式：[modeDsh]（默认，兼容旧数据）、[modeZcode] 或 [modeSvc2]。
   /// 只能取 [availableModes] 中的模式；加载时若指向已关闭的可选模式会回退 DSH。
   final String mode;
 
   /// DSH 远端服务端口（隧道对端 127.0.0.1 上的 DSH Web UI 端口，默认 3080）。
-  /// Zcode / WorkBuddy 的端口是各自独立字段，互不覆盖。
+  /// Zcode / Svc2 的端口是各自独立字段，互不覆盖。
   final int remotePort;
 
   /// Zcode 可选服务启用开关（实例级，默认关闭）。
@@ -184,14 +184,14 @@ class SSHConfig {
   /// DSH 为主模式，无此开关。
   final bool zcodeEnabled;
 
-  /// WorkBuddy 可选服务启用开关（实例级，默认关闭），语义同 [zcodeEnabled]。
-  final bool workbuddyEnabled;
+  /// Svc2 可选服务启用开关（实例级，默认关闭），语义同 [zcodeEnabled]。
+  final bool svc2Enabled;
 
   /// Zcode 远端服务端口（zcode-phone-server，默认 8787）。
   final int zcodeRemotePort;
 
-  /// WorkBuddy 远端服务端口（workbuddy-phone-server，默认 8790）。
-  final int workbuddyRemotePort;
+  /// Svc2 远端服务端口（svc2-phone-server，默认 8790）。
+  final int svc2RemotePort;
 
   /// 实例级"默认主机资源监控"开关：开启后该实例成为全局监控目标，
   /// 顶栏趋势曲线始终显示它的主机数据（与当前连接实例无关）。
@@ -226,12 +226,12 @@ class SSHConfig {
   /// 请求校验。与 DSH 的 [accessToken] 相互独立、分开存储。
   final String zcodeToken;
 
-  /// WorkBuddy 服务访问 Token（敏感项，存 secure storage）。
+  /// Svc2 服务访问 Token（敏感项，存 secure storage）。
   ///
-  /// workbuddy-phone-server 首次启动自动生成（见其 config.json 的 token 字段
-  /// 或启动控制台）；WorkBuddy 模式下 WebView 以 `?token=X` 访问，服务端对每个
+  /// svc2-phone-server 首次启动自动生成（见其 config.json 的 token 字段
+  /// 或启动控制台）；Svc2 模式下 WebView 以 `?token=X` 访问，服务端对每个
   /// 请求校验。与 DSH 的 [accessToken]、[zcodeToken] 相互独立、分开存储。
-  final String workbuddyToken;
+  final String svc2Token;
 
   const SSHConfig({
     this.host = '',
@@ -246,9 +246,9 @@ class SSHConfig {
     this.mode = modeDsh,
     this.remotePort = defaultRemotePort,
     this.zcodeEnabled = false,
-    this.workbuddyEnabled = false,
+    this.svc2Enabled = false,
     this.zcodeRemotePort = defaultZcodeRemotePort,
-    this.workbuddyRemotePort = defaultWorkbuddyRemotePort,
+    this.svc2RemotePort = defaultSvc2RemotePort,
     this.hostMonitorEnabled = false,
     this.unslothEnabled = false,
     this.unslothPort = defaultUnslothPort,
@@ -256,7 +256,7 @@ class SSHConfig {
     this.unslothPassword = '',
     this.accessToken = '',
     this.zcodeToken = '',
-    this.workbuddyToken = '',
+    this.svc2Token = '',
   });
 
   bool get isConfigured =>
@@ -264,40 +264,40 @@ class SSHConfig {
 
   bool get isZcodeMode => mode == modeZcode;
 
-  /// 是否处于 WorkBuddy 服务模式。
-  bool get isWorkbuddyMode => mode == modeWorkbuddy;
+  /// 是否处于 Svc2 服务模式。
+  bool get isSvc2Mode => mode == modeSvc2;
 
   /// 本实例可用的服务模式列表：DSH 恒在首位，其后是已开启的可选模式。
   /// 顶栏切换按钮的形态（隐藏 / 一键翻转 / 下拉选择）由它的长度决定。
   List<String> get availableModes => [
         modeDsh,
         if (zcodeEnabled) modeZcode,
-        if (workbuddyEnabled) modeWorkbuddy,
+        if (svc2Enabled) modeSvc2,
       ];
 
   /// 当前服务模式对应的远端服务端口（隧道转发目标）：
-  /// Zcode 取 [zcodeRemotePort]、WorkBuddy 取 [workbuddyRemotePort]，
+  /// Zcode 取 [zcodeRemotePort]、Svc2 取 [svc2RemotePort]，
   /// 否则用 DSH 的 [remotePort]。
   int get activeRemotePort {
     if (isZcodeMode) return zcodeRemotePort;
-    if (isWorkbuddyMode) return workbuddyRemotePort;
+    if (isSvc2Mode) return svc2RemotePort;
     return remotePort;
   }
 
   /// 当前服务模式对应的访问 Token（三模式各自独立存储）：
-  /// Zcode 取 [zcodeToken]、WorkBuddy 取 [workbuddyToken]，否则用 [accessToken]。
+  /// Zcode 取 [zcodeToken]、Svc2 取 [svc2Token]，否则用 [accessToken]。
   String get activeModeToken {
     if (isZcodeMode) return zcodeToken;
-    if (isWorkbuddyMode) return workbuddyToken;
+    if (isSvc2Mode) return svc2Token;
     return accessToken;
   }
 
-  /// 清洗非法模式：mode 指向已关闭的可选模式（如关闭 Zcode/WorkBuddy 后残留）
+  /// 清洗非法模式：mode 指向已关闭的可选模式（如关闭 Zcode/Svc2 后残留）
   /// 时回退为主模式 DSH；合法时返回自身。
   SSHConfig get sanitized =>
       availableModes.contains(mode) ? this : copyWith(mode: modeDsh);
 
-  /// 按服务模式返回远端服务端口默认值（DSH=3080 / Zcode=8787 / WorkBuddy=8790）。
+  /// 按服务模式返回远端服务端口默认值（DSH=3080 / Zcode=8787 / Svc2=8790）。
   ///
   /// 三模式端口各自独立存储，此默认值仅供设置页端口字段解析失败时兜底、
   /// 以及旧数据迁移时归位使用，不再随模式切换互相覆盖。
@@ -305,8 +305,8 @@ class SSHConfig {
     switch (mode) {
       case modeZcode:
         return defaultZcodeRemotePort;
-      case modeWorkbuddy:
-        return defaultWorkbuddyRemotePort;
+      case modeSvc2:
+        return defaultSvc2RemotePort;
       default:
         return defaultRemotePort;
     }
@@ -317,13 +317,13 @@ class SSHConfig {
   SSHConfig copyWith({
     String? accessToken,
     String? zcodeToken,
-    String? workbuddyToken,
+    String? svc2Token,
     String? mode,
     int? remotePort,
     bool? zcodeEnabled,
-    bool? workbuddyEnabled,
+    bool? svc2Enabled,
     int? zcodeRemotePort,
-    int? workbuddyRemotePort,
+    int? svc2RemotePort,
     bool? hostMonitorEnabled,
     bool? unslothEnabled,
   }) =>
@@ -340,9 +340,9 @@ class SSHConfig {
         mode: mode ?? this.mode,
         remotePort: remotePort ?? this.remotePort,
         zcodeEnabled: zcodeEnabled ?? this.zcodeEnabled,
-        workbuddyEnabled: workbuddyEnabled ?? this.workbuddyEnabled,
+        svc2Enabled: svc2Enabled ?? this.svc2Enabled,
         zcodeRemotePort: zcodeRemotePort ?? this.zcodeRemotePort,
-        workbuddyRemotePort: workbuddyRemotePort ?? this.workbuddyRemotePort,
+        svc2RemotePort: svc2RemotePort ?? this.svc2RemotePort,
         hostMonitorEnabled: hostMonitorEnabled ?? this.hostMonitorEnabled,
         unslothEnabled: unslothEnabled ?? this.unslothEnabled,
         unslothPort: unslothPort,
@@ -350,7 +350,7 @@ class SSHConfig {
         unslothPassword: unslothPassword,
         accessToken: accessToken ?? this.accessToken,
         zcodeToken: zcodeToken ?? this.zcodeToken,
-        workbuddyToken: workbuddyToken ?? this.workbuddyToken,
+        svc2Token: svc2Token ?? this.svc2Token,
       );
 
   bool get useKey => authType == authTypeKey;
@@ -399,16 +399,16 @@ class SSHConfig {
           await _safeSecRead(storage, _pKey(i, secAccessToken));
       final zcodeToken =
           await _safeSecRead(storage, _pKey(i, secZcodeToken));
-      final workbuddyToken =
-          await _safeSecRead(storage, _pKey(i, secWorkbuddyToken));
+      final svc2Token =
+          await _safeSecRead(storage, _pKey(i, secSvc2Token));
       final mode = prefs.getString(_pKey(i, keyMode)) ?? modeDsh;
       // 可选模式开关：无记录时按旧数据推断——曾保存为该模式、或已填过对应
       // Token 的视为开启（老安装升级后功能不丢）；全新实例默认仅 DSH。
       final zcodeEnabled = prefs.getBool(_pKey(i, keyZcodeEnabled)) ??
           (mode == modeZcode || zcodeToken.isNotEmpty);
-      final workbuddyEnabled =
-          prefs.getBool(_pKey(i, keyWorkbuddyEnabled)) ??
-          (mode == modeWorkbuddy || workbuddyToken.isNotEmpty);
+      final svc2Enabled =
+          prefs.getBool(_pKey(i, keySvc2Enabled)) ??
+          (mode == modeSvc2 || svc2Token.isNotEmpty);
       // 三模式端口独立存储（升级版）。zcode_remote_port 不存在说明是旧数据：
       // 旧的单一 remote_port 归属于当时保存的模式，其余模式回退各自默认端口。
       final legacyRemote =
@@ -421,11 +421,11 @@ class SSHConfig {
       final zcodeRemotePort =
           prefs.getInt(_pKey(i, keyZcodeRemotePort)) ??
               (mode == modeZcode ? legacyRemote : defaultZcodeRemotePort);
-      final workbuddyRemotePort =
-          prefs.getInt(_pKey(i, keyWorkbuddyRemotePort)) ??
-              (mode == modeWorkbuddy
+      final svc2RemotePort =
+          prefs.getInt(_pKey(i, keySvc2RemotePort)) ??
+              (mode == modeSvc2
                   ? legacyRemote
-                  : defaultWorkbuddyRemotePort);
+                  : defaultSvc2RemotePort);
       final profile = SSHConfig(
         host: prefs.getString(_pKey(i, keyHost)) ?? '',
         sshPort: prefs.getInt(_pKey(i, keySshPort)) ?? 22,
@@ -439,9 +439,9 @@ class SSHConfig {
         mode: mode,
         remotePort: dshRemotePort,
         zcodeEnabled: zcodeEnabled,
-        workbuddyEnabled: workbuddyEnabled,
+        svc2Enabled: svc2Enabled,
         zcodeRemotePort: zcodeRemotePort,
-        workbuddyRemotePort: workbuddyRemotePort,
+        svc2RemotePort: svc2RemotePort,
         hostMonitorEnabled:
             prefs.getBool(_pKey(i, keyInstanceHostMonitor)) ?? false,
         unslothEnabled:
@@ -452,7 +452,7 @@ class SSHConfig {
         unslothPassword: unslothPassword,
         accessToken: accessToken,
         zcodeToken: zcodeToken,
-        workbuddyToken: workbuddyToken,
+        svc2Token: svc2Token,
       );
       // mode 指向已关闭的可选模式时回退 DSH，保证加载出的实例自洽
       list.add(profile.sanitized);
@@ -497,11 +497,11 @@ class SSHConfig {
     await prefs.setBool(
         _pKey(i, keyZcodeEnabled), config.zcodeEnabled);
     await prefs.setBool(
-        _pKey(i, keyWorkbuddyEnabled), config.workbuddyEnabled);
+        _pKey(i, keySvc2Enabled), config.svc2Enabled);
     await prefs.setInt(
         _pKey(i, keyZcodeRemotePort), config.zcodeRemotePort);
     await prefs.setInt(
-        _pKey(i, keyWorkbuddyRemotePort), config.workbuddyRemotePort);
+        _pKey(i, keySvc2RemotePort), config.svc2RemotePort);
     await prefs.setBool(
         _pKey(i, keyInstanceHostMonitor), config.hostMonitorEnabled);
     await prefs.setBool(_pKey(i, keyUnslothEnabled), config.unslothEnabled);
@@ -545,11 +545,11 @@ class SSHConfig {
     } else {
       await storage.delete(key: _pKey(i, secZcodeToken));
     }
-    if (config.workbuddyToken.isNotEmpty) {
+    if (config.svc2Token.isNotEmpty) {
       await storage.write(
-          key: _pKey(i, secWorkbuddyToken), value: config.workbuddyToken);
+          key: _pKey(i, secSvc2Token), value: config.svc2Token);
     } else {
-      await storage.delete(key: _pKey(i, secWorkbuddyToken));
+      await storage.delete(key: _pKey(i, secSvc2Token));
     }
   }
 

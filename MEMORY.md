@@ -529,7 +529,7 @@ cookie 名字对不上 + token 已废 → 主文档 401 → 拿同一个废 toke
 | `dns` / `Failed host lookup: *.ts.net` | Tailscale 未就绪或 MagicDNS 没生效 | 确认 App 有本地网络/VPN 权限；改用 IP 直连（设置里填 IP，不走 MagicDNS） |
 | `unreachable` / `Network is unreachable` | 节点没在线、key 过期、或不在同一 tailnet | `tailscale status` 看对端是否 `offline`；重登 |
 | `refused` | 服务端 sshd 没起 / 端口不对 | 属配置类 → App 直接提示"改设置"，不无限重试 |
-| `timeout` + 反复 `probe` 失败但 `ping` 传输层活着 | **云端服务没起**（DSH 3080 / Zcode 8787 / WorkBuddy 8790） | 提示"云端服务没有应答"，不重建 SSH；让用户起服务，别甩锅网络 |
+| `timeout` + 反复 `probe` 失败但 `ping` 传输层活着 | **云端服务没起**（DSH 3080 / Zcode 8787 / Svc2 8790） | 提示"云端服务没有应答"，不重建 SSH；让用户起服务，别甩锅网络 |
 | 建链后突然 `transport closed`、`forward open timeout` | 中间设备/NAT 掐空闲连接 | 见下方服务端配置 |
 | 回前台必断 | 系统冻结进程 + Doze 掐网 | App 已用前台服务 + 回前台 `notifyShouldReconnectNow`；仍断则查电池优化白名单 |
 

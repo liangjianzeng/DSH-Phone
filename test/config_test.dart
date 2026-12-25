@@ -88,7 +88,7 @@ void main() {
         remotePort: 3090,
         accessToken: 'tok-dsh',
         zcodeToken: 'tok-zc',
-        workbuddyToken: 'tok-wb',
+        svc2Token: 'tok-s2',
         unslothPassword: 'unsloth-pw',
       );
       await SSHConfig.saveProfile(0, c);
@@ -109,7 +109,7 @@ void main() {
       expect(r.keyPassphrase, 'kpp');
       expect(r.accessToken, 'tok-dsh');
       expect(r.zcodeToken, 'tok-zc');
-      expect(r.workbuddyToken, 'tok-wb');
+      expect(r.svc2Token, 'tok-s2');
       expect(r.unslothPassword, 'unsloth-pw');
       // 未落盘实例保持空默认
       expect(all[2].host, isEmpty);
